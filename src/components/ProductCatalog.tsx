@@ -20,7 +20,7 @@ export default function ProductCatalog() {
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
         <div className="flex flex-col md:flex-row justify-between items-end mb-16 gap-6">
           <div>
-            <h2 className="text-3xl md:text-5xl font-serif font-bold text-text mb-4">Signature Series</h2>
+            <h2 className="text-3xl md:text-5xl font-serif font-bold text-text mb-4 tracking-tight leading-[1.15]">Signature Series</h2>
             <p className="text-text-muted max-w-xl">Explore our full lineup. Select your preferred size to view pricing variations.</p>
           </div>
           <div className="flex gap-2 p-1.5 rounded-full border border-border-subtle bg-bg-card backdrop-blur-md">

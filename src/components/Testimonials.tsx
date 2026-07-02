@@ -6,8 +6,8 @@ export default function Testimonials() {
     <section id="feedbacks" className="py-24 bg-bg relative overflow-hidden">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
         <div className="text-center mb-16">
-          <span className="uppercase tracking-[0.3em] text-sm font-medium text-accent mb-4 block">Testimonials</span>
-          <h2 className="text-3xl md:text-5xl font-serif font-bold text-text">Customer Feedback</h2>
+          <span className="uppercase tracking-[0.25em] text-[11px] font-semibold text-accent mb-4 block">Testimonials</span>
+          <h2 className="text-3xl md:text-5xl font-serif font-bold text-text tracking-tight leading-[1.15]">Customer Feedback</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {testimonials.map((t) => (

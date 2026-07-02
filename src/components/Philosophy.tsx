@@ -8,9 +8,9 @@ export default function Philosophy() {
             <img src="/assets/Group.jpg" alt="Newsis Product Lineup" className="rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.1)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.5)] transition-all duration-700 object-cover w-full h-auto max-h-[600px]" />
           </div>
           <div className="liquid-glass p-8 md:p-12 rounded-3xl border border-border backdrop-blur-xl">
-            <span className="uppercase tracking-[0.2em] text-xs font-bold text-accent mb-4 block">The Newsis Standard</span>
-            <h2 className="text-4xl md:text-5xl font-serif font-bold text-text mb-6">Inspired by quality. Defined by care.</h2>
-            <p className="text-text-secondary mb-6 text-base font-light leading-relaxed">We believe great personal care is built on trust, quality, and purpose.</p>
+            <span className="uppercase tracking-[0.2em] text-[11px] font-bold text-accent mb-4 block">The Newsis Standard</span>
+            <h2 className="text-4xl md:text-5xl font-serif font-bold text-text mb-6 tracking-tight leading-[1.15]">Inspired by quality. Defined by care.</h2>
+            <p className="text-text-secondary mb-6 text-base font-light leading-[1.7]">We believe great personal care is built on trust, quality, and purpose.</p>
             <div className="grid grid-cols-2 gap-8 py-8 border-t border-border">
               <div>
                 <h4 className="text-text font-serif text-2xl mb-2 block">100%</h4>

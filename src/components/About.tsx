@@ -15,8 +15,8 @@ export default function About() {
       <div className="absolute top-0 left-0 w-[600px] h-[600px] bg-accent/5 rounded-full blur-[140px] -translate-y-1/2 -translate-x-1/4" />
       <div className="max-w-7xl mx-auto px-6 lg:px-8 relative z-10">
         <div className="text-center mb-20">
-          <span className="uppercase tracking-[0.3em] text-sm font-medium text-accent mb-4 block">Our Story</span>
-          <h2 className="text-3xl md:text-5xl font-serif font-bold text-text">About Newsis</h2>
+          <span className="uppercase tracking-[0.25em] text-[11px] font-semibold text-accent mb-4 block">Our Story</span>
+          <h2 className="text-3xl md:text-5xl font-serif font-bold text-text tracking-tight leading-[1.15]">About Newsis</h2>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 mb-24">
           <div className="space-y-6 text-text-secondary font-light leading-relaxed text-lg">
@@ -37,8 +37,8 @@ export default function About() {
         </div>
         <div className="mb-12">
           <div className="text-center mb-16 max-w-3xl mx-auto">
-            <h3 className="text-3xl md:text-4xl font-serif text-text mb-6">Why Choose Newsis?</h3>
-            <p className="text-text-muted font-light leading-relaxed text-lg">At Newsis, we are committed to creating personal care products that combine quality, reliability, and everyday practicality.</p>
+            <h3 className="text-3xl md:text-4xl font-serif text-text mb-6 tracking-tight leading-[1.15]">Why Choose Newsis?</h3>
+            <p className="text-text-muted font-light leading-[1.7] text-lg">At Newsis, we are committed to creating personal care products that combine quality, reliability, and everyday practicality.</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {reasons.map((r) => (
