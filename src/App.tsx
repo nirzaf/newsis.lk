@@ -8,6 +8,7 @@ import Testimonials from './components/Testimonials';
 import Footer from './components/Footer';
 import Modals from './components/Modals';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
+import CartSidebar from './components/CartSidebar';
 
 export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -35,6 +36,7 @@ export default function App() {
         onContactClose={() => setContactOpen(false)}
         onFaqClose={() => setFaqOpen(false)}
       />
+      <CartSidebar />
       <FloatingWhatsApp />
     </div>
   );

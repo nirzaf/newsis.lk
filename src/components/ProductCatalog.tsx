@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { products } from '../data/products';
 import ProductCard from './ProductCard';
 
-type Filter = 'all' | 'men' | 'unisex';
+type Filter = 'all' | 'hair' | 'shave' | 'skin' | 'wellness';
 
 export default function ProductCatalog() {
   const [filter, setFilter] = useState<Filter>('all');
@@ -11,8 +11,10 @@ export default function ProductCatalog() {
 
   const filters: { value: Filter; label: string }[] = [
     { value: 'all', label: 'All' },
-    { value: 'men', label: "Men's" },
-    { value: 'unisex', label: 'Unisex' },
+    { value: 'hair', label: 'Hair Care' },
+    { value: 'shave', label: 'Shaving' },
+    { value: 'skin', label: 'Skin & Body' },
+    { value: 'wellness', label: 'Wellness' },
   ];
 
   return (

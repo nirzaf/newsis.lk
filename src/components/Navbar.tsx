@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Menu, Sun, Moon } from 'lucide-react';
+import { Menu, Sun, Moon, ShoppingBag } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useCart } from '../context/CartContext';
 
 interface NavbarProps {
   onContactClick: () => void;
@@ -10,6 +11,7 @@ export default function Navbar({ onContactClick }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { dark, toggle } = useTheme();
+  const { cartCount, setIsCartOpen } = useCart();
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 50);
@@ -48,6 +50,14 @@ export default function Navbar({ onContactClick }: NavbarProps) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => setIsCartOpen(true)} className="relative p-2.5 text-text-secondary hover:text-accent rounded-full bg-bg-card border border-border-subtle backdrop-blur-md transition-all focus:outline-none">
+              <ShoppingBag className="w-5 h-5" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 bg-accent text-bg text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                  {cartCount}
+                </span>
+              )}
+            </button>
             <button onClick={toggle} className="p-2.5 text-text-secondary hover:text-accent rounded-full bg-bg-card border border-border-subtle backdrop-blur-md transition-all focus:outline-none">
               {dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
             </button>
