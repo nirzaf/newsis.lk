@@ -14,7 +14,7 @@ export default function App() {
   const [faqOpen, setFaqOpen] = useState(false);
 
   return (
-    <div className="bg-newsis-900 text-newsis-50 font-sans antialiased selection:bg-newsis-accent selection:text-newsis-900">
+    <div className="bg-bg text-text font-sans antialiased selection:bg-accent selection:text-bg">
       <Navbar onContactClick={() => setContactOpen(true)} />
       <Hero />
       <About />

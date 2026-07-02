@@ -16,22 +16,22 @@ export default function ProductCatalog() {
   ];
 
   return (
-    <section id="collection" className="py-24 bg-newsis-900 relative">
+    <section id="collection" className="py-24 bg-bg relative">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
         <div className="flex flex-col md:flex-row justify-between items-end mb-16 gap-6">
           <div>
-            <h2 className="text-3xl md:text-5xl font-serif font-bold text-white mb-4">Signature Series</h2>
-            <p className="text-gray-400 max-w-xl">Explore our full lineup. Select your preferred size to view pricing variations.</p>
+            <h2 className="text-3xl md:text-5xl font-serif font-bold text-text mb-4">Signature Series</h2>
+            <p className="text-text-muted max-w-xl">Explore our full lineup. Select your preferred size to view pricing variations.</p>
           </div>
-          <div className="flex gap-2 p-1.5 rounded-full border border-white/5 bg-white/5 backdrop-blur-md">
+          <div className="flex gap-2 p-1.5 rounded-full border border-border-subtle bg-bg-card backdrop-blur-md">
             {filters.map((f) => (
               <button
                 key={f.value}
                 onClick={() => setFilter(f.value)}
                 className={`px-6 py-2.5 rounded-full text-xs uppercase tracking-widest transition-all duration-300 ${
                   filter === f.value
-                    ? 'bg-newsis-accent text-newsis-900 font-bold'
-                    : 'text-gray-400 hover:text-white'
+                    ? 'bg-accent text-bg font-bold'
+                    : 'text-text-muted hover:text-text'
                 }`}
               >
                 {f.label}
