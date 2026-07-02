@@ -1,0 +1,50 @@
+import { useState } from 'react';
+import { products } from '../data/products';
+import ProductCard from './ProductCard';
+
+type Filter = 'all' | 'men' | 'unisex';
+
+export default function ProductCatalog() {
+  const [filter, setFilter] = useState<Filter>('all');
+
+  const filtered = filter === 'all' ? products : products.filter((p) => p.category === filter);
+
+  const filters: { value: Filter; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'men', label: "Men's" },
+    { value: 'unisex', label: 'Unisex' },
+  ];
+
+  return (
+    <section id="collection" className="py-24 bg-newsis-900 relative">
+      <div className="max-w-7xl mx-auto px-6 lg:px-8">
+        <div className="flex flex-col md:flex-row justify-between items-end mb-16 gap-6">
+          <div>
+            <h2 className="text-3xl md:text-5xl font-serif font-bold text-white mb-4">Signature Series</h2>
+            <p className="text-gray-400 max-w-xl">Explore our full lineup. Select your preferred size to view pricing variations.</p>
+          </div>
+          <div className="flex gap-2 p-1.5 rounded-full border border-white/5 bg-white/5 backdrop-blur-md">
+            {filters.map((f) => (
+              <button
+                key={f.value}
+                onClick={() => setFilter(f.value)}
+                className={`px-6 py-2.5 rounded-full text-xs uppercase tracking-widest transition-all duration-300 ${
+                  filter === f.value
+                    ? 'bg-newsis-accent text-newsis-900 font-bold'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+          {filtered.map((product) => (
+            <ProductCard key={product.id} product={product} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
