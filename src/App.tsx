@@ -11,18 +11,22 @@ import Footer from './components/Footer';
 import Modals from './components/Modals';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
 import CartSidebar from './components/CartSidebar';
+import GalleryPage from './components/GalleryPage';
 
 export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
-  const [view, setView] = useState<'home' | 'about'>('home');
+  const [view, setView] = useState<'home' | 'about' | 'gallery'>('home');
 
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash;
       if (hash === '#about-page') {
         setView('about');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } else if (hash === '#gallery-page') {
+        setView('gallery');
         window.scrollTo({ top: 0, behavior: 'instant' });
       } else {
         setView('home');
@@ -55,8 +59,10 @@ export default function App() {
           <Testimonials />
           <Contact />
         </>
-      ) : (
+      ) : view === 'about' ? (
         <About />
+      ) : (
+        <GalleryPage />
       )}
 
       <Footer

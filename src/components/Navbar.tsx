@@ -23,6 +23,7 @@ export default function Navbar({ onContactClick }: NavbarProps) {
     { label: 'Home', href: '#' },
     { label: 'About Us', href: '#about-page' },
     { label: 'Shop', href: '#collection' },
+    { label: 'Gallery', href: '#gallery-page' },
     { label: 'Our Philosophy', href: '#philosophy' },
   ];
 
