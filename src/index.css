@@ -11,6 +11,9 @@
   --color-border-subtle: var(--border-subtle);
   --color-accent: #d4af37;
   --color-accent-hover: #e6c44a;
+  --color-newsis-50: #f6f6f6;
+  --color-newsis-900: #0b0b0b;
+  --color-newsis-accent: #d4af37;
   --font-sans: 'Inter', sans-serif;
   --font-serif: 'Playfair Display', serif;
 }
@@ -46,36 +49,60 @@ html {
 }
 
 /* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; border: 2px solid var(--bg); }
-::-webkit-scrollbar-thumb:hover { background: rgba(212, 175, 55, 0.3); }
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0b0b;
+}
+html:not(.dark) ::-webkit-scrollbar-track {
+  background: #f5f5f4;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  border: 2px solid #0b0b0b;
+}
+html:not(.dark) ::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.1);
+  border: 2px solid #f5f5f4;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 175, 55, 0.3);
+}
 
 /* Image hover */
 .img-zoom-hover:hover img { transform: scale(1.06); }
 
-/* Liquid Glass */
+/* Adaptive Liquid Glass Morphism effects */
 .liquid-glass {
-  background: linear-gradient(135deg, var(--bg-card) 0%, transparent 100%);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
-  border: 1px solid var(--border);
-  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.15);
-  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.02) 0%, rgba(0, 0, 0, 0.01) 100%);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.03);
+  transition: all 0.3s ease;
 }
 
 .dark .liquid-glass {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.4);
 }
 
-.liquid-glass:hover {
-  box-shadow: 0 20px 50px 0 rgba(0, 0, 0, 0.2);
-  border-color: rgba(212, 175, 55, 0.15);
+.liquid-glass-gold {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.04) 0%, rgba(212, 175, 55, 0.01) 100%);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid rgba(212, 175, 55, 0.1);
+  box-shadow: 0 12px 40px 0 rgba(212, 175, 55, 0.01);
+  transition: all 0.3s ease;
 }
 
-.dark .liquid-glass:hover {
-  box-shadow: 0 24px 60px 0 rgba(0, 0, 0, 0.5);
-  border-color: rgba(212, 175, 55, 0.2);
+.dark .liquid-glass-gold {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.08) 0%, rgba(212, 175, 55, 0.02) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.18);
+  box-shadow: 0 12px 40px 0 rgba(212, 175, 55, 0.03);
 }
 
 /* Fluid blobs */

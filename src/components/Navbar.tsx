@@ -44,7 +44,7 @@ export default function Navbar({ onContactClick }: NavbarProps) {
                   {link.label}
                 </a>
               ))}
-              <button onClick={onContactClick} className="px-5 py-2 rounded-full hover:bg-accent/10 hover:text-accent transition-all duration-300">
+              <button onClick={onContactClick} className="px-5 py-2 rounded-full border border-accent/20 bg-accent/5 hover:bg-accent hover:text-bg text-accent font-medium transition-all duration-300 cursor-pointer">
                 Contact
               </button>
             </div>
@@ -74,8 +74,8 @@ export default function Navbar({ onContactClick }: NavbarProps) {
               {link.label}
             </a>
           ))}
-          <button onClick={() => { setMobileOpen(false); onContactClick(); }} className="block text-sm font-medium text-text-secondary hover:text-accent transition-colors">
-            Contact
+          <button onClick={() => { setMobileOpen(false); onContactClick(); }} className="block w-full text-left text-sm font-medium text-accent border border-accent/25 bg-accent/5 hover:bg-accent hover:text-bg px-4 py-2 rounded-xl transition-all cursor-pointer">
+            Contact Us
           </button>
         </div>
       )}
