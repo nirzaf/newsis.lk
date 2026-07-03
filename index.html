@@ -1373,7 +1373,7 @@
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
-            <div class="p-6 text-stone-600 dark:text-gray-300 space-y-8 text-sm leading-relaxed font-light">
+            <div class="p-6 text-stone-600 dark:text-gray-300 space-y-6 text-sm leading-relaxed font-light overflow-y-auto max-h-[70vh] custom-scrollbar">
                 <div>
                     <h4 class="text-stone-900 dark:text-white font-medium text-base mb-2 font-serif flex items-center gap-2">
                         <i data-lucide="map-pin" class="w-5 h-5 text-newsis-accent"></i>
@@ -1394,6 +1394,27 @@
                         </li>
                     </ul>
                 </div>
+                
+                <!-- Email Inquiry Form -->
+                <form id="contact-inquiry-form" class="pt-6 border-t border-stone-200 dark:border-white/5 space-y-4">
+                    <h4 class="text-stone-900 dark:text-white font-medium text-base font-serif">Send an Inquiry</h4>
+                    <div>
+                        <label for="contact-name" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Your Name *</label>
+                        <input type="text" id="contact-name" required class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors" placeholder="Enter your name">
+                    </div>
+                    <div>
+                        <label for="contact-subject" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Subject *</label>
+                        <input type="text" id="contact-subject" required class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors" placeholder="Inquiry Subject" value="Product Inquiry">
+                    </div>
+                    <div>
+                        <label for="contact-message" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Message *</label>
+                        <textarea id="contact-message" required rows="4" class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors resize-none" placeholder="Enter your inquiry details..."></textarea>
+                    </div>
+                    <button type="submit" class="gloss-highlight w-full py-3 rounded-xl bg-newsis-accent text-newsis-900 text-xs font-bold tracking-widest uppercase hover:bg-stone-900 hover:text-white dark:hover:bg-white dark:hover:text-newsis-900 transition-all duration-300 flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(212,175,55,0.2)]">
+                        <i data-lucide="mail" class="w-4 h-4"></i>
+                        <span>Send Email Inquiry</span>
+                    </button>
+                </form>
             </div>
         </div>
     </div>
@@ -2744,6 +2765,27 @@ ${orderItemsSummaryText}
         if (lightbox) {
             lightbox.querySelectorAll('.close-lightbox, .lightbox-backdrop').forEach(element => {
                 element.addEventListener('click', closeGalleryLightbox);
+            });
+        }
+
+        // Handle Email Inquiry Form Submission
+        const contactForm = document.getElementById('contact-inquiry-form');
+        if (contactForm) {
+            contactForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                const name = document.getElementById('contact-name').value.trim();
+                const subject = document.getElementById('contact-subject').value.trim();
+                const message = document.getElementById('contact-message').value.trim();
+                
+                const emailTo = "info@newsis.lk";
+                const emailSubject = encodeURIComponent(subject);
+                const emailBody = encodeURIComponent(`Hello Newsis,\n\nName: ${name}\n\nInquiry Details:\n${message}\n\nSent from Newsis Customer Portal.`);
+                
+                window.location.href = `mailto:${emailTo}?subject=${emailSubject}&body=${emailBody}`;
+                
+                // Reset form fields and close modal
+                contactForm.reset();
+                closeModal(document.getElementById('contact-modal'));
             });
         }
 
