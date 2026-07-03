@@ -21,7 +21,7 @@ export default function Navbar({ onContactClick }: NavbarProps) {
 
   const navLinks = [
     { label: 'Home', href: '#' },
-    { label: 'About Us', href: '#about' },
+    { label: 'About Us', href: '#about-page' },
     { label: 'Shop', href: '#collection' },
     { label: 'Our Philosophy', href: '#philosophy' },
   ];
