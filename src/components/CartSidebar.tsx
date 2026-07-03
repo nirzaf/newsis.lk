@@ -1,8 +1,8 @@
-import { X, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { X, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
 export default function CartSidebar() {
-  const { items, isCartOpen, setIsCartOpen, updateQuantity, cartTotal } = useCart();
+  const { items, isCartOpen, setIsCartOpen, updateQuantity, removeItem, cartTotal } = useCart();
 
   const handleCheckout = () => {
     if (items.length === 0) return;
@@ -63,7 +63,16 @@ export default function CartSidebar() {
                   </div>
                   <div className="flex-1 flex flex-col justify-between">
                     <div>
-                      <h3 className="text-sm font-semibold text-text line-clamp-2">{item.product.name}</h3>
+                      <div className="flex justify-between items-start gap-2">
+                        <h3 className="text-sm font-semibold text-text line-clamp-2">{item.product.name}</h3>
+                        <button 
+                          onClick={() => removeItem(item.product.id, item.size?.label || null)}
+                          className="text-text-muted hover:text-red-500 transition-colors p-1 cursor-pointer flex-shrink-0"
+                          aria-label="Remove item"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                       {item.size && <p className="text-xs text-text-muted mt-1">{item.size.label}</p>}
                     </div>
                     <div className="flex items-center justify-between mt-4">
