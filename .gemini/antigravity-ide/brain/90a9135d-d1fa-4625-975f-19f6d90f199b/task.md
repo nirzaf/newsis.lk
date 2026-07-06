@@ -1,0 +1,10 @@
+- [x] Create root index.html React mount template
+- [x] Create CheckoutModal.tsx component for React delivery form & PDF generation
+- [x] Integrate CheckoutModal.tsx with CartSidebar.tsx
+- [x] Update App.tsx to include CheckoutModal state and component mounting
+- [x] Verify execution: build project successfully using `cmd /c npm run build`
+- [ ] Extend product data schema with rich fields (benefits, howToUse, ingredients) in products.ts
+- [ ] Create ProductDetailPage.tsx component with related products recommendations
+- [ ] Update App.tsx hash-based routing to support #product-[id]
+- [ ] Update ProductCard.tsx to navigate to product page hash and deprecate ProductDetailModal.tsx
+- [ ] Verify execution: build project successfully using `cmd /c npm run build`

@@ -1,21 +1,16 @@
 import { X, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 
-export default function CartSidebar() {
+interface CartSidebarProps {
+  onCheckoutClick: () => void;
+}
+
+export default function CartSidebar({ onCheckoutClick }: CartSidebarProps) {
   const { items, isCartOpen, setIsCartOpen, updateQuantity, removeItem, cartTotal } = useCart();
 
   const handleCheckout = () => {
     if (items.length === 0) return;
-    
-    // Build WhatsApp message
-    let message = "Hello, I would like to place an order:\n\n";
-    items.forEach(item => {
-      message += `- ${item.product.name} ${item.size ? `(${item.size.label})` : ''} x${item.quantity}\n`;
-    });
-    message += `\nTotal: LKR ${cartTotal.toFixed(2)}`;
-    
-    const whatsappUrl = `https://wa.me/94767929085?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, '_blank');
+    onCheckoutClick();
   };
 
   if (!isCartOpen) return null;
