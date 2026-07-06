@@ -1366,55 +1366,62 @@
     <!-- Contact Us Modal -->
     <div id="contact-modal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 sm:p-6 opacity-0 transition-all duration-300" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title">
         <div class="absolute inset-0 bg-black/80 backdrop-blur-sm modal-backdrop cursor-pointer" aria-hidden="true"></div>
-        <div class="relative bg-white dark:bg-newsis-900 border border-stone-200 dark:border-white/10 rounded-2xl shadow-2xl w-full max-w-md flex flex-col transform scale-95 transition-all duration-300 modal-box">
-            <div class="flex items-center justify-between p-6 border-b border-stone-200 dark:border-white/10">
+        <div class="relative bg-white dark:bg-newsis-900 border border-stone-200 dark:border-white/10 rounded-2xl shadow-2xl w-full max-w-xl max-h-[85vh] flex flex-col transform scale-95 transition-all duration-300 modal-box overflow-hidden">
+            <div class="flex items-center justify-between p-6 border-b border-stone-200 dark:border-white/10 flex-shrink-0">
                 <h3 id="contact-modal-title" class="text-2xl font-serif text-stone-900 dark:text-white">Contact Us</h3>
                 <button class="close-modal text-stone-400 hover:text-stone-900 dark:text-gray-400 dark:hover:text-white transition-colors bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 rounded-full p-2 focus:outline-none" aria-label="Close contact modal">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
-            <div class="p-6 text-stone-600 dark:text-gray-300 space-y-6 text-sm leading-relaxed font-light overflow-y-auto max-h-[70vh] custom-scrollbar">
-                <div>
-                    <h4 class="text-stone-900 dark:text-white font-medium text-base mb-2 font-serif flex items-center gap-2">
-                        <i data-lucide="map-pin" class="w-5 h-5 text-newsis-accent"></i>
-                        Head Office
-                    </h4>
-                    <p class="text-stone-500 dark:text-gray-400 pl-7 text-base leading-relaxed"> NEWSIS CEYLON HERBAL (PVT) LTD <br> 406/2 A, BATUGODA,<br> KANDY, SRI LANKA </p>
+            <div class="p-6 overflow-y-auto text-stone-600 dark:text-gray-300 space-y-6 text-sm leading-relaxed font-light custom-scrollbar">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <h4 class="text-stone-900 dark:text-white font-medium text-base mb-2 font-serif flex items-center gap-2">
+                            <i data-lucide="map-pin" class="w-5 h-5 text-newsis-accent"></i>
+                            Head Office
+                        </h4>
+                        <p class="text-stone-500 dark:text-gray-400 pl-7 text-xs sm:text-sm leading-relaxed"> NEWSIS CEYLON HERBAL (PVT) LTD <br> 406/2 A, BATUGODA,<br> KANDY, SRI LANKA </p>
+
+                        <h4 class="text-stone-900 dark:text-white font-medium text-base mb-2 mt-6 font-serif flex items-center gap-2">
+                            <i data-lucide="phone" class="w-5 h-5 text-newsis-accent"></i>
+                            Reach Out Directly
+                        </h4>
+                        <ul class="space-y-3 text-xs sm:text-sm text-stone-500 dark:text-gray-400 pl-7">
+                            <li><a href="tel:+94767929085" class="hover:text-stone-900 dark:hover:text-white transition-colors">Tel : +94 76 7929085</a></li>
+                            <li><a href="mailto:info@newsis.lk" class="hover:text-stone-900 dark:hover:text-white transition-colors">Email : info@newsis.lk</a></li>
+                        </ul>
+                    </div>
+
+                    <!-- Direct Email Form -->
+                    <div class="border-t md:border-t-0 md:border-l border-stone-200 dark:border-white/10 pt-6 md:pt-0 md:pl-6">
+                        <h4 class="text-stone-900 dark:text-white font-medium text-base mb-4 font-serif flex items-center gap-2">
+                            <i data-lucide="mail-open" class="w-5 h-5 text-newsis-accent"></i>
+                            Send an Email
+                        </h4>
+                        <form id="contact-email-form" class="space-y-3">
+                            <!-- Anti-spam honeypot (Formsubmit) -->
+                            <input type="text" name="_honey" style="display:none">
+                            <input type="hidden" name="_captcha" value="false">
+
+                            <div>
+                                <label for="contact-form-name" class="block text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Full Name</label>
+                                <input type="text" id="contact-form-name" name="name" required class="w-full px-3 py-2 text-xs bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-lg outline-none text-stone-900 dark:text-white focus:border-newsis-accent transition-colors" placeholder="Your name">
+                            </div>
+                            <div>
+                                <label for="contact-form-email" class="block text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Email Address</label>
+                                <input type="email" id="contact-form-email" name="email" required class="w-full px-3 py-2 text-xs bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-lg outline-none text-stone-900 dark:text-white focus:border-newsis-accent transition-colors" placeholder="Your email address">
+                            </div>
+                            <div>
+                                <label for="contact-form-message" class="block text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Message</label>
+                                <textarea id="contact-form-message" name="message" required rows="3" class="w-full px-3 py-2 text-xs bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-lg outline-none text-stone-900 dark:text-white focus:border-newsis-accent transition-colors resize-none" placeholder="How can we help you?"></textarea>
+                            </div>
+                            <button type="submit" id="contact-form-submit" class="gloss-highlight w-full py-2.5 rounded-lg bg-newsis-accent text-newsis-900 text-xs font-bold tracking-widest uppercase hover:bg-stone-950 dark:hover:bg-white dark:hover:text-newsis-900 transition-all duration-300 flex items-center justify-center gap-2">
+                                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                                <span>Send Message</span>
+                            </button>
+                        </form>
+                    </div>
                 </div>
-                <div>
-                    <h4 class="text-stone-900 dark:text-white font-medium text-base mb-3 font-serif">Reach Out Directly</h4>
-                    <ul class="space-y-4 text-base text-stone-500 dark:text-gray-400">
-                        <li class="flex items-center gap-3">
-                            <div class="bg-stone-100 dark:bg-white/5 p-2.5 rounded-xl border border-stone-200 dark:border-white/10"><i data-lucide="phone" class="w-5 h-5 text-newsis-accent"></i></div>
-                            <a href="tel:+94767929085" class="hover:text-stone-900 dark:hover:text-white transition-colors">Tel : +94 76 7929085</a>
-                        </li>
-                        <li class="flex items-center gap-3">
-                            <div class="bg-stone-100 dark:bg-white/5 p-2.5 rounded-xl border border-stone-200 dark:border-white/10"><i data-lucide="mail" class="w-5 h-5 text-newsis-accent"></i></div>
-                            <a href="mailto:info@newsis.lk" class="hover:text-stone-900 dark:hover:text-white transition-colors">Email : info@newsis.lk</a>
-                        </li>
-                    </ul>
-                </div>
-                
-                <!-- Email Inquiry Form -->
-                <form id="contact-inquiry-form" class="pt-6 border-t border-stone-200 dark:border-white/5 space-y-4">
-                    <h4 class="text-stone-900 dark:text-white font-medium text-base font-serif">Send an Inquiry</h4>
-                    <div>
-                        <label for="contact-name" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Your Name *</label>
-                        <input type="text" id="contact-name" required class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors" placeholder="Enter your name">
-                    </div>
-                    <div>
-                        <label for="contact-subject" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Subject *</label>
-                        <input type="text" id="contact-subject" required class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors" placeholder="Inquiry Subject" value="Product Inquiry">
-                    </div>
-                    <div>
-                        <label for="contact-message" class="block text-xs font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1">Message *</label>
-                        <textarea id="contact-message" required rows="4" class="w-full px-4 py-2.5 text-sm bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 rounded-xl outline-none text-stone-900 dark:text-white focus:border-newsis-accent dark:focus:border-newsis-accent transition-colors resize-none" placeholder="Enter your inquiry details..."></textarea>
-                    </div>
-                    <button type="submit" class="gloss-highlight w-full py-3 rounded-xl bg-newsis-accent text-newsis-900 text-xs font-bold tracking-widest uppercase hover:bg-stone-900 hover:text-white dark:hover:bg-white dark:hover:text-newsis-900 transition-all duration-300 flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(212,175,55,0.2)]">
-                        <i data-lucide="mail" class="w-4 h-4"></i>
-                        <span>Send Email Inquiry</span>
-                    </button>
-                </form>
             </div>
         </div>
     </div>
@@ -1984,6 +1991,65 @@
             closeModal(document.getElementById('checkout-details-modal'));
             compileTransactionReceipt(customerName, customerPhone1, customerPhone2, customerAddress);
         });
+
+        // Handle direct contact form submissions via AJAX
+        const contactEmailForm = document.getElementById('contact-email-form');
+        const contactFormSubmitBtn = document.getElementById('contact-form-submit');
+
+        if (contactEmailForm) {
+            contactEmailForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+
+                const originalBtnHTML = contactFormSubmitBtn.innerHTML;
+                contactFormSubmitBtn.setAttribute('disabled', 'true');
+                contactFormSubmitBtn.innerHTML = `
+                    <svg class="animate-spin h-3.5 w-3.5 mr-2 text-newsis-900 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span>Sending...</span>
+                `;
+
+                const formData = {
+                    name: document.getElementById('contact-form-name').value.trim(),
+                    email: document.getElementById('contact-form-email').value.trim(),
+                    message: document.getElementById('contact-form-message').value.trim(),
+                    _subject: "New Inquiry from Newsis Premium Skincare Web Portal"
+                };
+
+                // AJAX submission to formsubmit API
+                fetch("https://formsubmit.co/ajax/info@newsis.lk", {
+                    method: "POST",
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify(formData)
+                })
+                .then(response => {
+                    if (response.ok) {
+                        return response.json();
+                    }
+                    throw new Error('Network response was not ok.');
+                })
+                .then(data => {
+                    // Restore button UI & reset form inputs
+                    contactFormSubmitBtn.removeAttribute('disabled');
+                    contactFormSubmitBtn.innerHTML = originalBtnHTML;
+                    contactEmailForm.reset();
+
+                    // Close contact modal & launch success visual toast
+                    closeModal(document.getElementById('contact-modal'));
+                    showToast("Message Sent!", "Thank you! Your message has been sent directly to info@newsis.lk.");
+                })
+                .catch(error => {
+                    console.error('Mail Transmission Error:', error);
+                    contactFormSubmitBtn.removeAttribute('disabled');
+                    contactFormSubmitBtn.innerHTML = originalBtnHTML;
+                    showToast("Submission Failed", "There was an error sending your email. Please try again or use direct phone.");
+                });
+            });
+        }
 
         // Generate and download receipt PDF on device locally
         async function compileTransactionReceipt(name, phone1, phone2, address) {
@@ -2765,27 +2831,6 @@ ${orderItemsSummaryText}
         if (lightbox) {
             lightbox.querySelectorAll('.close-lightbox, .lightbox-backdrop').forEach(element => {
                 element.addEventListener('click', closeGalleryLightbox);
-            });
-        }
-
-        // Handle Email Inquiry Form Submission
-        const contactForm = document.getElementById('contact-inquiry-form');
-        if (contactForm) {
-            contactForm.addEventListener('submit', function(e) {
-                e.preventDefault();
-                const name = document.getElementById('contact-name').value.trim();
-                const subject = document.getElementById('contact-subject').value.trim();
-                const message = document.getElementById('contact-message').value.trim();
-                
-                const emailTo = "info@newsis.lk";
-                const emailSubject = encodeURIComponent(subject);
-                const emailBody = encodeURIComponent(`Hello Newsis,\n\nName: ${name}\n\nInquiry Details:\n${message}\n\nSent from Newsis Customer Portal.`);
-                
-                window.location.href = `mailto:${emailTo}?subject=${emailSubject}&body=${emailBody}`;
-                
-                // Reset form fields and close modal
-                contactForm.reset();
-                closeModal(document.getElementById('contact-modal'));
             });
         }
 
