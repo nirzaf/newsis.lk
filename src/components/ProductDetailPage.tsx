@@ -64,7 +64,7 @@ export default function ProductDetailPage({ productId }: ProductDetailPageProps)
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
           
           {/* Left Column: Image Display */}
-          <div className="lg:col-span-6 sticky top-28 flex justify-center">
+          <div className="lg:col-span-6 lg:sticky lg:top-28 flex justify-center">
             <div className="rounded-3xl overflow-hidden bg-white border border-stone-200 p-6 sm:p-8 flex items-center justify-center shadow-lg relative group w-fit max-w-full">
               <img 
                 src={currentImage} 
