@@ -39,7 +39,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const addItem = (product: Product, size: ProductSize | null, quantity: number) => {
     setItems(prev => {
       const existingItem = prev.find(
-        item => item.product.id === product.id && (item.size?.label === size?.label)
+        item => item.product.id === product.id && ((item.size?.label ?? null) === (size?.label ?? null))
       );
       if (existingItem) {
         return prev.map(item =>
@@ -55,7 +55,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const removeItem = (productId: string, sizeLabel: string | null) => {
     setItems(prev => prev.filter(item => 
-      !(item.product.id === productId && item.size?.label === sizeLabel)
+      !(item.product.id === productId && (item.size?.label ?? null) === sizeLabel)
     ));
   };
 
@@ -65,7 +65,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
     setItems(prev => prev.map(item =>
-      (item.product.id === productId && item.size?.label === sizeLabel)
+      (item.product.id === productId && (item.size?.label ?? null) === sizeLabel)
         ? { ...item, quantity }
         : item
     ));
