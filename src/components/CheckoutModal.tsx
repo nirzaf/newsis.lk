@@ -57,7 +57,7 @@ export default function CheckoutModal({ isOpen, onClose, onSuccess }: CheckoutMo
     doc.rect(0, 0, 210, 297, "F");
 
     // Header Gold bar
-    doc.setFillColor(212, 175, 55); 
+    doc.setFillColor(0, 180, 216); 
     doc.rect(0, 0, 210, 15, "F");
 
     // Header Address Details
@@ -75,7 +75,7 @@ export default function CheckoutModal({ isOpen, onClose, onSuccess }: CheckoutMo
     // Official Receipt Right aligned Header
     doc.setFont("Helvetica", "bold");
     doc.setFontSize(14);
-    doc.setTextColor(212, 175, 55);
+    doc.setTextColor(0, 180, 216);
     doc.text("OFFICIAL RECEIPT", 145, 35);
 
     doc.setFont("Helvetica", "normal");
