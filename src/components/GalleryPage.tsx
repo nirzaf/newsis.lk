@@ -6,6 +6,7 @@ interface GalleryItem {
   title: string;
   category: string;
   span?: boolean;
+  isSquare?: boolean;
 }
 
 const galleryItems: GalleryItem[] = [
@@ -44,6 +45,39 @@ const galleryItems: GalleryItem[] = [
     title: 'Uluhal Massage Hair Tonic',
     category: 'Herbal Heritage',
     span: true,
+  },
+];
+
+const socialItems: GalleryItem[] = [
+  {
+    image: '/assets/social_post_1.jpg',
+    title: 'Ice Cool Hair Tonic Instant Chill Charge',
+    category: 'Social Highlight',
+    isSquare: true,
+  },
+  {
+    image: '/assets/social_post_2.jpg',
+    title: 'After Shave Arctic Liquid Defense',
+    category: 'Social Highlight',
+    isSquare: true,
+  },
+  {
+    image: '/assets/social_post_3.jpg',
+    title: 'Uluhal Massage Tonic',
+    category: 'Social Highlight',
+    isSquare: true,
+  },
+  {
+    image: '/assets/social_post_4.jpg',
+    title: 'Shaving Gel Jupiter and Earth',
+    category: 'Social Highlight',
+    isSquare: true,
+  },
+  {
+    image: '/assets/social_post_5.jpg',
+    title: 'Styling Partner Wax 04',
+    category: 'Social Highlight',
+    isSquare: true,
   },
 ];
 
@@ -106,6 +140,35 @@ export default function GalleryPage() {
             ))}
           </div>
 
+          <div className="mt-24 mb-12 text-center">
+            <h2 className="text-3xl font-serif font-bold text-text">Social Highlights</h2>
+            <p className="text-text-muted font-light mt-4">Aesthetic 1:1 posts straight from our community feed.</p>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
+            {socialItems.map((item, idx) => (
+              <div
+                key={`social-${idx}`}
+                onClick={() => setActiveItem(item)}
+                className="group relative cursor-pointer overflow-hidden rounded-2xl border border-border shadow-lg bg-black aspect-square transition-all duration-500 hover:scale-105"
+              >
+                <img 
+                  src={item.image} 
+                  alt={item.title} 
+                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" 
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-4">
+                  <div className="flex justify-between items-end w-full">
+                    <div>
+                      <span className="text-accent text-[9px] uppercase tracking-widest font-bold block mb-1">{item.category}</span>
+                      <h3 className="text-white font-serif text-sm leading-tight">{item.title}</h3>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
           <div className="mt-20 text-center">
             <a 
               href="#collection" 
@@ -136,7 +199,7 @@ export default function GalleryPage() {
             >
               <X className="w-6 h-6" />
             </button>
-            <div className="w-full bg-stone-950 rounded-2xl overflow-hidden border border-white/10 shadow-2xl flex items-center justify-center aspect-[2.1/1] md:aspect-[3/1]">
+            <div className={`w-full bg-stone-950 rounded-2xl overflow-hidden border border-white/10 shadow-2xl flex items-center justify-center ${activeItem.isSquare ? 'aspect-square max-w-2xl mx-auto' : 'aspect-square md:aspect-[3/1]'}`}>
               <img 
                 src={activeItem.image} 
                 alt={activeItem.title} 

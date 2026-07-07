@@ -7,6 +7,7 @@ import About from './components/About';
 import ProductCatalog from './components/ProductCatalog';
 import Philosophy from './components/Philosophy';
 import Testimonials from './components/Testimonials';
+import SocialFeed from './components/SocialFeed';
 import Contact from './components/Contact';
 import Footer from './components/Footer';
 import Modals from './components/Modals';
@@ -74,6 +75,7 @@ export default function App() {
           <ProductCatalog />
           <Philosophy />
           <Testimonials />
+          <SocialFeed />
           <Contact />
         </>
       ) : view === 'about' ? (

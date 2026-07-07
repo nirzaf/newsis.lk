@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { X, ShoppingBag, Check } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { 
+  X,
+  ShoppingBag,
+  Check,
+  Leaf,
+  Sparkles,
+  ClipboardList,
+  Clock 
+} from 'lucide-react';
 import type { Product } from '../data/products';
 import { useCart } from '../context/CartContext';
 
@@ -16,6 +24,13 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const { addItem } = useCart();
+
+  // Reset states when product changes
+  useEffect(() => {
+    setSelectedSize(product.sizes ? product.sizes[0] : null);
+    setQuantity(1);
+    setAdded(false);
+  }, [product]);
 
   if (!isOpen) return null;
 
@@ -143,6 +158,88 @@ export default function ProductDetailModal({ product, isOpen, onClose }: Product
                   <><ShoppingBag className="w-5 h-5" /> Add to Cart</>
                 )}
               </button>
+            </div>
+
+            {/* Rich details block */}
+            <div className="mt-8 border-t border-border-subtle pt-6 space-y-6 text-left">
+              
+              {/* Key Benefits */}
+              {product.benefits && product.benefits.length > 0 && (
+                <div className="border border-border rounded-xl bg-bg-card p-5 shadow-sm">
+                  <h3 className="flex items-center gap-2.5 font-serif text-sm font-bold text-text mb-3 border-b border-border-subtle pb-3">
+                    <Leaf className="w-4 h-4 text-accent" />
+                    Key Benefits
+                  </h3>
+                  <ul className="space-y-2">
+                    {product.benefits.map((benefit, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-text-secondary text-xs font-light leading-relaxed font-sans">
+                        <Check className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+                        <span>{benefit}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* How to Use */}
+              {product.howToUse && (
+                <div className="border border-border rounded-xl bg-bg-card p-5 shadow-sm">
+                  <h3 className="flex items-center gap-2.5 font-serif text-sm font-bold text-text mb-3 border-b border-border-subtle pb-3">
+                    <Clock className="w-4 h-4 text-accent" />
+                    How To Use
+                  </h3>
+                  <p className="text-text-secondary text-xs font-light leading-relaxed font-sans">
+                    {product.howToUse}
+                  </p>
+                </div>
+              )}
+
+              {/* Why You'll Love It */}
+              {product.marketingDetails && (
+                <div className="border border-border rounded-xl bg-bg-card p-5 shadow-sm">
+                  <h3 className="flex items-center gap-2.5 font-serif text-sm font-bold text-text mb-3 border-b border-border-subtle pb-3">
+                    <Sparkles className="w-4 h-4 text-accent" />
+                    Why You'll Love It
+                  </h3>
+                  <div className="text-text-secondary text-xs font-light leading-relaxed font-sans">
+                    {product.marketingDetails.split('\n\n').map((para, i) => (
+                      <p key={i} className="mb-2 last:mb-0">
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Product Specifications */}
+              <div className="border border-border rounded-xl bg-bg-card p-5 shadow-sm">
+                <h3 className="flex items-center gap-2.5 font-serif text-sm font-bold text-text mb-3 border-b border-border-subtle pb-3">
+                  <ClipboardList className="w-4 h-4 text-accent" />
+                  Product Specifications
+                </h3>
+                <div className="grid grid-cols-2 gap-y-3 gap-x-4 text-xs font-sans pb-1">
+                  <div>
+                    <span className="text-text-muted text-[9px] block font-bold uppercase tracking-wider mb-0.5">Category</span>
+                    <span className="text-text font-medium capitalize">{product.category}</span>
+                  </div>
+                  <div>
+                    <span className="text-text-muted text-[9px] block font-bold uppercase tracking-wider mb-0.5">Gender Suitability</span>
+                    <span className="text-text font-medium capitalize">{product.gender}</span>
+                  </div>
+                  <div>
+                    <span className="text-text-muted text-[9px] block font-bold uppercase tracking-wider mb-0.5">Volume / Weight</span>
+                    <span className="text-text font-medium">{product.size}</span>
+                  </div>
+                  <div>
+                    <span className="text-text-muted text-[9px] block font-bold uppercase tracking-wider mb-0.5">Quality Standards</span>
+                    <span className="text-text font-medium text-[11px]">ISO 22716:2007 GMP</span>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="text-text-muted text-[9px] block font-bold uppercase tracking-wider mb-0.5">Country of Origin</span>
+                    <span className="text-text font-medium">Proudly Made in Sri Lanka</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
