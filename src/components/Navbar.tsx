@@ -24,6 +24,7 @@ export default function Navbar({ onContactClick }: NavbarProps) {
     { label: 'About Us', href: '#about-page' },
     { label: 'Shop', href: '#collection' },
     { label: 'Gallery', href: '#gallery-page' },
+    { label: 'Tips', href: '#grooming-tips' },
     { label: 'Our Philosophy', href: '#philosophy' },
   ];
 

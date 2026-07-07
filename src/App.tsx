@@ -16,6 +16,7 @@ import CartSidebar from './components/CartSidebar';
 import GalleryPage from './components/GalleryPage';
 import CheckoutModal from './components/CheckoutModal';
 import ProductDetailPage from './components/ProductDetailPage';
+import GroomingTips from './components/GroomingTips';
 
 export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
@@ -23,7 +24,7 @@ export default function App() {
   const [faqOpen, setFaqOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
-  const [view, setView] = useState<'home' | 'about' | 'gallery' | 'product'>('home');
+  const [view, setView] = useState<'home' | 'about' | 'gallery' | 'product' | 'tips'>('home');
   const [selectedProductId, setSelectedProductId] = useState<string>('');
 
   useEffect(() => {
@@ -34,6 +35,9 @@ export default function App() {
         window.scrollTo({ top: 0, behavior: 'instant' });
       } else if (hash === '#gallery-page') {
         setView('gallery');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } else if (hash === '#grooming-tips') {
+        setView('tips');
         window.scrollTo({ top: 0, behavior: 'instant' });
       } else if (hash.startsWith('#product-')) {
         const id = hash.replace('#product-', '');
@@ -82,6 +86,8 @@ export default function App() {
         <About />
       ) : view === 'gallery' ? (
         <GalleryPage />
+      ) : view === 'tips' ? (
+        <GroomingTips />
       ) : (
         <ProductDetailPage productId={selectedProductId} />
       )}

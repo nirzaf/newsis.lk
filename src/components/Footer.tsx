@@ -28,9 +28,11 @@ export default function Footer({ onContactClick, onFaqClick, onPrivacyClick }: F
             </div>
           </div>
           <div>
-            <h4 className="text-text font-medium mb-6 tracking-wider uppercase text-xs">Shop</h4>
+            <h4 className="text-text font-medium mb-6 tracking-wider uppercase text-xs">Explore</h4>
             <ul className="space-y-4 text-text-muted text-sm">
               <li><a href="#collection" className="hover:text-accent transition-colors">All Products</a></li>
+              <li><a href="#gallery-page" className="hover:text-accent transition-colors">Gallery</a></li>
+              <li><a href="#grooming-tips" className="hover:text-accent transition-colors">Tips</a></li>
             </ul>
           </div>
           <div>
