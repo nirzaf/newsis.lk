@@ -15,6 +15,7 @@ import { Link, useParams } from 'react-router-dom';
 import { products, type Product, type ProductSize } from '../data/products';
 import { useCart } from '../context/CartContext';
 import { setMetaDescription } from '../lib/meta';
+import { setJsonLd, removeJsonLd, SITE_URL } from '../lib/jsonld';
 
 export default function ProductDetailPage() {
   const { id: productId } = useParams<{ id: string }>();
@@ -33,10 +34,50 @@ export default function ProductDetailPage() {
       setAdded(false);
       document.title = `${foundProduct.name} | Newsis`;
       setMetaDescription(foundProduct.description);
+
+      const imageUrl = `${SITE_URL}${foundProduct.image}`;
+      const productUrl = `${SITE_URL}/product/${foundProduct.id}`;
+      const price = foundProduct.sizes ? foundProduct.sizes[0].price : foundProduct.price;
+
+      setJsonLd('jsonld-product', {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: foundProduct.name,
+        description: foundProduct.description,
+        image: [imageUrl],
+        brand: { '@type': 'Brand', name: 'Newsis' },
+        category: foundProduct.category,
+        offers: {
+          '@type': 'Offer',
+          url: foundProduct.darazLink,
+          priceCurrency: 'LKR',
+          price: price,
+          availability: 'https://schema.org/InStock',
+          seller: { '@type': 'Organization', name: 'Newsis' },
+        },
+      });
+
+      setJsonLd('jsonld-breadcrumb', {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Shop', item: `${SITE_URL}/#collection` },
+          { '@type': 'ListItem', position: 3, name: foundProduct.name, item: productUrl },
+        ],
+      });
+
       window.scrollTo({ top: 0, behavior: 'instant' });
     } else {
       document.title = 'Product Not Found | Newsis';
+      removeJsonLd('jsonld-product');
+      removeJsonLd('jsonld-breadcrumb');
     }
+
+    return () => {
+      removeJsonLd('jsonld-product');
+      removeJsonLd('jsonld-breadcrumb');
+    };
   }, [productId]);
 
   if (!product) {

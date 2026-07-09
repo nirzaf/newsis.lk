@@ -13,6 +13,46 @@
     
     <!-- jsPDF Library for generating receipts -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- Organization Structured Data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "Newsis Ceylon Herbal (Pvt) Ltd",
+      "url": "https://newsis.lk",
+      "logo": "https://newsis.lk/assets/Newsis Logo white.png",
+      "description": "Newsis offers premium Sri Lankan-made personal care and grooming products — shaving gels, hair tonics, skin care, and wellness essentials.",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "406/2 A, Batugoda",
+        "addressLocality": "Kandy",
+        "addressCountry": "LK"
+      },
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "telephone": "+94-76-7929085",
+        "email": "info@newsis.lk",
+        "contactType": "customer service"
+      },
+      "sameAs": [
+        "https://www.facebook.com/newsis.lk",
+        "https://www.instagram.com/newsis_/",
+        "https://www.tiktok.com/@newsis.lk"
+      ]
+    }
+    </script>
+
+    <!-- WebSite Structured Data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "Newsis",
+      "url": "https://newsis.lk",
+      "description": "Premium Sri Lankan-made personal care and grooming products."
+    }
+    </script>
 </head>
 <body class="bg-[#FAF9F6] dark:bg-newsis-900 text-stone-900 dark:text-newsis-50 font-sans antialiased selection:bg-newsis-accent selection:text-newsis-900 overflow-x-hidden transition-colors duration-300">
     <div id="root"></div>
