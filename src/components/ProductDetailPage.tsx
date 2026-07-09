@@ -14,6 +14,7 @@ import {
 import { Link, useParams } from 'react-router-dom';
 import { products, type Product, type ProductSize } from '../data/products';
 import { useCart } from '../context/CartContext';
+import { setMetaDescription } from '../lib/meta';
 
 export default function ProductDetailPage() {
   const { id: productId } = useParams<{ id: string }>();
@@ -31,6 +32,7 @@ export default function ProductDetailPage() {
       setQuantity(1);
       setAdded(false);
       document.title = `${foundProduct.name} | Newsis`;
+      setMetaDescription(foundProduct.description);
       window.scrollTo({ top: 0, behavior: 'instant' });
     } else {
       document.title = 'Product Not Found | Newsis';

@@ -23,6 +23,9 @@ import GroomingTips from './components/GroomingTips';
 function Home() {
   useEffect(() => {
     document.title = 'Newsis | Premium Skincare & Cosmetics';
+    setMetaDescription(
+      'Newsis offers premium Sri Lankan-made personal care and grooming products — shaving gels, hair tonics, skin care, and wellness essentials for everyday confidence.'
+    );
   }, []);
 
   return (

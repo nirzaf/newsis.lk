@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { BookOpen, ArrowRight, User, ChevronLeft } from 'lucide-react';
+import { setMetaDescription } from '../lib/meta';
 
 const tips = [
   {
@@ -62,8 +63,12 @@ export default function GroomingTips() {
   useEffect(() => {
     if (activeArticle) {
       document.title = `${activeArticle.title} | Newsis Ceylon`;
+      setMetaDescription(activeArticle.excerpt);
     } else {
       document.title = 'Grooming Tips & Advice | Newsis Ceylon';
+      setMetaDescription(
+        'Expert grooming tips and advice from Newsis — master the perfect shave, hair care, and daily routines with premium Sri Lankan-made products.'
+      );
     }
   }, [activeArticle]);
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { X, Eye } from 'lucide-react';
+import { setMetaDescription } from '../lib/meta';
 
 interface GalleryItem {
   image: string;
@@ -87,6 +88,9 @@ export default function GalleryPage() {
 
   useEffect(() => {
     document.title = 'Gallery | Newsis';
+    setMetaDescription(
+      'Explore the Newsis product gallery — premium Sri Lankan-made grooming, hair care, and skincare essentials captured in detail.'
+    );
   }, []);
 
   useEffect(() => {

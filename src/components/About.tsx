@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Target, Eye, Award, Layers, Heart, Lightbulb, MapPin, ShoppingBag } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { setMetaDescription } from '../lib/meta';
 
 const reasons = [
   { icon: Award, title: 'Premium Quality', desc: 'Carefully formulated and manufactured with attention to quality.' },
@@ -13,11 +14,10 @@ const reasons = [
 
 export default function About() {
   useEffect(() => {
-    document.title = 'About Us | Newsis';
-  }, []);
-
-  useEffect(() => {
     document.title = 'About Us | Newsis - Premium Skincare & Cosmetics';
+    setMetaDescription(
+      'Learn about Newsis — a trusted Sri Lankan personal care brand crafting premium, GMP-certified grooming and skincare products in Kandy, Sri Lanka.'
+    );
   }, []);
 
   return (
@@ -25,10 +25,10 @@ export default function About() {
       {/* About Us Header Banner */}
       <section className="relative min-h-[35vh] pt-32 pb-16 flex items-center justify-center overflow-hidden bg-bg-secondary border-b border-border-subtle transition-colors duration-300">
         <div className="absolute inset-0 z-0">
-          <img 
-            src="/assets/Newsis Banner.jpg" 
-            alt="Skincare Backdrop" 
-            className="w-full h-full object-cover opacity-[0.06] dark:opacity-20 scale-105" 
+          <img
+            src="/assets/Newsis Banner.jpg"
+            alt="Skincare Backdrop"
+            className="w-full h-full object-cover opacity-[0.06] dark:opacity-20 scale-105"
           />
         </div>
         <div className="relative z-10 text-center px-4 max-w-4xl mx-auto">
