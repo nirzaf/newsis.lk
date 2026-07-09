@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 
 export default function Hero() {
   return (
@@ -30,12 +31,12 @@ export default function Hero() {
           <p className="text-xs sm:text-base md:text-lg text-stone-600 dark:text-gray-300 mb-8 sm:mb-10 max-w-2xl mx-auto font-light leading-relaxed">
             Explore our premium range of personal care solutions, thoughtfully developed with quality ingredients and modern expertise for exceptional results.
           </p>
-          <a 
-            href="#collection" 
+          <Link
+            to="/#collection"
             className="gloss-highlight inline-flex items-center justify-center px-8 sm:px-10 py-3 sm:py-4 text-[10px] sm:text-xs font-bold tracking-widest text-newsis-900 uppercase transition-all duration-300 bg-newsis-accent border border-transparent rounded-full hover:bg-stone-950 dark:hover:bg-white hover:text-white dark:hover:text-newsis-900 hover:shadow-[0_0_30px_rgba(212,175,55,0.4)]"
           >
             View Catalog
-          </a>
+          </Link>
         </div>
       </div>
     </section>

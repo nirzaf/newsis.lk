@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ShoppingBag, Eye } from 'lucide-react';
 import type { Product } from '../data/products';
 import { useCart } from '../context/CartContext';
@@ -13,6 +14,7 @@ export default function ProductCard({ product }: ProductCardProps) {
   );
   const [added, setAdded] = useState(false);
   const { addItem } = useCart();
+  const navigate = useNavigate();
 
   const currentPrice = selectedSize?.price ?? product.price;
   const currentImage = selectedSize?.image ?? product.image;
@@ -26,7 +28,7 @@ export default function ProductCard({ product }: ProductCardProps) {
   };
 
   const handleCardClick = () => {
-    window.open(`#product-${product.id}`, '_blank');
+    navigate(`/product/${product.id}`);
   };
 
   return (

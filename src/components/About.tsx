@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { Target, Eye, Award, Layers, Heart, Lightbulb, MapPin, ShoppingBag } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 const reasons = [
   { icon: Award, title: 'Premium Quality', desc: 'Carefully formulated and manufactured with attention to quality.' },
@@ -10,6 +12,14 @@ const reasons = [
 ];
 
 export default function About() {
+  useEffect(() => {
+    document.title = 'About Us | Newsis';
+  }, []);
+
+  useEffect(() => {
+    document.title = 'About Us | Newsis - Premium Skincare & Cosmetics';
+  }, []);
+
   return (
     <div id="about-page-view" className="transition-opacity duration-300">
       {/* About Us Header Banner */}
@@ -77,7 +87,7 @@ export default function About() {
             </div>
             <div className="mt-20 text-center relative z-10">
               <p className="text-2xl md:text-4xl font-serif text-text mb-10"><span className="text-accent italic">Newsis</span> — Quality Care. Everyday Confidence.</p>
-              <a href="#collection" className="gloss-highlight inline-flex items-center justify-center px-10 py-5 text-sm font-bold tracking-widest text-bg uppercase transition-all duration-500 bg-accent rounded-full hover:bg-text hover:shadow-[0_0_20px_rgba(255,255,255,0.4)] hover:-translate-y-1">Back to Shop</a>
+              <Link to="/#collection" className="gloss-highlight inline-flex items-center justify-center px-10 py-5 text-sm font-bold tracking-widest text-bg uppercase transition-all duration-500 bg-accent rounded-full hover:bg-text hover:shadow-[0_0_20px_rgba(255,255,255,0.4)] hover:-translate-y-1">Back to Shop</Link>
             </div>
           </div>
         </div>

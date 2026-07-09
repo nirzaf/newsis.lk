@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { BookOpen, ArrowRight, User, ChevronLeft } from 'lucide-react';
 
 const tips = [
@@ -58,6 +58,14 @@ const tips = [
 
 export default function GroomingTips() {
   const [activeArticle, setActiveArticle] = useState<typeof tips[0] | null>(null);
+
+  useEffect(() => {
+    if (activeArticle) {
+      document.title = `${activeArticle.title} | Newsis Ceylon`;
+    } else {
+      document.title = 'Grooming Tips & Advice | Newsis Ceylon';
+    }
+  }, [activeArticle]);
 
   if (activeArticle) {
     return (

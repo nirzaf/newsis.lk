@@ -11,14 +11,12 @@ import {
   ClipboardList,
   Clock 
 } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
 import { products, type Product, type ProductSize } from '../data/products';
 import { useCart } from '../context/CartContext';
 
-interface ProductDetailPageProps {
-  productId: string;
-}
-
-export default function ProductDetailPage({ productId }: ProductDetailPageProps) {
+export default function ProductDetailPage() {
+  const { id: productId } = useParams<{ id: string }>();
   const { addItem } = useCart();
   const [product, setProduct] = useState<Product | null>(null);
   const [selectedSize, setSelectedSize] = useState<ProductSize | null>(null);
@@ -32,7 +30,10 @@ export default function ProductDetailPage({ productId }: ProductDetailPageProps)
       setSelectedSize(foundProduct.sizes ? foundProduct.sizes[0] : null);
       setQuantity(1);
       setAdded(false);
+      document.title = `${foundProduct.name} | Newsis`;
       window.scrollTo({ top: 0, behavior: 'instant' });
+    } else {
+      document.title = 'Product Not Found | Newsis';
     }
   }, [productId]);
 
@@ -40,9 +41,9 @@ export default function ProductDetailPage({ productId }: ProductDetailPageProps)
     return (
       <div className="min-h-screen pt-32 pb-16 flex flex-col items-center justify-center bg-bg text-text">
         <h2 className="text-2xl font-serif font-bold mb-4">Product Not Found</h2>
-        <a href="#collection" className="inline-flex items-center gap-2 text-accent hover:underline">
+        <Link to="/#collection" className="inline-flex items-center gap-2 text-accent hover:underline">
           <ArrowLeft className="w-4 h-4" /> Back to Catalog
-        </a>
+        </Link>
       </div>
     );
   }
@@ -63,12 +64,12 @@ export default function ProductDetailPage({ productId }: ProductDetailPageProps)
         
         {/* Back navigation */}
         <div className="mb-8">
-          <a 
-            href="#collection" 
+          <Link 
+            to="/#collection" 
             className="inline-flex items-center gap-2 text-xs font-bold tracking-widest uppercase text-text-muted hover:text-accent transition-colors"
           >
             <ArrowLeft className="w-4 h-4" /> Back to Catalog
-          </a>
+          </Link>
         </div>
 
         {/* Product Layout Grid */}

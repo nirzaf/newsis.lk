@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { X, Eye } from 'lucide-react';
 
 interface GalleryItem {
@@ -83,6 +84,14 @@ const socialItems: GalleryItem[] = [
 
 export default function GalleryPage() {
   const [activeItem, setActiveItem] = useState<GalleryItem | null>(null);
+
+  useEffect(() => {
+    document.title = 'Gallery | Newsis';
+  }, []);
+
+  useEffect(() => {
+    document.title = 'Gallery | Newsis - Premium Skincare & Cosmetics';
+  }, []);
 
   return (
     <div id="gallery-view" className="transition-opacity duration-300">
@@ -170,12 +179,12 @@ export default function GalleryPage() {
           </div>
 
           <div className="mt-20 text-center">
-            <a 
-              href="#collection" 
-              className="gloss-highlight inline-flex items-center justify-center px-10 py-5 text-sm font-bold tracking-widest text-bg uppercase transition-all duration-500 bg-accent rounded-full hover:bg-text hover:shadow-[0_0_20px_rgba(255,255,255,0.4)] hover:-translate-y-1"
-            >
-              View Products Catalog
-            </a>
+              <Link 
+                to="/#collection" 
+                className="gloss-highlight inline-flex items-center justify-center px-10 py-5 text-sm font-bold tracking-widest text-bg uppercase transition-all duration-500 bg-accent rounded-full hover:bg-text hover:shadow-[0_0_20px_rgba(255,255,255,0.4)] hover:-translate-y-1"
+              >
+                View Products Catalog
+              </Link>
           </div>
         </div>
       </section>

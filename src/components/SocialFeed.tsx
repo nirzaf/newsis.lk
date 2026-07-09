@@ -5,7 +5,7 @@ const feedPosts = [
   {
     id: 1,
     image: '/assets/social_post_1.jpg',
-    link: '#product-ice-cool-tonic',
+    link: '/product/ice-cool',
     alt: 'Ice Cool Hair Tonic Instant Chill Charge',
   },
   {
@@ -17,7 +17,7 @@ const feedPosts = [
   {
     id: 3,
     image: '/assets/social_post_3.jpg',
-    link: '#product-uluhal-tonic',
+    link: '/product/uluhal',
     alt: 'Uluhal Massage Tonic',
   },
   {
@@ -29,7 +29,7 @@ const feedPosts = [
   {
     id: 5,
     image: '/assets/social_post_5.jpg',
-    link: '#product-hair-styling-wax',
+    link: '/product/hair-wax',
     alt: 'Styling Partner Wax 04',
   },
 ];
@@ -46,13 +46,15 @@ export default function SocialFeed() {
           <h2 className="text-3xl md:text-5xl font-serif font-bold text-text mb-4">
             Join The Community
           </h2>
-          <a 
-            href="#" 
-            className="inline-flex items-center gap-2 text-accent hover:text-accent-hover transition-colors font-medium text-lg tracking-wide group"
-          >
-            <Instagram className="w-5 h-5 transition-transform group-hover:scale-110" />
-            @newsis.lk
-          </a>
+            <a 
+              href="https://www.instagram.com/newsis_/" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-accent hover:text-accent-hover transition-colors font-medium text-lg tracking-wide group"
+            >
+              <Instagram className="w-5 h-5 transition-transform group-hover:scale-110" />
+              @newsis.lk
+            </a>
           <p className="mt-4 text-text-muted max-w-2xl mx-auto font-light leading-relaxed">
             Follow us on Instagram for the latest updates, grooming tips, and a closer look at our premium cosmetics designed for the modern gentleman.
           </p>

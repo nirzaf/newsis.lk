@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 interface FooterProps {
   onContactClick: () => void;
   onFaqClick: () => void;
@@ -30,9 +32,9 @@ export default function Footer({ onContactClick, onFaqClick, onPrivacyClick }: F
           <div>
             <h4 className="text-text font-medium mb-6 tracking-wider uppercase text-xs">Explore</h4>
             <ul className="space-y-4 text-text-muted text-sm">
-              <li><a href="#collection" className="hover:text-accent transition-colors">All Products</a></li>
-              <li><a href="#gallery-page" className="hover:text-accent transition-colors">Gallery</a></li>
-              <li><a href="#grooming-tips" className="hover:text-accent transition-colors">Tips</a></li>
+              <li><Link to="/#collection" className="hover:text-accent transition-colors">All Products</Link></li>
+              <li><Link to="/gallery" className="hover:text-accent transition-colors">Gallery</Link></li>
+              <li><Link to="/tips" className="hover:text-accent transition-colors">Tips</Link></li>
             </ul>
           </div>
           <div>

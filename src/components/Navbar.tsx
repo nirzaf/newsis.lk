@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Menu, Sun, Moon, ShoppingBag } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useCart } from '../context/CartContext';
 
@@ -20,12 +21,12 @@ export default function Navbar({ onContactClick }: NavbarProps) {
   }, []);
 
   const navLinks = [
-    { label: 'Home', href: '#' },
-    { label: 'About Us', href: '#about-page' },
-    { label: 'Shop', href: '#collection' },
-    { label: 'Gallery', href: '#gallery-page' },
-    { label: 'Tips', href: '#grooming-tips' },
-    { label: 'Our Philosophy', href: '#philosophy' },
+    { label: 'Home', to: '/' },
+    { label: 'About Us', to: '/about' },
+    { label: 'Shop', to: '/#collection' },
+    { label: 'Gallery', to: '/gallery' },
+    { label: 'Tips', to: '/tips' },
+    { label: 'Our Philosophy', to: '/#philosophy' },
   ];
 
   return (
@@ -33,18 +34,20 @@ export default function Navbar({ onContactClick }: NavbarProps) {
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           <div className="flex-shrink-0 flex items-center">
-            {dark ? (
-              <img src="/assets/Newsis Logo white.png" alt="Newsis Logo" className="h-8 md:h-10 w-auto object-contain" />
-            ) : (
-              <img src="/assets/Newsis Logo white.png" alt="Newsis Logo" className="h-8 md:h-10 w-auto object-contain brightness-0" />
-            )}
+            <Link to="/" aria-label="Newsis Home">
+              {dark ? (
+                <img src="/assets/Newsis Logo white.png" alt="Newsis Logo" className="h-8 md:h-10 w-auto object-contain" />
+              ) : (
+                <img src="/assets/Newsis Logo white.png" alt="Newsis Logo" className="h-8 md:h-10 w-auto object-contain brightness-0" />
+              )}
+            </Link>
           </div>
           <div className="hidden md:block">
             <div className="ml-10 flex items-baseline space-x-1 py-1 px-1 rounded-full border border-border-subtle bg-bg-card backdrop-blur-md text-sm font-medium tracking-wide">
               {navLinks.map((link) => (
-                <a key={link.href} href={link.href} className="px-5 py-2 rounded-full hover:bg-accent/10 hover:text-accent transition-all duration-300">
+                <Link key={link.to} to={link.to} className="px-5 py-2 rounded-full hover:bg-accent/10 hover:text-accent transition-all duration-300">
                   {link.label}
-                </a>
+                </Link>
               ))}
               <button onClick={onContactClick} className="px-5 py-2 rounded-full border border-accent/20 bg-accent/5 hover:bg-accent hover:text-bg text-accent font-medium transition-all duration-300 cursor-pointer">
                 Contact
@@ -69,12 +72,12 @@ export default function Navbar({ onContactClick }: NavbarProps) {
           </div>
         </div>
       </div>
-      {mobileOpen && (
+          {mobileOpen && (
         <div className="md:hidden bg-bg/95 border-b border-border px-6 py-5 space-y-3 backdrop-blur-xl">
           {navLinks.map((link) => (
-            <a key={link.href} href={link.href} onClick={() => setMobileOpen(false)} className="block text-sm font-medium text-text-secondary hover:text-accent transition-colors">
+            <Link key={link.to} to={link.to} onClick={() => setMobileOpen(false)} className="block text-sm font-medium text-text-secondary hover:text-accent transition-colors">
               {link.label}
-            </a>
+            </Link>
           ))}
           <button onClick={() => { setMobileOpen(false); onContactClick(); }} className="block w-full text-left text-sm font-medium text-accent border border-accent/25 bg-accent/5 hover:bg-accent hover:text-bg px-4 py-2 rounded-xl transition-all cursor-pointer">
             Contact Us

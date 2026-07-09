@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { CheckCircle } from 'lucide-react';
+import { Routes, Route, useLocation, Navigate } from 'react-router-dom';
+import { setMetaDescription } from './lib/meta';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import CampaignSlider from './components/CampaignSlider';
@@ -18,48 +20,49 @@ import CheckoutModal from './components/CheckoutModal';
 import ProductDetailPage from './components/ProductDetailPage';
 import GroomingTips from './components/GroomingTips';
 
+function Home() {
+  useEffect(() => {
+    document.title = 'Newsis | Premium Skincare & Cosmetics';
+  }, []);
+
+  return (
+    <>
+      <Hero />
+      <CampaignSlider />
+      <ProductCatalog />
+      <Philosophy />
+      <Testimonials />
+      <SocialFeed />
+      <Contact />
+    </>
+  );
+}
+
+function ScrollManager() {
+  const location = useLocation();
+
+  useEffect(() => {
+    if (location.hash) {
+      const el = document.querySelector(location.hash);
+      if (el) {
+        const id = window.setTimeout(() => {
+          el.scrollIntoView({ behavior: 'smooth' });
+        }, 50);
+        return () => window.clearTimeout(id);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [location]);
+
+  return null;
+}
+
 export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [faqOpen, setFaqOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
-  const [view, setView] = useState<'home' | 'about' | 'gallery' | 'product' | 'tips'>('home');
-  const [selectedProductId, setSelectedProductId] = useState<string>('');
-
-  useEffect(() => {
-    const handleHashChange = () => {
-      const hash = window.location.hash;
-      if (hash === '#about-page') {
-        setView('about');
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      } else if (hash === '#gallery-page') {
-        setView('gallery');
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      } else if (hash === '#grooming-tips') {
-        setView('tips');
-        window.scrollTo({ top: 0, behavior: 'instant' });
-      } else if (hash.startsWith('#product-')) {
-        const id = hash.replace('#product-', '');
-        setSelectedProductId(id);
-        setView('product');
-      } else {
-        setView('home');
-        if (hash && hash !== '#home') {
-          setTimeout(() => {
-            const element = document.querySelector(hash);
-            if (element) {
-              element.scrollIntoView({ behavior: 'smooth' });
-            }
-          }, 100);
-        }
-      }
-    };
-
-    handleHashChange();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
 
   const showToast = (title: string, message: string) => {
     setToast({ title, message });
@@ -70,27 +73,17 @@ export default function App() {
 
   return (
     <div className="bg-bg text-text font-sans antialiased selection:bg-accent selection:text-bg">
+      <ScrollManager />
       <Navbar onContactClick={() => setContactOpen(true)} />
-      
-      {view === 'home' ? (
-        <>
-          <Hero />
-          <CampaignSlider />
-          <ProductCatalog />
-          <Philosophy />
-          <Testimonials />
-          <SocialFeed />
-          <Contact />
-        </>
-      ) : view === 'about' ? (
-        <About />
-      ) : view === 'gallery' ? (
-        <GalleryPage />
-      ) : view === 'tips' ? (
-        <GroomingTips />
-      ) : (
-        <ProductDetailPage productId={selectedProductId} />
-      )}
+
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/gallery" element={<GalleryPage />} />
+        <Route path="/tips" element={<GroomingTips />} />
+        <Route path="/product/:id" element={<ProductDetailPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
 
       <Footer
         onContactClick={() => setContactOpen(true)}
@@ -105,9 +98,9 @@ export default function App() {
         onContactClose={() => setContactOpen(false)}
         onFaqClose={() => setFaqOpen(false)}
       />
-      
+
       <CartSidebar onCheckoutClick={() => setCheckoutOpen(true)} />
-      
+
       <CheckoutModal
         isOpen={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
