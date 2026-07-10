@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { CheckCircle } from 'lucide-react';
 import { Routes, Route, useLocation, Navigate } from 'react-router-dom';
-import { setMetaDescription } from './lib/meta';
+import { setMetaDescription, setCanonicalUrl } from './lib/meta';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import CampaignSlider from './components/CampaignSlider';
@@ -45,6 +45,7 @@ function ScrollManager() {
   const location = useLocation();
 
   useEffect(() => {
+    setCanonicalUrl(location.pathname);
     if (location.hash) {
       const el = document.querySelector(location.hash);
       if (el) {
