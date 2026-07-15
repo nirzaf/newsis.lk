@@ -341,11 +341,11 @@ export const products: Product[] = [
     gender: 'unisex',
     category: 'hair',
     image: '/assets/Newsis Alovera Shampoo 40ml.jpg',
-    price: 90,
+    price: 120,
     size: '40ml',
     sizes: [
-      { label: '40ml', price: 90, image: '/assets/Newsis Alovera Shampoo 40ml.jpg', link: 'https://www.daraz.lk/products/newsis-anti-dandruff-shampoo-40ml-i261988964-s1588216380.html' },
-      { label: '80ml', price: 170, image: '/assets/Newsis Alovera Shampoo 80ml.jpg', link: 'https://www.daraz.lk/products/newsis-anti-dandruff-shampoo-80ml-i227653264-s1405902311.html' },
+      { label: '40ml', price: 120, image: '/assets/Newsis Alovera Shampoo 40ml.jpg', link: 'https://www.daraz.lk/products/newsis-anti-dandruff-shampoo-40ml-i261988964-s1588216380.html' },
+      { label: '80ml', price: 210, image: '/assets/Newsis Alovera Shampoo 80ml.jpg', link: 'https://www.daraz.lk/products/newsis-anti-dandruff-shampoo-80ml-i227653264-s1405902311.html' },
     ],
     darazLink: 'https://www.daraz.lk/products/newsis-anti-dandruff-shampoo-40ml-i261988964-s1588216380.html',
     benefits: [
@@ -365,6 +365,37 @@ export const products: Product[] = [
       "Citric Acid"
     ],
     marketingDetails: "Simplify your haircare routine with the Newsis 2-in-1 Aloe Vera Shampoo + Conditioner. Infused with pure Aloe Vera extract, it gently cleanses the scalp while delivering intense hydration and conditioning benefits. It restores silkiness, shine, and manageability to dry or color-treated hair in one quick, easy step.\n\nThe hydrating power of Aloe Vera moisturizes the hair shaft from the inside, preventing split ends and frizz. Its nourishing formula keeps your scalp clean, flake-free, and healthy. Get silky, strong, and beautiful hair with a refreshing natural wash designed for daily use."
+  },
+  {
+    id: 'charcoal-shampoo',
+    name: 'Newsis Charcoal Shampoo + Conditioner',
+    description: 'A deep cleansing 2-in-1 shampoo and conditioner.',
+    gender: 'unisex',
+    category: 'hair',
+    image: '/assets/Newsis Charcoal Shampoo 40ml.jpg',
+    price: 120,
+    size: '40ml',
+    sizes: [
+      { label: '40ml', price: 120, image: '/assets/Newsis Charcoal Shampoo 40ml.jpg' },
+      { label: '80ml', price: 210, image: '/assets/Newsis Charcoal Shampoo 80ml.jpg' },
+    ],
+    benefits: [
+      "Dual-action cleanses and deeply conditions hair in one step",
+      "Infused with activated charcoal for deep pore cleansing",
+      "Removes impurities and excess oil for a refreshed scalp"
+    ],
+    howToUse: "Apply to wet hair. Massage into a rich lather. Rinse thoroughly. Repeat if necessary. Safe for daily use.",
+    ingredients: [
+      "Aqua",
+      "Sodium Laureth Sulfate",
+      "Activated Charcoal Powder",
+      "Cocamidopropyl Betaine",
+      "Dimethiconol",
+      "Sodium Chloride",
+      "Guar Hydroxypropyltrimonium Chloride",
+      "Citric Acid"
+    ],
+    marketingDetails: "Simplify your haircare routine with the Newsis 2-in-1 Charcoal Shampoo + Conditioner. Infused with activated charcoal, it deeply cleanses the scalp by drawing out impurities and excess oil, while delivering intense conditioning benefits. It restores vitality, shine, and manageability to your hair in one quick, easy step.\n\nThe purifying power of charcoal revitalizes the hair shaft from the inside, preventing buildup and dullness. Its nourishing formula keeps your scalp clean, refreshed, and healthy. Get strong and beautiful hair with a deep cleansing wash designed for daily use."
   },
   {
     id: 'mixed-berry',
