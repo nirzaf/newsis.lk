@@ -22,6 +22,10 @@ jobs:
           node-version: 24
       - name: Verify release policy and integration contracts
         run: bash deploy/ci/check.sh
+      - name: Validate the NEWSIS handbook and coverage matrix
+        run: |
+          npm ci --prefix scripts/docs --ignore-scripts --no-audit --no-fund
+          npm run check --prefix scripts/docs
 
   storefront:
     runs-on: ubuntu-latest
