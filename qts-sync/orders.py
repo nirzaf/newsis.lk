@@ -13,6 +13,7 @@ import requests
 from newsis_sidebar.commerce import (
     WAREHOUSE,
     customer,
+    money,
     payment_events,
     reconcile_finance,
     lookup,
@@ -77,6 +78,14 @@ def process(kind, obj, action):
         return False
 
 
+def events(payment):
+    return sorted(
+        (kind, event["id"], money(event["amount"]), event.get("created_by"))
+        for kind in ("captures", "refunds")
+        for event in payment.get(kind) or []
+    )
+
+
 def reconcile(session, queue=None):
     errors = 0
     orders = 0
@@ -111,9 +120,12 @@ def reconcile(session, queue=None):
         resp.raise_for_status()
         order = resp.json()["order"]
         related = returns.pop(row["id"], [])
+        consistent = True
         for collection in order.get("payment_collections") or []:
             for payment in collection.get("payments") or []:
                 source = payments.pop(payment["id"], None)
+                if events(source or {}) != events(payment):
+                    consistent = False
                 if source:
                     key = "unlinked-" + payment["id"]
                     if lookup(key):
@@ -124,6 +136,20 @@ def reconcile(session, queue=None):
                             "Resolved",
                             order["id"],
                         )
+        enabled = os.getenv("QTS_AUTO_POST") == "1"
+        # Keep even a failed first projection out of a later automated backfill.
+        key = "finance-" + order["id"]
+        if not enabled and not lookup(key):
+            record(
+                key,
+                "Finance",
+                order["id"],
+                "Pending review",
+                order["id"],
+                details={"manual_only": True},
+            )
+            # The manual-only decision must survive downstream transaction failures.
+            frappe.db.commit()  # nosemgrep: frappe-manual-commit
         settlements = process("Settlement", order, lambda: payment_events(order))
         placed = process("Order", order, lambda: sync_order(order, related))
         errors += not settlements
@@ -131,7 +157,7 @@ def reconcile(session, queue=None):
             "Finance",
             order,
             lambda: reconcile_finance(
-                order, placed, settlements, os.getenv("QTS_AUTO_POST") == "1"
+                order, placed, settlements and consistent, enabled
             ),
         )
         if not placed:
@@ -174,7 +200,8 @@ def reconcile(session, queue=None):
         )
         errors += 1
     if payments:
-        frappe.db.commit()
+        # Persist orphan alerts before the standalone worker closes the connection.
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit
     if returns:
         raise ValueError("Unlinked returns")
     print("Reconciled", orders, "orders,", errors, "exceptions", flush=True)

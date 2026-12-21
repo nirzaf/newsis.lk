@@ -20,10 +20,14 @@ def main():
         raise RuntimeError("Worker busy")
     session = requests.Session()
     session.auth = (Path("/run/qts/qts").read_text().strip(), "")
+    assert os.getenv("QTS_AUTO_POST", "0") == "0"
+    reconcile(session)
     before = frappe.get_all(LOG, fields=["name", "modified"], order_by="name")
     for _ in range(2):
         result = reconcile(session)
-        assert result["orders"] == 3 and not result["errors"] and not result["blocked"]
+        assert result["orders"] == 3 and result["errors"] == 1 and not result["blocked"]
+        refunded = frappe.db.get_value(LOG, {"kind": "Refund"}, "order_id")
+        assert lookup("failure-Finance-" + refunded).state == "Needs review"
         assert sum(sum(count.values()) for count in result["pending"].values()) == 3
         assert result["returned"]["N037"] == 1
     assert before == frappe.get_all(LOG, fields=["name", "modified"], order_by="name")

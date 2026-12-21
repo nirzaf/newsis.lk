@@ -93,6 +93,26 @@ def reserve(queue, request, release=False):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 5
+
+    def do_GET(self):
+        if self.path != "/health":
+            return self.send_error(404)
+        status = 503
+        try:
+            frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+            if not frappe.conf.maintenance_mode and self.server.queue.exists(CACHE):
+                frappe.connect()
+                if frappe.db.exists("Warehouse", {"name": WAREHOUSE, "disabled": 0}):
+                    status = 200
+        except Exception as exc:
+            print("Stock check unavailable:", type(exc).__name__, flush=True)
+        finally:
+            frappe.destroy()
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
         status = 503
         try:

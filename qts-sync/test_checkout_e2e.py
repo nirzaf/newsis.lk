@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 from uuid import uuid4
+from unittest.mock import patch
 
 import frappe
 import redis
@@ -48,10 +49,34 @@ def sync():
     queue.set(CACHE, json.dumps(result), ex=180)
 
 
+def discrepancies():
+    """Simulate inconsistent API reads without modifying source documents."""
+    import orders
+
+    oid = Path("/tmp/order-id").read_text()
+    pid = Path("/tmp/payment-id").read_text()
+    original = orders.pages
+    for omit in ("orders", "payments"):
+
+        def incomplete(session, resource, fields):
+            for row in original(session, resource, fields):
+                if resource != omit:
+                    yield row
+
+        with patch.object(orders, "pages", incomplete):
+            assert reconcile(admin, queue)["errors"] == 1
+        key = "unlinked-" + pid if omit == "orders" else "failure-Finance-" + oid
+        assert lookup(key).state == "Needs review"
+        sync()
+        assert lookup(key).state == "Resolved"
+    print("Missing order and payment discrepancies detected and resolved")
+
+
 def checkout():
     if not frappe.db.count("Bin"):
         receive()
-        frappe.db.commit()
+        # The stock service reads through a separate database connection.
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit
     call(
         "admin/inventory-items/"
         + context["inventory"]
@@ -120,11 +145,24 @@ def check(stage):
     sync()
     sync()
     if stage == "checkout":
+        assert order["cart"]["id"]
+        assert not queue.exists("qts:hold:" + order["cart"]["id"])
         Path("/tmp/payment-id").write_text(
             order["payment_collections"][0]["payments"][0]["id"]
         )
+    finance = lookup("finance-" + oid)
+    if os.getenv("QTS_AUTO_POST") != "1":
+        assert json.loads(finance.details)["manual_only"]
+        assert finance.state == (
+            "Awaiting fulfilment" if stage == "checkout" else "Pending review"
+        )
+        assert not frappe.db.count("Sales Invoice") and not frappe.db.count(
+            "Payment Entry"
+        )
+        print("Verified review mode", stage)
+        return
     assert (
-        lookup("finance-" + oid).state
+        finance.state
         == dict(checkout="Awaiting fulfilment", capture="Advance", fulfilled="Paid")[
             stage
         ]
@@ -144,6 +182,10 @@ def check(stage):
     print("Verified", stage)
 
 
-if sys.argv[1] == "checkout":
-    checkout()
-check(sys.argv[1])
+if __name__ == "__main__":
+    if sys.argv[1] == "checkout":
+        checkout()
+    if sys.argv[1] == "discrepancies":
+        discrepancies()
+    else:
+        check(sys.argv[1])

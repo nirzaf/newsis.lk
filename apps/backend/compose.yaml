@@ -27,7 +27,7 @@ services:
       retries: 15
   app:
     build: .
-    image: newsis-medusa:2.25.0
+    image: newsis-medusa:2.25.0-p0
     restart: unless-stopped
     mem_limit: 4g
     ports: ["127.0.0.1:9000:9000"]

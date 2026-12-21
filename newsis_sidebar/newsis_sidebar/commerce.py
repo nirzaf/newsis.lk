@@ -626,6 +626,19 @@ def reconcile_finance(order, placed, settlements, enabled):
         and not paid
         and (order.get("is_draft_order") or order["status"] == "canceled")
     ):
+        _check(
+            not frappe.db.exists(LOG, {"kind": "Capture", "order_id": oid}),
+            "Capture disappeared",
+        )
+        if lookup(key):
+            record(
+                key,
+                "Finance",
+                oid,
+                "Canceled" if order["status"] == "canceled" else "Draft",
+                oid,
+                details={"manual_only": True},
+            )
         return
     _check(placed and settlements, "Missing order or settlement projection")
     _check(not order.get("is_draft_order"), "Captured draft order")
@@ -641,7 +654,8 @@ def reconcile_finance(order, placed, settlements, enabled):
     _check(so.status not in ("Closed", "On Hold"), "Inactive order")
     _check(not paid or captures, "Paid order missing captures")
     _check(
-        not frappe.db.exists(LOG, {"kind": "Refund", "order_id": oid})
+        order.get("payment_status") not in ("refunded", "partially_refunded")
+        and not frappe.db.exists(LOG, {"kind": "Refund", "order_id": oid})
         and not any(i.returned_qty for i in so.items),
         "Refund or return requires review",
     )
@@ -649,8 +663,29 @@ def reconcile_finance(order, placed, settlements, enabled):
     total = sum(money(e["amount"]) for e, _ in captures.values())
     _check(
         total <= expected
+        and (
+            not captures
+            or order.get("payment_status") in ("captured", "partially_captured")
+        )
         and (order.get("payment_status") != "captured" or total == expected),
         "Captured total differs from paid status",
+    )
+    fulfilled = Counter()
+    for delivery in order["fulfillments"]:
+        if (
+            delivery.get("canceled_at")
+            or delivery.get("is_return")
+            or delivery.get("return_id")
+        ):
+            continue
+        for item in delivery["items"]:
+            fulfilled[item["line_item_id"]] += qty(item["quantity"])
+    lines = json.loads(link.details)["lines"]
+    delivered = {row.name: qty(row.delivered_qty) for row in so.items}
+    _check(
+        set(fulfilled) <= set(lines)
+        and all(fulfilled[line] == delivered[target] for line, target in lines.items()),
+        "Medusa fulfilment differs from ERP deliveries",
     )
     complete = all(row.delivered_qty == row.qty for row in so.items)
     invoice_key = "invoice-" + oid

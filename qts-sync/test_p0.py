@@ -53,6 +53,7 @@ def check():
             id=oid,
             currency_code="lkr",
             status="pending",
+            payment_status="partially_captured",
             email=oid + "@example.com",
             shipping_address=dict(first_name=oid),
             shipping_total=0,
@@ -98,7 +99,9 @@ def check():
             )
             if not early and i == 0:
                 payment["captures"] = []
+                o["payment_status"] = "authorized"
                 project(o)
+                o["payment_status"] = "partially_captured"
                 payment["captures"] = [
                     dict(id=cid, created_by="user_fixture", amount=100)
                 ]
@@ -118,13 +121,22 @@ def check():
         assert (
             inv.docstatus == 1 and not inv.update_stock and not inv.outstanding_amount
         )
-        for change in ("missing", "unconfirmed", "excess", "refund", "orphan"):
+        for change in (
+            "missing",
+            "unconfirmed",
+            "excess",
+            "refund",
+            "orphan",
+            "delivery",
+        ):
             bad = deepcopy(o)
             p = bad["payment_collections"][0]["payments"][0]
             if change == "missing":
                 p["captures"] = []
             if change == "unconfirmed":
                 p["captures"][0]["created_by"] = None
+            if change == "delivery":
+                bad["fulfillments"].pop()
             if change == "excess":
                 p["captures"][0]["amount"] = 110
             if change == "refund":
