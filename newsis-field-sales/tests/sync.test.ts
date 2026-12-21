@@ -88,3 +88,63 @@ it('locks a revoked device without clearing local financial events', async () =>
   expect(push).not.toHaveBeenCalled()
   expect(latest().queue).toHaveLength(2)
 })
+
+it('refreshes contacts, full catalogue and history on a settled shift without duplicating its invoice', async () => {
+  const { store, sale, latest, start } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const downloaded = sample(true)
+  downloaded.products[0].stock = 17
+  downloaded.customers[0].email = 'updated@example.com'
+  downloaded.customers[0].outstanding = 30000
+  downloaded.invoices.push({
+    ...latest().state.invoices[0],
+    id: 'INV-1',
+    reference: 'INV-1',
+    outstanding: 30000,
+  })
+  vi.mocked(download).mockResolvedValue(downloaded)
+  await store.sync(true)
+  const { state } = latest()
+  expect(state.sessionId).toBeTruthy()
+  expect(state.products).toHaveLength(4)
+  expect(state.customers[0].email).toBe('updated@example.com')
+  expect(state.invoices.map((i) => i.id)).toEqual(['TRAINING-INV-001', sale.id])
+  expect(state.invoices[1].reference).toBe('INV-1')
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  expect(latest().state).toEqual(state)
+  const stockMismatch = structuredClone(downloaded)
+  stockMismatch.products[0].stock = 200
+  vi.mocked(download).mockResolvedValueOnce(stockMismatch)
+  await expect(restored.sync(true)).rejects.toThrow('Vehicle stock changed')
+  expect(latest().state.products[0].stock).toBe(17)
+})
+it('preserves a pending mixed free and discounted sale across logout and replay', async () => {
+  const { store, start, latest } = await route()
+  const base = { sku: 'N045', price: 45000, qty: 1, discountBps: 0, taxBps: 0 }
+  const event = await store.dispatch('sale', {
+    customerId: 'training-0',
+    reference: '',
+    total: 44000,
+    cash: 44000,
+    lines: [
+      { ...base, discountAmount: 1000 },
+      { ...base, freeIssue: true },
+    ],
+  })
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  expect(latest().state.products[0].stock).toBe(15)
+  expect(latest().state.invoices.at(-1)?.lines).toEqual(event.payload.lines)
+  vi.mocked(push)
+    .mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockResolvedValueOnce({ reference: 'INV-1' })
+    .mockResolvedValueOnce({ reference: 'INV-2' })
+  await restored.sync(true)
+  expect(vi.mocked(push).mock.calls.at(-1)?.[1]).toEqual(event)
+  expect(receipt(latest(), event.id)).toContain('FREE ISSUE')
+  expect(latest().queue.at(-1)?.reference).toBe('INV-2')
+})

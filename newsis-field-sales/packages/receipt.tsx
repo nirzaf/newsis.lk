@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Native, isAndroid } from '../plugins/native'
-import { calculate, requireRule } from './engine'
+import { calculate, requireRule, unitDiscount } from './engine'
 import type { Snapshot } from './store'
 const fmt = (n: number) => (n / 100).toFixed(2)
 export function receipt(data: Snapshot, id: string) {
@@ -29,11 +29,18 @@ export function receipt(data: Snapshot, id: string) {
   ]
   if (event.type === 'sale') {
     const p = event.payload
-    for (const line of p.lines)
-      rows.push(
-        state.products.find((x) => x.sku === line.sku)?.name || line.sku,
-        line.qty + ' x ' + fmt(line.price) + '   ' + fmt(calculate([line]).total),
-      )
+    for (const line of p.lines) {
+      const item = state.products.find((x) => x.sku === line.sku)
+      rows.push(line.itemName || item?.name || line.sku)
+      if (line.freeIssue) {
+        rows.push(line.qty + ' x FREE ISSUE    0.00')
+        continue
+      }
+      const discount = unitDiscount(line)
+      if (line.discountBps) rows.push('Discount ' + line.discountBps / 100 + '% per piece')
+      if (line.discountAmount) rows.push('Discount LKR ' + fmt(line.discountAmount) + ' per piece')
+      rows.push(line.qty + ' x ' + fmt(line.price - discount) + '   ' + fmt(calculate([line]).total))
+    }
     const summary = calculate(p.lines)
     rows.push(
       'Discount   ' + fmt(summary.discount),

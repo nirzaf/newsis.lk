@@ -1,3 +1,5 @@
+import type { Invoice } from "../../../packages/contracts";
+import { balance } from "../../../packages/engine";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Search, type LucideIcon } from "lucide-react";
 import type {
@@ -227,12 +229,24 @@ export function CustomerSelect({
 	const { state, go } = useDesk();
 	const [query, setQuery] = useState("");
 	const selectedCustomer = state.customers.find((c) => c.id === selected);
+	const prior = selectedCustomer
+		? state.invoices.filter((i) => i.customerId === selected).length
+		: 0;
 	if (selectedCustomer)
 		return (
 			<div className="nf-row nf-card">
 				<div className="nf-grow">
 					<strong>{selectedCustomer.name}</strong>
 					<small>Outstanding {money(selectedCustomer.outstanding)}</small>
+					{!!prior && (
+						<button
+							type="button"
+							className="nf-link"
+							onClick={() => go("Customer", selected)}
+						>
+							Previous invoices ({prior})
+						</button>
+					)}
 				</div>
 				<button
 					className="nf-link"
@@ -272,9 +286,33 @@ export function CustomerSelect({
 		</div>
 	);
 }
+export function invoiceStatus(i: Invoice) {
+	const due = balance(i);
+	const free = i.lines.reduce(
+		(sum, line) => sum + (line.freeIssue ? line.qty : 0),
+		0,
+	);
+	const discounted = i.lines.some(
+		(l) => !l.freeIssue && (l.discountAmount || l.discountBps),
+	);
+	return [
+		due
+			? `${money(due)} due`
+			: i.total === 0
+				? "No payment due"
+				: i.paid >= i.total
+					? "Paid in full"
+					: "Settled",
+		free && `${free} free`,
+		discounted && "Discounted",
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
 export function matching(customers: Customer[], search: string) {
 	return customers.filter((c) =>
-		[c.name, c.phone, c.address, c.id]
+		[c.name, c.contactName, c.phone, c.mobile, c.email, c.address, c.id]
 			.join(" ")
 			.toLowerCase()
 			.includes(search.toLowerCase().trim()),

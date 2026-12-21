@@ -9,6 +9,9 @@ export interface Product {
   image?: string
   taxBps?: number
   discountBps?: number
+  maxDiscountBps?: number
+  freeIssueAllowed?: boolean
+  catalogOnly?: boolean
   batch?: string
   expiry?: string
 }
@@ -16,6 +19,9 @@ export interface Customer {
   id: string
   name: string
   phone: string
+  email?: string
+  mobile?: string
+  contactName?: string
   address: string
   latitude?: number
   longitude?: number
@@ -27,6 +33,13 @@ export interface Line {
   qty: number
   price: number
   discountBps: number
+  /** Fixed LKR cents per piece, mutually exclusive with percentage and free issue. */
+  discountAmount?: number
+  freeIssue?: boolean
+  /** Historical ERP line amount in cents. Never supplied as the authority for a new sale. */
+  amount?: number
+  itemName?: string
+  unit?: string
   taxBps: number
   batch?: string
 }
@@ -37,6 +50,7 @@ export interface Invoice {
   createdAt: string
   total: number
   paid: number
+  outstanding?: number
   lines: Line[]
   returned?: Record<string, number>
 }
@@ -78,7 +92,15 @@ export interface Payloads {
     photo?: string
     backPhoto?: string
   }
-  return: { invoiceId: string; sku: string; qty: number; damaged: boolean; reason: string; photo?: string }
+  return: {
+    freeIssue?: boolean
+    invoiceId: string
+    sku: string
+    qty: number
+    damaged: boolean
+    reason: string
+    photo?: string
+  }
 }
 export type Kind = keyof Payloads
 export type FieldEvent = {

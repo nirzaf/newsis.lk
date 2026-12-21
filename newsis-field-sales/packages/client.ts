@@ -84,12 +84,12 @@ export async function login(username: string, password: string): Promise<Session
   return session
 }
 export async function download(s: Session): Promise<Bootstrap> {
-  if (s.demo) return sample()
+  if (s.demo) return sample(true)
   if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId })).data)
-  return rpc<Bootstrap>('bootstrap?deviceId=' + encodeURIComponent(s.deviceId), s)
+  return rpc<Bootstrap>('bootstrap?deviceId=' + encodeURIComponent(s.deviceId) + '&pricingVersion=2', s)
 }
 export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }>('push', s, { event })
-export function sample(): Bootstrap {
+export function sample(withHistory = false): Bootstrap {
   return {
     user: 'training',
     salesperson: 'Training rep',
@@ -101,6 +101,8 @@ export function sample(): Bootstrap {
         name: 'Safe Hair Oil · 100 ml',
         price: 45000,
         unit: 'Pcs',
+        maxDiscountBps: 10000,
+        freeIssueAllowed: true,
         stock: 18,
         group: 'Hair care',
         image: '/oil.jpg',
@@ -111,6 +113,8 @@ export function sample(): Bootstrap {
         name: 'Styling Powder · 5 g',
         price: 35000,
         unit: 'Pcs',
+        maxDiscountBps: 10000,
+        freeIssueAllowed: true,
         stock: 12,
         group: 'Hair care',
         image: '/powder.jpg',
@@ -121,17 +125,36 @@ export function sample(): Bootstrap {
         name: 'After Shave · 350 ml',
         price: 68000,
         unit: 'Pcs',
+        maxDiscountBps: 10000,
+        freeIssueAllowed: true,
         stock: 24,
         group: 'Shaving',
         image: '/shave.jpg',
         barcode: '100061',
       },
+      ...(withHistory
+        ? [
+            {
+              sku: 'N080',
+              name: 'Herbal Shampoo · 200 ml',
+              price: 57500,
+              unit: 'Pcs',
+              stock: 0,
+              group: 'Hair care',
+              maxDiscountBps: 10000,
+              freeIssueAllowed: true,
+            },
+          ]
+        : []),
     ],
     customers: ['Hilltop Salon', 'Lakeview Stores', 'Greenleaf Pharmacy', 'Rose Studio'].map(
       (name, index) => ({
         id: 'training-' + index,
         name,
         phone: '000000000' + index,
+        email: 'shop' + (index + 1) + '@example.com',
+        mobile: '000001000' + index,
+        contactName: ['Alex', 'Taylor', 'Jamie', 'Robin'][index],
         address: ['Katugastota', 'Kandy', 'Batugoda', 'Akurana'][index],
         creditLimit: 2000000,
         outstanding: 0,
@@ -139,6 +162,22 @@ export function sample(): Bootstrap {
         longitude: 80.632,
       }),
     ),
-    invoices: [],
+    invoices: withHistory
+      ? [
+          {
+            id: 'TRAINING-INV-001',
+            reference: 'TRAINING-INV-001',
+            customerId: 'training-3',
+            createdAt: '2026-04-08T05:30:00Z',
+            total: 81000,
+            paid: 81000,
+            outstanding: 0,
+            lines: [
+              { sku: 'N045', price: 45000, qty: 2, discountBps: 1000, taxBps: 0 },
+              { sku: 'N045', price: 45000, qty: 1, discountBps: 0, taxBps: 0, freeIssue: true },
+            ],
+          },
+        ]
+      : [],
   }
 }

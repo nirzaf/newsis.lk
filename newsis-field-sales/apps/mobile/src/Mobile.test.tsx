@@ -26,13 +26,17 @@ const button = (name: RegExp) =>
 	screen.getByRole<HTMLButtonElement>("button", { name });
 const click = (name: RegExp) => fireEvent.click(button(name));
 
-function mount(checkedIn = true) {
+function mount(
+	checkedIn = true,
+	configure?: (state: MobileProps["state"]) => void,
+) {
 	const initial = setup(sample(), "test-only");
 	initial.sessionId = checkedIn ? "shift" : null;
 	initial.products[0].stock = 1;
 	initial.products[1].expiry = "2000-01-01";
 	initial.products[2].stock = 0;
 	initial.customers[0].creditLimit = 10000;
+	configure?.(initial);
 	const calls = vi.fn();
 	const print = vi.fn().mockRejectedValue(new Error("No printer connected"));
 	const noop = async () => {};
@@ -156,4 +160,91 @@ it("allocates only the remaining balance after partial returns", () => {
 		expect(allocate(invoices, { a })).toBeNull();
 	expect(cents("100.2")).toBe(10020);
 	expect(day("2026-03-31T18:30:00Z")).toBe("2026-04-01");
+});
+
+it("uses one shared stock pool and supports free-only invoices without a payment", async () => {
+	const { calls } = mount();
+	click(/^Sell$/);
+	click(/Hilltop Salon/);
+	const free = screen.getByLabelText<HTMLInputElement>("Free issue N045");
+	fireEvent.click(free);
+	expect(button(/Add Safe Hair Oil/).disabled).toBe(true);
+	expect(button(/Increase free Safe Hair/).disabled).toBe(true);
+	click(/Review sale/);
+	expect(screen.getByText(/No payment is due/)).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "Credit" })).toBeNull();
+	click(/Confirm sale/);
+	await screen.findByRole("heading", { name: "Invoice" });
+	expect(calls).toHaveBeenCalledWith(
+		"sale",
+		expect.objectContaining({
+			cash: 0,
+			total: 0,
+			lines: [
+				expect.objectContaining({
+					sku: "N045",
+					price: 45000,
+					qty: 1,
+					freeIssue: true,
+					discountBps: 0,
+				}),
+			],
+		}),
+	);
+});
+
+it("keeps catalog-only items searchable and blocks unauthorized offers", () => {
+	mount(true, (state) => {
+		state.products[0].freeIssueAllowed = false;
+		state.products[0].maxDiscountBps = 0;
+		state.products[0].discountBps = 900;
+		state.products[2].catalogOnly = true;
+		state.products[2].stock = 10;
+	});
+	click(/^Sell$/);
+	click(/Hilltop Salon/);
+	click(/Add Safe Hair Oil/);
+	expect(screen.queryByLabelText("Free issue N045")).toBeNull();
+	expect(screen.queryByLabelText("Edit discount N045")).toBeNull();
+	expect(button(/Review sale/).textContent).toContain("450.00");
+	fireEvent.change(screen.getByLabelText(/Search products/), {
+		target: { value: "N061" },
+	});
+	expect(screen.getByText("Not on vehicle")).toBeTruthy();
+	expect(screen.queryByRole("button", { name: /Add After Shave/ })).toBeNull();
+});
+
+it("shows exact ERP invoice amounts for fractional history without allowing piece returns", () => {
+	mount(true, (state) => {
+		state.invoices = [
+			{
+				id: "ERP-HIST",
+				customerId: state.customers[0].id,
+				reference: "INV-HISTORY",
+				createdAt: "2026-04-12T10:00:00Z",
+				total: 27500,
+				paid: 20000,
+				outstanding: 6000,
+				lines: [
+					{
+						sku: "N045",
+						itemName: "Historical test item",
+						qty: 1.25,
+						unit: "Kg",
+						price: 19000,
+						amount: 23750,
+						discountBps: 0,
+						taxBps: 0,
+					},
+				],
+			},
+		];
+	});
+	click(/Hilltop Salon/);
+	click(/INV-HISTORY/);
+	expect(screen.getByText("Historical test item")).toBeTruthy();
+	expect(screen.getByText("LKR 237.50")).toBeTruthy();
+	expect(screen.getByText("LKR 275.00")).toBeTruthy();
+	expect(screen.getByText("LKR 60.00")).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "Return products" })).toBeNull();
 });

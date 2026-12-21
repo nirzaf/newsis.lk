@@ -722,3 +722,24 @@
 .nf .nf-unlock {
 	margin-top: 1rem;
 }
+.nf-offers {
+	border-top: 1px dashed var(--line);
+	padding-top: 0.28rem;
+}
+.nf-offers .nf-check {
+	color: var(--accent);
+	gap: 0.5rem;
+}
+.nf-offers .nf-stepper input[type="number"] {
+	width: 42px;
+}
+.nf .nf-saving {
+	color: var(--accent);
+	font-weight: 600;
+}
+.nf .nf-catalog {
+	align-items: start;
+}
+.nf .nf-lens .nf-segment button {
+	word-break: normal;
+}

@@ -1,12 +1,13 @@
 import { Native, isAndroid } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
 import { apply, newEvent, setup, requireRule } from './engine'
-import { ApiError, download, push, rpc, type Session } from './client'
+import { ApiError, download, push, rpc, sample, type Session } from './client'
 export type Snapshot = { state: State; version: number; queue: QueueRow[]; lastSync?: number }
 export class FieldStore {
   private data!: Snapshot
   private owner: string
   private active = true
+  private lastDownload = 0
   private browser: boolean
   private chain = Promise.resolve()
   constructor(
@@ -63,11 +64,39 @@ export class FieldStore {
           state.user === this.session.user && state.deviceId === this.session.deviceId,
           'Wrong local account',
         )
+        // Extend existing practice routes in place, retaining local stock, drafts and prior activity.
+        if (this.session.demo && state.products.some((p) => p.maxDiscountBps === undefined)) {
+          const training = sample(true)
+          for (const item of training.products) {
+            const current = state.products.find((p) => p.sku === item.sku)
+            if (current)
+              Object.assign(current, {
+                maxDiscountBps: item.maxDiscountBps,
+                freeIssueAllowed: item.freeIssueAllowed,
+              })
+            else state.products.push(item)
+          }
+          for (const invoice of training.invoices) {
+            if (!state.invoices.some((i) => i.id === invoice.id)) state.invoices.push(invoice)
+          }
+          for (const shop of training.customers) {
+            const current = state.customers.find((c) => c.id === shop.id)
+            if (current)
+              Object.assign(current, {
+                contactName: shop.contactName,
+                email: shop.email,
+                mobile: shop.mobile,
+              })
+          }
+          await this.write({ ...saved, state })
+          return
+        }
         this.publish({ ...saved, state })
       } else {
         const fresh = setup(await download(this.session), this.session.deviceId)
         requireRule(fresh.user === this.session.user, 'Incorrect assignment')
         await this.write({ ...saved, state: fresh, lastSync: this.session.demo ? undefined : Date.now() })
+        this.lastDownload = Date.now()
       }
     })
   }
@@ -93,15 +122,23 @@ export class FieldStore {
   }
   async sync(manual = false) {
     if (this.session.demo) return
+    // During a shift, a manual refresh is safe only after every posting has
+    // already been acknowledged. Never rebase a draft or a pending invoice.
+    const settled = this.data.queue.every((q) => q.status === 'Synced')
+    const refreshShift = manual && settled
+    // Keep the lightweight device check frequent. Full invoice histories can
+    // be large so only download on request, first contact, closing or expiry.
+    const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
     if (!this.browser) {
       await Native.sync({ retry: manual })
       await this.refresh()
-      return this.updateRoute()
+      if (shouldDownload) await this.updateRoute(refreshShift)
+      return
     }
     if (!navigator.onLine) return
     return navigator.locks.request('newsis-sales:' + this.owner, { ifAvailable: true }, async (lock) => {
       if (!lock) return
-      if (this.data.state.sessionId || this.data.state.draft) {
+      if (!shouldDownload || this.data.state.sessionId || this.data.state.draft) {
         const access = await rpc<{ status: string }>('register', this.session, {
           deviceId: this.session.deviceId,
         })
@@ -139,20 +176,53 @@ export class FieldStore {
           return
         }
       }
-      await this.updateRoute()
+      if (shouldDownload) await this.updateRoute(refreshShift)
     })
   }
-  private async updateRoute() {
+  private async updateRoute(refreshShift: boolean) {
     const snapshot = this.data
     if (!snapshot.queue.every((q) => q.status === 'Synced')) return
-    if (snapshot.state.sessionId || snapshot.state.draft) return
+    if ((snapshot.state.sessionId && !refreshShift) || snapshot.state.draft) return
     const updated = setup(await download(this.session), this.session.deviceId)
     requireRule(updated.user === this.session.user, 'Incorrect assignment')
+    if (snapshot.state.sessionId) {
+      const current = snapshot.state
+      requireRule(
+        updated.route === current.route &&
+          updated.warehouse === current.warehouse &&
+          updated.salesperson === current.salesperson,
+        'Assignment changed. Contact your manager before continuing.',
+      )
+      const vehicle = new Map(current.products.map((item) => [item.sku, item.stock]))
+      for (const product of updated.products) {
+        requireRule(
+          product.stock === (vehicle.get(product.sku) ?? 0),
+          'Vehicle stock changed. Review the count before refreshing.',
+        )
+        vehicle.delete(product.sku)
+      }
+      requireRule(
+        [...vehicle.values()].every((count) => count === 0),
+        'An allocated item is missing. Contact the warehouse.',
+      )
+      // Keep on-screen UUIDs usable after the server assigns permanent names.
+      const references = new Map(snapshot.queue.map((row) => [row.id, row.reference]))
+      const aliases = (ids: string[]) => new Map(ids.map((id) => [references.get(id) ?? id, id]))
+      const customers = aliases(current.customers.map((c) => c.id))
+      const invoices = aliases(current.invoices.map((i) => i.id))
+      for (const shop of updated.customers) shop.id = customers.get(shop.id) ?? shop.id
+      for (const invoice of updated.invoices) {
+        invoice.customerId = customers.get(invoice.customerId) ?? invoice.customerId
+        invoice.id = invoices.get(invoice.id) ?? invoice.id
+      }
+      updated.sessionId = current.sessionId
+    }
     await this.serial(async () => {
       if (snapshot.version !== this.data.version || !this.data.queue.every((q) => q.status === 'Synced'))
         return
       const events = snapshot.state.events
       await this.write({ ...this.data, state: { ...updated, events }, lastSync: Date.now() })
+      this.lastDownload = Date.now()
     })
   }
 }

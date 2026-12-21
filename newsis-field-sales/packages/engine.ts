@@ -5,9 +5,13 @@ const qty = integer.positive().max(100000)
 const bps = z.number().int().min(0).max(10000)
 const line = z.object({
   sku: z.string().min(1),
-  price: integer.positive(),
+  price: integer,
   qty,
   discountBps: bps,
+  discountAmount: integer.optional(),
+  freeIssue: z.boolean().optional(),
+  itemName: z.string().optional(),
+  unit: z.string().optional(),
   taxBps: bps,
   batch: z.string().optional(),
 })
@@ -23,7 +27,7 @@ export const bootstrapSchema = z.object({
       name: z.string(),
       unit: z.string(),
       group: z.string(),
-      price: integer.positive(),
+      price: integer,
       stock: integer,
       barcode: z
         .string()
@@ -35,6 +39,9 @@ export const bootstrapSchema = z.object({
         .transform((v) => v ?? undefined),
       taxBps: bps.optional(),
       discountBps: bps.optional(),
+      maxDiscountBps: bps.optional(),
+      freeIssueAllowed: z.boolean().optional(),
+      catalogOnly: z.boolean().optional(),
       batch: z.string().optional(),
       expiry: z.string().optional(),
     }),
@@ -45,6 +52,9 @@ export const bootstrapSchema = z.object({
       name: z.string(),
       address: z.string(),
       phone: z.string(),
+      email: z.string().optional(),
+      mobile: z.string().optional(),
+      contactName: z.string().optional(),
       latitude: z
         .number()
         .nullish()
@@ -65,7 +75,13 @@ export const bootstrapSchema = z.object({
       createdAt: z.string(),
       total: integer,
       paid: integer,
-      lines: z.array(line),
+      outstanding: integer.optional(),
+      lines: z.array(
+        line.extend({
+          qty: z.number().nonnegative(),
+          amount: z.number().int().optional(),
+        }),
+      ),
       returned: z.record(z.string(), integer).optional(),
     }),
   ),
@@ -74,6 +90,29 @@ export function requireRule(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message)
 }
 const fraction = (amount: number, rate: number) => Number((BigInt(amount) * BigInt(rate) + 5000n) / 10000n)
+export function lineKey(line: Pick<Line, 'sku' | 'freeIssue'>) {
+  return line.freeIssue ? 'free:' + line.sku : line.sku
+}
+
+// ERP posts a net unit rate. Round before extending so a partial return always
+// reverses exactly the amount charged for that piece.
+export function unitDiscount(l: Line) {
+  const fixed = l.discountAmount ?? 0
+  requireRule(
+    integer.safeParse(fixed).success &&
+      bps.safeParse(l.discountBps).success &&
+      !(fixed && l.discountBps) &&
+      !(l.freeIssue && (fixed || l.discountBps)),
+    'Choose a percentage, a fixed amount or a free issue',
+  )
+  const amount = fixed || fraction(l.price, l.discountBps)
+  requireRule(
+    !amount || amount < l.price,
+    'Discount must leave a positive price. Use Free issue for free stock.',
+  )
+  return amount
+}
+
 export function calculate(lines: Line[]) {
   let subtotal = 0,
     discount = 0,
@@ -81,16 +120,22 @@ export function calculate(lines: Line[]) {
   for (const l of lines) {
     const gross = l.price * l.qty
     requireRule(
-      Number.isSafeInteger(gross) && bps.safeParse(l.discountBps).success && bps.safeParse(l.taxBps).success,
+      Number.isSafeInteger(gross) &&
+        Number.isSafeInteger(l.price) &&
+        l.price >= 0 &&
+        Number.isSafeInteger(l.qty) &&
+        l.qty >= 0 &&
+        bps.safeParse(l.taxBps).success,
       'Check price, quantity and rate',
     )
-    const d = fraction(gross, l.discountBps)
+    const d = unitDiscount(l) * l.qty
+    if (l.freeIssue) continue
     subtotal += gross
     discount += d
     tax += fraction(gross - d, l.taxBps)
   }
   const total = subtotal - discount + tax
-  requireRule(Number.isSafeInteger(total) && total >= 0, 'Invalid total')
+  requireRule([subtotal, discount, tax, total].every(Number.isSafeInteger) && total >= 0, 'Invalid total')
   return { subtotal, discount, tax, total }
 }
 const evidence = z
@@ -112,6 +157,11 @@ export function setup(data: Bootstrap, deviceId: string): State {
   requireRule(
     new Set(parsed.products.map((p) => p.sku)).size === parsed.products.length,
     'Duplicate SKU in allocation',
+  )
+  const assigned = new Set(parsed.customers.map((customer) => customer.id))
+  requireRule(
+    parsed.invoices.every((invoice) => assigned.has(invoice.customerId)),
+    'Invoice outside the assigned route',
   )
   return { ...parsed, deviceId, sessionId: null, events: [] }
 }
@@ -230,8 +280,8 @@ export function apply(s: State, e: FieldEvent): State {
       const { lines, cash, total, reference, customerId } = e.payload
       const c = customer(customerId)
       requireRule(
-        lines.length && lines.length <= 250 && new Set(lines.map((l) => l.sku)).size === lines.length,
-        'Select each product once',
+        lines.length && lines.length <= 200 && new Set(lines.map(lineKey)).size === lines.length,
+        'Use at most one paid and one free row per item',
       )
       requireRule(
         reference.trim() && !s.invoices.some((i) => i.reference === reference),
@@ -241,8 +291,13 @@ export function apply(s: State, e: FieldEvent): State {
         const item = product(l.sku)
         requireRule(
           line.safeParse(l).success &&
+            l.amount === undefined &&
+            !item.catalogOnly &&
+            l.price > 0 &&
             l.price === item.price &&
-            l.discountBps <= (item.discountBps ?? 0) &&
+            (!l.freeIssue || item.freeIssueAllowed === true) &&
+            l.discountBps <= (item.maxDiscountBps ?? 0) &&
+            (l.discountAmount ?? 0) * 10000 <= (item.maxDiscountBps ?? 0) * item.price &&
             l.taxBps === (item.taxBps ?? 0) &&
             l.batch === item.batch,
           'Check allocated price and units',
@@ -258,7 +313,7 @@ export function apply(s: State, e: FieldEvent): State {
       requireRule(
         integer.safeParse(cash).success &&
           integer.safeParse(total).success &&
-          total > 0 &&
+          (total > 0 || lines.every((l) => l.freeIssue)) &&
           total === calculate(lines).total &&
           cash <= total,
         'Invoice total does not match',
@@ -308,7 +363,10 @@ export function apply(s: State, e: FieldEvent): State {
           'Check invoice allocation',
         )
         allocated += a.amount
-        if (p.method === 'Cash') inv.paid += a.amount
+        if (p.method === 'Cash') {
+          inv.paid += a.amount
+          if (inv.outstanding != null) inv.outstanding -= a.amount
+        }
       }
       requireRule(allocated <= p.amount, 'Allocation exceeds payment')
       if (p.method === 'Cash') c.outstanding -= allocated
@@ -318,20 +376,29 @@ export function apply(s: State, e: FieldEvent): State {
       const p = e.payload,
         inv = invoice(p.invoiceId),
         item = product(p.sku)
-      const l = lookup(
-        inv.lines.find((x) => x.sku === p.sku),
-        'Not sold on this invoice',
+      const originals = inv.lines.filter((x) => x.sku === p.sku && !!x.freeIssue === !!p.freeIssue)
+      const l = lookup(originals[0], 'Not sold on this invoice')
+      requireRule(
+        originals.length === 1 &&
+          !item.catalogOnly &&
+          Number.isSafeInteger(l.qty) &&
+          (!l.unit || l.unit === item.unit),
+        'This return requires ERPNext review',
       )
       inv.returned ??= {}
+      const key = lineKey(l)
       const returned = inv.returned,
-        old = returned[p.sku] || 0
+        old = Object.hasOwn(returned, key) ? returned[key] : 0
       requireRule(
         qty.safeParse(p.qty).success && old + p.qty <= l.qty && p.reason.trim(),
         'Check eligible quantity and reason',
       )
       requireRule(!p.damaged || evidence.safeParse(p.photo).success, 'Photograph damaged goods')
       const due = balance(inv)
-      returned[p.sku] = old + p.qty
+      returned[key] = old + p.qty
+      if (inv.outstanding != null) {
+        inv.outstanding = Math.max(0, due - calculate([{ ...l, qty: p.qty }]).total)
+      }
       customer(inv.customerId).outstanding -= due - balance(inv)
       if (!p.damaged) item.stock += p.qty
       break
@@ -340,8 +407,10 @@ export function apply(s: State, e: FieldEvent): State {
   return next
 }
 export function balance(i: Invoice) {
+  // The server balance already includes all earlier ERP credit notes.
+  if (i.outstanding != null) return i.outstanding
   const refunds = i.lines.reduce(
-    (sum, l) => sum + calculate([{ ...l, qty: i.returned?.[l.sku] ?? 0 }]).total,
+    (sum, l) => sum + calculate([{ ...l, qty: i.returned?.[lineKey(l)] ?? 0 }]).total,
     0,
   )
   return Math.max(0, i.total - i.paid - refunds)

@@ -4,6 +4,7 @@ import {
 	Banknote,
 	ChevronRight,
 	ClipboardCheck,
+	Mail,
 	MapPin,
 	Navigation,
 	Package,
@@ -17,6 +18,7 @@ import {
 import type { Customer, Payloads } from "../../../packages/contracts";
 import {
 	Amount,
+	invoiceStatus,
 	cents,
 	Empty,
 	Find,
@@ -462,29 +464,50 @@ export function Register() {
 	const [photo, setPhoto] = useState("");
 	const [fix, setFix] = useState<Fix>();
 	const form = useForm({
-		defaultValues: { name: "", address: "", phone: "" },
+		defaultValues: {
+			name: "",
+			address: "",
+			phone: "",
+			contactName: "",
+			mobile: "",
+			email: "",
+		},
 		onSubmit: ({ value }) => {
 			if (!fix || !photo) return;
 			run(async () => {
-				const { name, address, phone } = value;
+				const { name, address, phone, contactName, mobile, email } = value;
 				const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-9);
-				if (!name.trim() || !address.trim() || phoneKey(phone).length !== 9)
+				if (
+					!name.trim() ||
+					!address.trim() ||
+					phoneKey(phone).length !== 9 ||
+					(mobile.trim() && phoneKey(mobile).length !== 9)
+				)
 					throw new Error(
 						"Enter a business name, address and valid phone number.",
 					);
 				if (
 					state.customers.some(
 						(c) =>
-							phoneKey(c.phone) === phoneKey(phone) ||
+							[c.phone, c.mobile].some(
+								(n) =>
+									n &&
+									[phone, mobile].some((v) => v && phoneKey(n) === phoneKey(v)),
+							) ||
+							(email.trim() &&
+								c.email?.trim().toLowerCase() === email.trim().toLowerCase()) ||
 							c.name.trim().toLowerCase() === name.trim().toLowerCase(),
 					)
 				)
 					throw new Error(
-						"A customer with this phone number or business name already exists.",
+						"A customer with this name, phone number or email already exists.",
 					);
 				const event = await dispatch("customer", {
 					name: name.trim(),
 					phone: phone.trim(),
+					...(mobile.trim() ? { mobile: mobile.trim() } : {}),
+					...(email.trim() ? { email: email.trim() } : {}),
+					...(contactName.trim() ? { contactName: contactName.trim() } : {}),
 					address: address.trim(),
 					latitude: fix.latitude,
 					longitude: fix.longitude,
@@ -516,22 +539,47 @@ export function Register() {
 					void form.handleSubmit();
 				}}
 			>
-				{(["name", "phone", "address"] as const).map((name) => (
+				{(
+					[
+						"name",
+						"contactName",
+						"phone",
+						"mobile",
+						"email",
+						"address",
+					] as const
+				).map((name) => (
 					<form.Field key={name} name={name}>
 						{(f) => (
 							<label>
 								{
 									{
 										name: "Business name",
+										contactName: "Contact name (optional)",
+										mobile: "Mobile number (optional)",
+										email: "Email (optional)",
 										phone: "Contact phone",
 										address: "Street address",
 									}[name]
 								}
 								<input
-									required
-									type={name === "phone" ? "tel" : "text"}
-									pattern={name === "phone" ? "[+0-9 ]{9,18}" : undefined}
-									maxLength={name === "phone" ? 18 : 140}
+									required={
+										name === "name" || name === "address" || name === "phone"
+									}
+									type={
+										name === "email"
+											? "email"
+											: name === "mobile" || name === "phone"
+												? "tel"
+												: "text"
+									}
+									autoCapitalize={name === "email" ? "none" : "words"}
+									pattern={
+										name === "phone" || name === "mobile"
+											? "[+0-9 ]{9,18}"
+											: undefined
+									}
+									maxLength={name === "phone" || name === "mobile" ? 18 : 140}
 									value={f.state.value}
 									onChange={(e) => f.handleChange(e.target.value)}
 								/>
@@ -560,7 +608,9 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 		c.latitude != null && c.longitude != null
 			? [c.latitude, c.longitude].join(",")
 			: c.address;
-	const invoices = state.invoices.filter((i) => i.customerId === c.id);
+	const invoices = state.invoices
+		.filter((i) => i.customerId === c.id)
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	const history = state.events
 		.filter(
 			(e) =>
@@ -582,13 +632,31 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 						<div className="nf-row">
 							Credit limit<strong>{money(c.creditLimit)}</strong>
 						</div>
-						{c.phone && (
+						{c.contactName && (
+							<div>
+								<small>Contact person</small>
+								<strong>{c.contactName}</strong>
+							</div>
+						)}
+						{[c.phone, c.mobile].map((number, i) =>
+							number && (i === 0 || number !== c.phone) ? (
+								<a
+									key={number}
+									className="nf-secondary"
+									href={`tel:${number.replace(/[^+0-9]/g, "")}`}
+								>
+									<Phone size={18} />
+									{i === 0 ? "Phone" : "Mobile"} · {number}
+								</a>
+							) : null,
+						)}
+						{c.email && (
 							<a
 								className="nf-secondary"
-								href={`tel:${c.phone.replace(/[^+0-9]/g, "")}`}
+								href={`mailto:${encodeURIComponent(c.email).replace("%40", "@")}`}
 							>
-								<Phone size={18} />
-								{c.phone}
+								<Mail size={18} />
+								<span className="nf-grow">{c.email}</span>
 							</a>
 						)}
 						{coords && (
@@ -641,13 +709,18 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 					</button>
 				</div>
 				<div className="nf-stack">
-					<h2>Invoices</h2>
+					<h2>Previous invoices ({invoices.length})</h2>
 					<div className="nf-list">
 						{invoices.map((i) => (
 							<Row
 								key={i.id}
 								label={i.reference}
-								detail={when(i.createdAt)}
+								detail={
+									<>
+										{when(i.createdAt)}
+										<small>{invoiceStatus(i)}</small>
+									</>
+								}
 								side={money(i.total)}
 								onClick={() => go("Receipt", i.id)}
 							/>

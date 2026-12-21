@@ -2,20 +2,18 @@ import { useState } from "react";
 import {
 	Banknote,
 	ChevronRight,
-	Minus,
 	Package,
-	Plus,
 	Printer,
 	ReceiptText,
 	RotateCcw,
 	Save,
 	ShoppingBag,
-	Trash2,
 } from "lucide-react";
-import type { Line, Product } from "../../../packages/contracts";
-import { balance, calculate } from "../../../packages/engine";
+import type { Line, Product, Invoice } from "../../../packages/contracts";
+import { balance, calculate, lineKey } from "../../../packages/engine";
 import {
 	Amount,
+	invoiceStatus,
 	cents,
 	CustomerSelect,
 	day,
@@ -30,68 +28,14 @@ import {
 } from "./desk";
 import { Barcode, Photo } from "./Capture";
 
-function Stepper({
-	item,
-	qty,
-	change,
-}: {
-	item: Product;
-	qty: number;
-	change: (num: number) => void;
-}) {
-	if (!qty)
-		return (
-			<button
-				type="button"
-				className="nf-add"
-				disabled={item.stock <= 0}
-				aria-label={`Add ${item.name}`}
-				onClick={() => change(1)}
-			>
-				<Plus size={20} />
-				Add
-			</button>
-		);
-	return (
-		<div className="nf-stepper">
-			<button
-				type="button"
-				aria-label={`Decrease ${item.name}`}
-				onClick={() => change(qty - 1)}
-			>
-				{qty === 1 ? <Trash2 size={18} /> : <Minus size={18} />}
-			</button>
-			<input
-				aria-label={`Quantity ${item.sku}`}
-				inputMode="numeric"
-				type="number"
-				step={1}
-				min={0}
-				max={item.stock}
-				key={qty}
-				defaultValue={qty}
-				onFocus={(e) => e.target.select()}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") e.currentTarget.blur();
-				}}
-				onBlur={(e) => {
-					const n = e.target.valueAsNumber;
-					if (Number.isSafeInteger(n) && n >= 0 && n <= item.stock) change(n);
-					else e.target.value = String(qty);
-				}}
-			/>
-			<button
-				type="button"
-				aria-label={`Increase ${item.name}`}
-				disabled={qty >= item.stock}
-				onClick={() => change(qty + 1)}
-			>
-				<Plus size={18} />
-			</button>
-		</div>
-	);
+import { Stepper, Promotions, discountLabel } from "./LineControls";
+function unavailable(p: Product, today: string) {
+	if (p.catalogOnly) return "Not on vehicle";
+	if (p.expiry && p.expiry < today) return "Expired";
+	if (p.stock <= 0) return "Out of stock";
+	if (p.price <= 0) return "No approved price";
+	return "";
 }
-
 export function Catalog({ selling }: { selling: boolean }) {
 	const { state, go, cart, update, busy, saveDraft, run, done } = useDesk();
 	const [search, setSearch] = useState("");
@@ -99,13 +43,14 @@ export function Catalog({ selling }: { selling: boolean }) {
 	const [cartOnly, setCartOnly] = useState(false);
 	const [message, setMessage] = useState("");
 	const customer = state.customers.find((c) => c.id === cart.customerId);
-	const quantities = new Map(cart.lines.map((l) => [l.sku, l.qty]));
+	const selected = new Map(cart.lines.map((l) => [lineKey(l), l]));
+	const skus = new Set(cart.lines.map((l) => l.sku));
 	const groups = Array.from(
 		new Set(state.products.map((p) => p.group).filter(Boolean)),
 	).sort();
 	const items = state.products.filter(
 		(p) =>
-			(!cartOnly || quantities.has(p.sku)) &&
+			(!cartOnly || skus.has(p.sku)) &&
 			(!category || p.group === category) &&
 			[p.sku, p.name, p.barcode, p.batch]
 				.join(" ")
@@ -115,23 +60,42 @@ export function Catalog({ selling }: { selling: boolean }) {
 	const count = cart.lines.reduce((sum, line) => sum + line.qty, 0);
 	const pricing = calculate(cart.lines);
 	const today = day();
-	function setQty(p: Product, qty: number) {
-		setMessage("");
-		if (!Number.isSafeInteger(qty) || qty > p.stock || qty < 0) {
-			setMessage("Check available vehicle stock.");
+	function saveLine(line: Line) {
+		const key = lineKey(line);
+		const lines = selected.has(key)
+			? cart.lines.map((current) => (lineKey(current) === key ? line : current))
+			: [...cart.lines, line];
+		update({ ...cart, lines: lines.filter((l) => l.qty > 0) });
+	}
+	function setQty(p: Product, qty: number, freeIssue = false) {
+		const other =
+			selected.get(lineKey({ sku: p.sku, freeIssue: !freeIssue }))?.qty ?? 0;
+		const problem = unavailable(p, today);
+		if (
+			problem ||
+			(freeIssue && !p.freeIssueAllowed) ||
+			!Number.isSafeInteger(qty) ||
+			qty + other > p.stock ||
+			qty < 0
+		) {
+			setMessage(problem || "Check available vehicle stock.");
 			return;
 		}
-		const lines = cart.lines.filter((line) => line.sku !== p.sku);
-		if (qty > 0)
-			lines.push({
-				sku: p.sku,
-				qty,
-				price: p.price,
-				discountBps: p.discountBps ?? 0,
-				taxBps: p.taxBps ?? 0,
-				...(p.batch ? { batch: p.batch } : {}),
-			});
-		update({ ...cart, lines });
+		setMessage("");
+		const old = selected.get(lineKey({ sku: p.sku, freeIssue }));
+		saveLine(
+			old
+				? { ...old, qty }
+				: {
+						sku: p.sku,
+						qty,
+						price: p.price,
+						discountBps: 0,
+						taxBps: p.taxBps ?? 0,
+						...(freeIssue ? { freeIssue: true } : {}),
+						...(p.batch ? { batch: p.batch } : {}),
+					},
+		);
 	}
 	function scan(value: string) {
 		const found = state.products.filter(
@@ -146,15 +110,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 			return;
 		}
 		const p = found[0];
-		if (p.expiry && p.expiry < today) {
-			setMessage("This batch has expired.");
-			return;
-		}
-		if (p.price <= 0) {
-			setMessage("No approved price.");
-			return;
-		}
-		setQty(p, (quantities.get(p.sku) || 0) + 1);
+		setQty(p, (selected.get(p.sku)?.qty ?? 0) + 1);
 	}
 	if (selling && !state.sessionId)
 		return (
@@ -255,15 +211,9 @@ export function Catalog({ selling }: { selling: boolean }) {
 				{message && <p role="alert">{message}</p>}
 				<section className="nf-catalog">
 					{items.map((p) => {
-						const qty = quantities.get(p.sku) || 0;
-						const problem =
-							p.expiry && p.expiry < today
-								? "Expired"
-								: p.stock <= 0
-									? "Out of stock"
-									: selling && p.price <= 0
-										? "No approved price"
-										: "";
+						const paid = selected.get(p.sku);
+						const free = selected.get(lineKey({ sku: p.sku, freeIssue: true }));
+						const problem = unavailable(p, today);
 						return (
 							<article className="nf-product" key={p.sku}>
 								<div className="nf-row">
@@ -294,9 +244,15 @@ export function Catalog({ selling }: { selling: boolean }) {
 								</div>
 								<div className="nf-row">
 									<div className="nf-grow">
-										<strong>{money(p.price)}</strong>
-										{!!p.discountBps && (
-											<small>{p.discountBps / 100}% off</small>
+										<strong>
+											{p.price > 0 ? money(p.price) : "No retail price"}
+										</strong>
+										{!problem && !!p.maxDiscountBps && !paid && (
+											<small>
+												{p.maxDiscountBps >= 10000
+													? "Discount available"
+													: `Up to ${p.maxDiscountBps / 100}% off`}
+											</small>
 										)}
 										{!!p.taxBps && <small>{p.taxBps / 100}% tax</small>}
 									</div>
@@ -306,12 +262,22 @@ export function Catalog({ selling }: { selling: boolean }) {
 										selling && (
 											<Stepper
 												item={p}
-												qty={qty}
+												qty={paid?.qty ?? 0}
+												max={p.stock - (free?.qty ?? 0)}
 												change={(n) => setQty(p, n)}
 											/>
 										)
 									)}
 								</div>
+								{selling && !problem && (
+									<Promotions
+										item={p}
+										paid={paid}
+										free={free}
+										change={(qty) => setQty(p, qty, true)}
+										save={saveLine}
+									/>
+								)}
 							</article>
 						);
 					})}
@@ -342,38 +308,59 @@ export function Catalog({ selling }: { selling: boolean }) {
 	);
 }
 
-function Summary({ lines }: { lines: Line[] }) {
+function Summary({ lines, total }: { lines: Line[]; total?: number }) {
 	const { state } = useDesk();
-	const pricing = calculate(lines);
+	// Historical totals come from ERPNext, including its own rounding and unit precision.
+	const pricing = lines.some(
+		(line) => line.amount != null || !Number.isInteger(line.qty),
+	)
+		? null
+		: calculate(lines);
 	return (
 		<section className="nf-card nf-stack">
-			{lines.map((line) => {
+			{lines.map((line, index) => {
 				const p = state.products.find((p) => p.sku === line.sku);
 				return (
-					<div key={line.sku} className="nf-row">
+					<div key={`${lineKey(line)}:${index}`} className="nf-row">
 						<div className="nf-grow">
-							<strong>{p?.name || line.sku}</strong>
+							<strong>{line.itemName || p?.name || line.sku}</strong>
 							<small>
-								{line.qty} × {money(line.price)}{" "}
+								{line.freeIssue ? "Free issue · " : ""}
+								{line.qty} {line.unit || p?.unit || "Pcs"} ×{" "}
+								{money(line.freeIssue ? 0 : line.price)}{" "}
 								{line.batch && `· ${line.batch}`}
 							</small>
+							{!line.freeIssue && discountLabel(line) && (
+								<small className="nf-saving">{discountLabel(line)}</small>
+							)}
 						</div>
-						<strong>{money(calculate([line]).total)}</strong>
+						<strong>
+							{line.amount != null
+								? money(line.amount)
+								: Number.isInteger(line.qty)
+									? money(calculate([line]).total)
+									: "—"}
+						</strong>
 					</div>
 				);
 			})}
-			<hr />
-			<div className="nf-row">
-				Subtotal<span>{money(pricing.subtotal)}</span>
-			</div>
-			<div className="nf-row">
-				Discount<span>− {money(pricing.discount)}</span>
-			</div>
-			<div className="nf-row">
-				Tax<span>{money(pricing.tax)}</span>
-			</div>
+			{pricing && (
+				<>
+					<hr />
+					<div className="nf-row">
+						Subtotal<span>{money(pricing.subtotal)}</span>
+					</div>
+					<div className="nf-row">
+						Discount<span>− {money(pricing.discount)}</span>
+					</div>
+					<div className="nf-row">
+						Tax<span>{money(pricing.tax)}</span>
+					</div>
+				</>
+			)}
 			<div className="nf-row nf-total">
-				Total<strong>{money(pricing.total)}</strong>
+				{total === undefined ? "Total" : "Invoice total"}
+				<strong>{money(total ?? pricing?.total ?? 0)}</strong>
 			</div>
 		</section>
 	);
@@ -428,40 +415,46 @@ export function Checkout() {
 				<Summary lines={cart.lines} />
 				<section className="nf-card nf-stack">
 					<h2>Payment</h2>
-					<div className="nf-segment">
-						{["Cash", "Credit", "Mixed"].map((key) => (
-							<button
-								type="button"
-								key={key}
-								aria-pressed={method === key}
-								onClick={() => setMethod(key)}
-							>
-								{key}
-							</button>
-						))}
-					</div>
-					{method === "Mixed" && (
-						<Amount label="Cash received" value={input} change={setInput} />
-					)}
-					{method === "Mixed" && !valid && (
-						<small role="alert">
-							Enter a cash amount between zero and the total.
-						</small>
-					)}
-					{valid && (
-						<div className="nf-row">
-							On credit<strong>{money(owing)}</strong>
-						</div>
-					)}
-					{method !== "Cash" && (
-						<p className={exceeds ? "nf-warn" : ""}>
-							Available credit · {money(remaining)}
-						</p>
-					)}
-					{exceeds && valid && (
-						<p role="alert">
-							Over the customer's credit limit. Increase the cash payment.
-						</p>
+					{total === 0 ? (
+						<p>Free issue only. No payment is due.</p>
+					) : (
+						<>
+							<div className="nf-segment">
+								{["Cash", "Credit", "Mixed"].map((key) => (
+									<button
+										type="button"
+										key={key}
+										aria-pressed={method === key}
+										onClick={() => setMethod(key)}
+									>
+										{key}
+									</button>
+								))}
+							</div>
+							{method === "Mixed" && (
+								<Amount label="Cash received" value={input} change={setInput} />
+							)}
+							{method === "Mixed" && !valid && (
+								<small role="alert">
+									Enter a cash amount between zero and the total.
+								</small>
+							)}
+							{valid && (
+								<div className="nf-row">
+									On credit<strong>{money(owing)}</strong>
+								</div>
+							)}
+							{method !== "Cash" && (
+								<p className={exceeds ? "nf-warn" : ""}>
+									Available credit · {money(remaining)}
+								</p>
+							)}
+							{exceeds && valid && (
+								<p role="alert">
+									Over the customer's credit limit. Increase the cash payment.
+								</p>
+							)}
+						</>
 					)}
 				</section>
 				<div className="nf-sticky">
@@ -506,7 +499,12 @@ export function History() {
 						<Row
 							key={i.id}
 							label={i.customer || i.reference}
-							detail={`${i.reference} · ${when(i.createdAt)}`}
+							detail={
+								<>
+									{i.reference} · {when(i.createdAt)}
+									<small>{invoiceStatus(i)}</small>
+								</>
+							}
 							onClick={() => go("Receipt", i.id)}
 							side={<strong>{money(i.total)}</strong>}
 						/>
@@ -518,6 +516,22 @@ export function History() {
 			</div>
 		</>
 	);
+}
+
+function eligibleReturn(invoice: Invoice, l: Line, products: Product[]) {
+	const item = products.find((p) => p.sku === l.sku);
+	if (
+		!item ||
+		item.catalogOnly ||
+		!Number.isSafeInteger(l.qty) ||
+		(l.unit && l.unit !== item.unit) ||
+		item.unit.toLowerCase() !== "pcs" ||
+		(!l.freeIssue && l.price <= 0) ||
+		invoice.lines.filter((x) => lineKey(x) === lineKey(l)).length !== 1
+	)
+		return 0;
+	const available = l.qty - (invoice.returned?.[lineKey(l)] ?? 0);
+	return Number.isSafeInteger(available) ? Math.max(available, 0) : 0;
 }
 
 export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
@@ -549,29 +563,39 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						{when(invoice?.createdAt || event?.createdAt || Date.now())}
 					</small>
 					{row?.reference && invoice && (
-						<small>Mobile · {event?.type === "sale" ? event.payload.reference : invoice.reference}</small>
+						<small>
+							Mobile ·{" "}
+							{event?.type === "sale"
+								? event.payload.reference
+								: invoice.reference}
+						</small>
 					)}
 				</section>
 				{invoice && (
 					<>
-						<Summary lines={invoice.lines} />
+						<Summary lines={invoice.lines} total={invoice.total} />
 						<div className="nf-card nf-stack">
 							<div className="nf-row">
 								Paid<strong>{money(invoice.paid)}</strong>
 							</div>
 							{invoice.lines.map((l) =>
-								invoice.returned?.[l.sku] ? (
-									<div key={l.sku} className="nf-row">
+								invoice.returned?.[lineKey(l)] &&
+								Number.isSafeInteger(invoice.returned[lineKey(l)]) ? (
+									<div key={lineKey(l)} className="nf-row">
 										<span>
-											Returned · {l.sku} × {invoice.returned[l.sku]}
+											Returned · {l.sku} {l.freeIssue ? "(Free issue) " : ""}×{" "}
+											{invoice.returned[lineKey(l)]}
 										</span>
-										<strong>
-											−{" "}
-											{money(
-												calculate([{ ...l, qty: invoice.returned[l.sku] }])
-													.total,
-											)}
-										</strong>
+										{l.amount == null && (
+											<strong>
+												−{" "}
+												{money(
+													calculate([
+														{ ...l, qty: invoice.returned[lineKey(l)] },
+													]).total,
+												)}
+											</strong>
+										)}
 									</div>
 								) : null,
 							)}
@@ -636,16 +660,25 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						Collect payment
 					</button>
 				)}
-				{invoice && state.sessionId && (
-					<button
-						type="button"
-						className="nf-secondary"
-						onClick={() => go("Return", invoice.id)}
-					>
-						<RotateCcw />
-						Return products
-					</button>
-				)}
+				{invoice &&
+					state.sessionId &&
+					(invoice.lines.some(
+						(l) => eligibleReturn(invoice, l, state.products) > 0,
+					) ? (
+						<button
+							type="button"
+							className="nf-secondary"
+							onClick={() => go("Return", invoice.id)}
+						>
+							<RotateCcw />
+							Return products
+						</button>
+					) : (
+						<p>
+							No eligible vehicle items remain. Contact the office for other
+							returns.
+						</p>
+					))}
 				<button
 					type="button"
 					className="nf-secondary"
@@ -662,14 +695,14 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 export function ReturnPage({ id }: { id: string }) {
 	const { state, run, busy, dispatch, done } = useDesk();
 	const invoice = state.invoices.find((i) => i.id === id);
-	const [sku, setSku] = useState("");
+	const [key, setKey] = useState("");
 	const [qty, setQty] = useState("1");
 	const [reason, setReason] = useState("");
 	const [damaged, setDamaged] = useState(false);
 	const [photo, setPhoto] = useState("");
 	if (!invoice || !state.sessionId) return <Lock />;
-	const remaining = (l: Line) => l.qty - (invoice.returned?.[l.sku] ?? 0);
-	const line = invoice.lines.find((l) => l.sku === sku);
+	const remaining = (l: Line) => eligibleReturn(invoice, l, state.products);
+	const line = invoice.lines.find((l) => lineKey(l) === key);
 	const canSubmit =
 		line &&
 		Number.isSafeInteger(Number(qty)) &&
@@ -690,7 +723,8 @@ export function ReturnPage({ id }: { id: string }) {
 					run(async () => {
 						await dispatch("return", {
 							invoiceId: id,
-							sku,
+							sku: line.sku,
+							...(line.freeIssue ? { freeIssue: true } : {}),
 							qty: Number(qty),
 							reason: reason.trim(),
 							damaged,
@@ -703,18 +737,29 @@ export function ReturnPage({ id }: { id: string }) {
 				<label>
 					Product
 					<select
-						value={sku}
+						value={key}
 						onChange={(e) => {
-							setSku(e.target.value);
+							setKey(e.target.value);
 							setQty("1");
 						}}
 						required
 					>
 						<option value="">Select a line</option>
 						{invoice.lines.map((l) => (
-							<option key={l.sku} value={l.sku} disabled={remaining(l) <= 0}>
-								{l.sku} · {state.products.find((p) => p.sku === l.sku)?.name} ·{" "}
-								{remaining(l)} eligible
+							<option
+								key={lineKey(l)}
+								value={lineKey(l)}
+								disabled={remaining(l) <= 0}
+							>
+								{l.sku} ·{" "}
+								{l.freeIssue
+									? "Free issue · "
+									: discountLabel(l)
+										? `${discountLabel(l)} · `
+										: ""}
+								{l.itemName ||
+									state.products.find((p) => p.sku === l.sku)?.name}{" "}
+								· {remaining(l)} eligible
 							</option>
 						))}
 					</select>
