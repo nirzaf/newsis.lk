@@ -1,3 +1,6 @@
+import hashlib
+import io
+import zipfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +17,28 @@ class Delivery(unittest.TestCase):
         for bad in ("", "bash", cmd + ";", cmd.replace(commit, "HEAD"), cmd[:-1]):
             with self.assertRaises(ValueError):
                 release.parse(bad)
+
+    def test_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for bad in (False, True):
+                data = io.BytesIO()
+                with zipfile.ZipFile(data, "w") as z:
+                    z.writestr("live/index.html", "live")
+                    z.writestr("training/index.html", "training")
+                    if bad:
+                        z.writestr("live/../../invalid", "blocked")
+                digest = "sha256:" + hashlib.sha256(data.getvalue()).hexdigest()
+                data.seek(0)
+                if bad:
+                    with self.assertRaises(ValueError):
+                        release.field_bundle(data, digest, root)
+                else:
+                    release.field_bundle(data, digest, root)
+                    self.assertEqual((root / "live/index.html").read_text(), "live")
+                    data.seek(0)
+                    with self.assertRaises(ValueError):
+                        release.field_bundle(data, digest + "f", root)
 
     def test_scope(self):
         self.assertEqual(

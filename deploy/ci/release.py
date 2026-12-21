@@ -1,6 +1,9 @@
 """Root-owned, forced SSH command. No shell, checkout scripts or client-supplied paths."""
 
 import fcntl
+import hashlib
+import io
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -328,7 +331,6 @@ def prepare(src, sha, selected, images, work):
     erp = []
     sync = {}
     if "field" in selected:
-        extract(images["field"], "/field", work / "field")
         for variant in ("live", "training"):
             if not (work / "field" / variant / "index.html").is_file():
                 raise RuntimeError("Missing Field Sales build")
@@ -472,7 +474,26 @@ def prepare(src, sha, selected, images, work):
     return files, projects
 
 
+def field_bundle(stream, expected, target):
+    limit = 64 * 1024 * 1024
+    data = stream.read(limit + 1)
+    if len(data) > limit or "sha256:" + hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("Field Sales archive checksum mismatch")
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        if sum(file.file_size for file in bundle.infolist()) > limit:
+            raise ValueError("Oversized Field Sales build")
+        for name in bundle.namelist():
+            if not name.startswith(("live/", "training/")) or ".." in Path(name).parts:
+                raise ValueError("Unexpected Field Sales path")
+        bundle.extractall(target)
+    for variant in ("training", "live"):
+        if not (target / variant / "index.html").is_file():
+            raise ValueError("Incomplete Field Sales bundle")
+
+
 def release(sha, digests, token):
+    work = Path(tempfile.mkdtemp(prefix=sha + "-", dir=ROOT))
+    field_bundle(sys.stdin.buffer, digests["field"], work / "field")
     current(sha)
     last = (ROOT / "last").read_text().strip()
     if not re.fullmatch(SHA, last):
@@ -480,7 +501,6 @@ def release(sha, digests, token):
     if sha == last:
         verify()
         return
-    work = Path(tempfile.mkdtemp(prefix=sha + "-", dir=ROOT))
     src = work / "src"
     run(
         "git",
@@ -503,7 +523,7 @@ def release(sha, digests, token):
         raise ValueError("Symlinks require review")
     images = {
         name: pull(name, sha, digests[name], token)
-        for name in ORDER
+        for name in ("backend", "bridge")
         if name in selected or name == "backend"
     }
     images["erp"] = (
@@ -542,6 +562,7 @@ def release(sha, digests, token):
         "previous": last,
         "components": sorted(selected),
         "images": images,
+        "field_digest": digests["field"],
         "completed": int(time.time()),
     }
     atomic(work / "receipt.json", json.dumps(receipt).encode())

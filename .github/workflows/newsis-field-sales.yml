@@ -2,8 +2,8 @@ name: Field Sales verification
 on:
   workflow_call:
     outputs:
-      digest:
-        value: ${{ jobs.verify.outputs.digest }}
+      artifact:
+        value: ${{ jobs.verify.outputs.artifact }}
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,11 +12,8 @@ defaults:
     working-directory: newsis-field-sales
 jobs:
   verify:
-    permissions:
-      contents: read
-      packages: write
     outputs:
-      digest: ${{ steps.publish.outputs.digest }}
+      artifact: ${{ steps.publish.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -65,12 +62,10 @@ jobs:
           cp -R dist/client ../field-bundle/live
           test -s ../field-bundle/live/index.html
           if cmp -s ../field-bundle/live/index.html ../field-bundle/training/index.html; then exit 1; fi
-          docker build -t newsis-field:ci -f - ../field-bundle <<'DOCKER'
-          FROM scratch
-          COPY . /field/
-          DOCKER
       - id: publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nirzaf/newsis.lk'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash ../deploy/ci/publish.sh field
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newsis-field-web
+          path: field-bundle/
+          if-no-files-found: error
+          retention-days: 14

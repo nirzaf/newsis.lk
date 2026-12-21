@@ -67,7 +67,6 @@ jobs:
   field:
     permissions:
       contents: read
-      packages: write
     uses: ./.github/workflows/newsis-field-sales.yml
 
   production:
@@ -82,6 +81,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
     steps:
       - name: Verify main is current and release the tested digests
         env:
@@ -90,17 +90,23 @@ jobs:
           KNOWN_HOST: ${{ vars.NEWSIS_KNOWN_HOST }}
           BACKEND: ${{ needs.commerce.outputs.backend }}
           BRIDGE: ${{ needs.commerce.outputs.bridge }}
-          FIELD: ${{ needs.field.outputs.digest }}
+          ARTIFACT: ${{ needs.field.outputs.artifact }}
         run: |
           set -euo pipefail
           test "$(gh api repos/nirzaf/newsis.lk/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          [[ $ARTIFACT =~ ^[0-9]+$ ]]
+          endpoint="repos/nirzaf/newsis.lk/actions/artifacts/$ARTIFACT"
+          FIELD=$(gh api "$endpoint" --jq 'select(.name=="newsis-field-web" and .expired==false) | .digest')
+          test "$(gh api "$endpoint" --jq .workflow_run.id)" = "$GITHUB_RUN_ID"
+          gh api "$endpoint/zip" > "$RUNNER_TEMP/field.zip"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/field.zip" | cut -d' ' -f1)" = "$FIELD"
           for digest in "$BACKEND" "$BRIDGE" "$FIELD"; do [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]; done
           umask 077
           key=$(mktemp)
           trap 'rm -f "$key" "$key.hosts"' EXIT
           printf '%s\n' "$DEPLOY_KEY" > "$key"
           printf '%s\n' "$KNOWN_HOST" > "$key.hosts"
-          printf '%s\n' "$GH_TOKEN" | ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+          { printf '%s\n' "$GH_TOKEN"; cat "$RUNNER_TEMP/field.zip"; } | ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$key.hosts" -o ServerAliveInterval=30 \
             root@srv2293778.hstgr.cloud "release $GITHUB_SHA $BACKEND $BRIDGE $FIELD"
           echo "Released $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
