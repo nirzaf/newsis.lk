@@ -1,0 +1,176 @@
+import { useState } from "react"
+import { Link, useSearchParams } from "react-router-dom"
+import { Button, Container, Input, Text } from "@medusajs/ui"
+import { ArrowUpRightMini, BookOpen, CheckCircle, ChevronRight, LightBulb, MagnifyingGlass } from "@medusajs/icons"
+import { filterLessons, lessons, sections, type Area, type Lesson } from "./catalog"
+import "./guide.css"
+
+const storageKey = "qts.guide.read.v1"
+function readProgress(): string[] {
+  try {
+    const keys = JSON.parse(localStorage.getItem(storageKey) || "[]")
+    return lessons.filter(l => Array.isArray(keys) && keys.includes(l.key)).map(l => l.key)
+  } catch { return [] }
+}
+
+function useProgress() {
+  const [read, setRead] = useState(readProgress)
+  function toggle(key: string) {
+    const next = read.includes(key) ? read.filter(k => k !== key) : [...read, key]
+    setRead(next)
+    try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* Private browsing */ }
+  }
+  return { read, toggle }
+}
+
+function Parcel() {
+  return <svg className="qt-parcel" viewBox="0 0 260 142" fill="none" aria-hidden>
+    <g stroke="#8EB7FB" strokeOpacity=".34" strokeDasharray="4 5">
+      <path d="M0 76 104 17 238 94 155 141M23 133 237 13M28 31 206 134"/>
+      <ellipse cx="135" cy="104" rx="93" ry="27"/>
+    </g>
+    <ellipse cx="135" cy="109" rx="59" ry="14" fill="#041B49" opacity=".4"/>
+    <g className="qt-float" stroke="#C2DFFF" strokeWidth="1.2" strokeLinejoin="round">
+      <path d="M85 45 134 18 184 45 134 73Z" fill="#D4E7FF"/>
+      <path d="M85 45v52l49 28V73Z" fill="#76A4FE"/>
+      <path d="M184 45v52l-50 28V73Z" fill="#3366D5"/>
+      <path d="m104 34 12-7 49 28v23l-12 6V61Z" fill="#F5FAFF"/>
+      <path d="M94 74v13l20 11V85Z" fill="white"/>
+      <path d="m98 81 12 7m-12-3 6 4" stroke="#4773D2"/>
+    </g>
+    <g className="qt-check"><circle cx="186" cy="35" r="17" fill="#68E3CE" stroke="#D2FFF8"/>
+      <path d="m179 35 5 5 10-11" stroke="#094958" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+    </g>
+  </svg>
+}
+
+function Diagram({ item, step }: { item: Lesson; step: number }) {
+  return <div className="qt-demo" aria-hidden>
+    <div className="qt-window">
+      <div className="qt-chrome"><i/><i/><i/><b>Example</b></div>
+      <div className="qt-canvas">
+        <div className="qt-rail"><i/><i/><i/><i/></div>
+        <div className="qt-sheet">
+          <div className={step === 0 ? "qt-focus" : ""}>{item.area.name}</div>
+          <div className={step === 1 ? "qt-focus" : ""}>{item.control}</div>
+          <div className={step === 2 ? "qt-focus qt-confirm" : ""}><CheckCircle/> Check the result</div>
+        </div>
+      </div>
+      <svg className="qt-pointer" style={{ top: 42 + 37 * step }} width="27" height="30" viewBox="0 0 27 30">
+        <path d="M2 2 24 15l-10 2-5 10Z" fill="currentColor" stroke="white" strokeWidth="2" strokeLinejoin="round"/>
+      </svg>
+    </div>
+  </div>
+}
+
+type Progress = ReturnType<typeof useProgress>
+function Walkthrough({ item, progress, inline }: { item: Lesson; progress: Progress; inline?: boolean }) {
+  const [step, setStep] = useState(0)
+  const read = progress.read.includes(item.key)
+  const erp = item.control.startsWith("ERPNext") || item.control === "QTS Sync Record"
+  const destination = item.area.path.startsWith("/settings/") ? "Settings → " + item.area.name : item.area.name
+  const start = erp ? "Start in ERPNext. Search for “" + item.control.split(" · ").at(-1) + "”." :
+    "Open " + destination + ". Choose the relevant record if needed. Look for “" + item.control + "” or the section menu."
+  const labels = ["Find it", "What to do", "Check"]
+  return <section className="qt-lesson" aria-label={item.title}>
+    <div className="qt-row">
+      <Text size="small" leading="compact" className="qt-eyebrow">{erp ? "ERPNext" : item.area.name}</Text>
+      {read && <small className="qt-read"><CheckCircle/> Read</small>}
+    </div>
+    <Text size="small" leading="compact" weight="plus" className="qt-title">{item.title}</Text>
+    <div className="qt-steps">
+      {labels.map((label, i) => <button type="button" key={label} aria-current={step === i ? "step" : undefined}
+        onClick={() => setStep(i)}><b>{i+1}</b>{label}</button>)}
+    </div>
+    <Diagram step={step} item={item}/>
+    <div aria-live="polite" aria-atomic="true" className="qt-instruction">
+      <Text key={step} size="small" leading="compact">{[start, item.instruction, item.check][step]}</Text>
+    </div>
+    <div className="qt-row qt-controls">
+      <Button type="button" size="small" variant="secondary" disabled={!step} onClick={() => setStep(step-1)}>Back</Button>
+      <small>{step+1} of 3</small>
+      {step < 2 ? <Button type="button" size="small" onClick={() => setStep(step+1)}>Next <ChevronRight/></Button> :
+        <Button type="button" size="small" variant={read ? "secondary" : "primary"} onClick={() => progress.toggle(item.key)}>
+          {read ? "Mark unread" : "Mark as read"}</Button>}
+    </div>
+    {!inline && <div className="qt-footer">
+      <Link to={item.area.path}>Open {item.area.name} <ArrowUpRightMini/></Link>
+      <small>Guide only · No store changes</small>
+    </div>}
+  </section>
+}
+
+function LessonList({ items, current, select, read }: {
+  items: Lesson[]; current: Lesson; select: (l: Lesson) => void; read: string[]
+}) {
+  return <div className="qt-list" aria-label="Tasks">
+    {items.map(i => <button key={i.key} type="button" aria-pressed={current === i} onClick={() => select(i)}>
+      <div><small>{i.area.name}</small><Text size="small" leading="compact" weight="plus">{i.title}</Text></div>
+      {read.includes(i.key) ? <CheckCircle aria-label="Read" className="qt-read"/> : <ChevronRight/>}
+    </button>)}
+  </div>
+}
+
+export function ContextGuide({ area }: { area: Area }) {
+  const [open,setOpen] = useState(false)
+  const items = filterLessons("", undefined, area.path)
+  const [item,setItem] = useState(items[0])
+  const progress = useProgress()
+  return <Container className="qt-guides qt-widget">
+    <div className="qt-bar">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="qt-bulb"><LightBulb/></span>
+        <Text size="small" leading="compact" weight="plus">{area.name} guide</Text>
+        <ChevronRight className={open ? "qt-turn" : ""}/>
+      </button>
+      <Link to={"/guides?task="+item.key}>All guides <ArrowUpRightMini/></Link>
+    </div>
+    {open && <div className="qt-grid">
+      {items.length > 1 && <LessonList items={items} current={item} select={setItem} read={progress.read}/>}
+      <Walkthrough key={item.key} item={item} progress={progress} inline/>
+    </div>}
+  </Container>
+}
+
+export function GuideLibrary() {
+  const [params,setParams] = useSearchParams()
+  const [query,setQuery] = useState("")
+  const [section,setSection] = useState("")
+  const progress = useProgress()
+  const results = filterLessons(query,section)
+  const item = results.find(l => l.key === params.get("task")) || results[0]
+  function select(l: Lesson) {
+    const next = new URLSearchParams(params)
+    next.set("task",l.key)
+    setParams(next, {replace:true, preventScrollReset:true})
+  }
+  return <Container className="qt-guides qt-library">
+    <div className="qt-hero">
+      <div>
+        <div className="qt-brand"><BookOpen/> QTS Commerce</div>
+        <h1>How can we help?</h1>
+        <Text size="small" leading="compact">Explore {lessons.length} walkthroughs at your own pace.</Text>
+        <div className="qt-progress"><progress value={progress.read.length} max={lessons.length} aria-label="Reading progress"/>{progress.read.length} read on this device</div>
+      </div>
+      <Parcel/>
+    </div>
+    <div className="qt-search">
+      <Input type="search" placeholder="Search tasks, e.g. refund a payment" aria-label="Search guides"
+        value={query} onChange={e => setQuery(e.target.value)}/>
+      <div className="qt-filters" aria-label="Guide topics">
+        {["",...sections].map(s => <button key={s} type="button" aria-pressed={section===s}
+          onClick={() => setSection(s)}>{s || "All guides"}</button>)}
+      </div>
+    </div>
+    {item ? <div className="qt-grid">
+      <div className="qt-results">
+        <div className="qt-count" aria-live="polite">{results.length} {results.length === 1 ? "task" : "tasks"}</div>
+        <LessonList items={results} current={item} read={progress.read} select={select}/>
+      </div>
+      <Walkthrough key={item.key} item={item} progress={progress}/>
+    </div> : <div className="qt-empty"><MagnifyingGlass/>
+      <Text size="small" leading="compact">No guides match this search and topic.</Text>
+      <Button size="small" variant="secondary" onClick={() => {setQuery("");setSection("")}}>Clear filters</Button>
+    </div>}
+  </Container>
+}

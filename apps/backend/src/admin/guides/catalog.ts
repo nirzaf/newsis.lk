@@ -1,0 +1,288 @@
+export type Area = {
+  section: string
+  path: string
+  name: string
+  tasks: [title: string, control: string, instruction: string, check: string][]
+}
+
+export const areas: Area[] = [
+  {
+    section: "Orders", path: "/orders", name: "Orders",
+    tasks: [
+      ["Find an order","Search or filter","Use the order number, email or date range. Combine status filters to narrow the list.","Match the customer and total before opening the order."],
+      ["Export orders","Export","Filter the orders and select the fields your report needs. Start the export.","Check the date range and keep the downloaded file private."],
+      ["Check payment status","Payment","Open the order and compare authorised, captured and refunded amounts with its timeline.","An authorisation alone does not mean money was received."],
+      ["Capture a payment","Capture payment","Check the provider and outstanding authorisation. Enter the amount once and review the confirmation.","Look for the capture in the timeline before retrying. Finance reviews the ERP record."],
+      ["Allocate stock","Allocate items","Choose the outstanding lines, quantities and fulfilment location.","Check the reservation against the correct warehouse. Do not reserve it again in ERPNext."],
+      ["Fulfil an order","Create fulfilment","Select the items ready to pack, their quantities and a location with available stock. Review the notification choice.","Only packed items should be fulfilled. Check the linked ERPNext Delivery Note before recording anything manually."],
+      ["Ship a parcel","Create shipment","Choose the fulfilment, add the carrier tracking number and link, then review the recipient.","Open the tracking link and check that only the dispatched items show as shipped."],
+      ["Mark as delivered","Mark as delivered","Find the correct shipment and check the carrier proof of delivery before confirming.","Check the delivery date in the timeline."],
+      ["Edit an order","Edit order","Add or remove eligible lines, adjust quantities and inspect the new total before confirming the edit.","Resolve any balance difference. Check QTS Sync Record for linked ERP amendments needing review."],
+      ["Change contact or address","Edit email or address","Open the menu beside the email, shipping address or billing address. Verify the corrected details with the buyer.","Already printed labels and submitted ERP documents may need separate correction."],
+      ["Transfer ownership","Transfer order","Find the intended customer by email and verify the order number before starting the transfer.","Check the new owner after acceptance. Review the linked ERP customer separately."],
+      ["Request a return","Create return","Select lines, quantities, reasons and the return location. Check shipping and the expected refund.","A request alone does not put stock back on the shelf."],
+      ["Receive returned goods","Receive return","Inspect the goods. Separate received units from damaged or missing units before confirming.","Check the linked return Delivery Note. Damaged goods need inspection before resale."],
+      ["Refund a payment","Refund","Compare the original capture with earlier refunds. Choose the reason and amount and review the provider action once.","Verify the provider reference before retrying. A refund does not receive a physical return."],
+      ["Exchange an item","Create exchange","Select the returned lines and the replacement variants. Review stock, shipping and the price difference.","Track the inbound return and outbound replacement separately. Review ERP changes."],
+      ["Handle a claim","Create claim","Record the affected items, reason and evidence. Choose the authorised refund or replacement.","Check the claim timeline and any linked return. Avoid a second refund."],
+      ["Cancel an order","Cancel order","Check for existing fulfilments and payments first. Review the cancellation notice and effects before confirming.","Check stock release and payment status separately. Posted ERP documents can require review."],
+      ["Complete an order","Complete order","Check deliveries, pending returns and outstanding payments before closing the order.","Confirm the final status and retain its reference for reconciliation."],
+      ["Review activity and metadata","Timeline or metadata","Read events in order. Use the metadata menu for approved reference fields only.","Never replace ERP mapping keys or store payment credentials here."],
+    ],
+  },
+  {
+    section: "Catalogue", path: "/products", name: "Products",
+    tasks: [
+      ["Find a product","Products","Search by name or SKU and filter by status or sales channel. Open the matching product.","Check the handle, visibility and linked variant before sharing a storefront link."],
+      ["Add or import products","ERPNext · Item","Create the template and Size variants in ERPNext. Use unique codes, a public image, an online handle and a RETAIL price per Nos.","Wait for catalogue sync. Avoid creating a duplicate through the QTS import or create menu."],
+      ["Edit product information","ERPNext · Item template","Update the description, category, benefits, ingredients or usage on the source item.","Check the published description after sync. QTS catalogue writes are restricted."],
+      ["Manage media and variant images","ERPNext · Image","Upload the new public image with a fresh URL on the product or its size variant.","Check the gallery, thumbnail and selected size on the storefront."],
+      ["Manage variants and options","Variants","Compare the Size value, SKU, inventory link and image. Create or correct sizes on the ERPNext template.","Each size needs one unique SKU. Never rename a linked code in just one system."],
+      ["Set a selling price","ERPNext · Item Price","Use the RETAIL selling list, LKR and Nos. Check the validity dates and avoid conflicting rates.","Compare the displayed amount after sync. A missing price can prevent publication."],
+      ["Check publication and channels","Sales channels","Inspect the status, handle, organisation, shipping profile and assigned channel. Manage source availability in ERPNext.","Confirm the correct product is visible on the intended storefront."],
+      ["Check stock and shipping attributes","Variant details","Inspect dimensions, stock tracking and linked inventory items for the selected pack.","Leave inventory management enabled. Resolve incorrect physical data at its source."],
+      ["Export product data","Export","Filter products first, then select the fields and start the export.","Check SKUs and the number of sizes against ERPNext before using the file."],
+      ["Retire a product safely","ERPNext · Disabled","Check open orders and outstanding reservations. Disable the approved item in ERPNext instead of deleting it.","Verify availability after sync. Preserve its historical SKU and links."],
+    ],
+  },
+  {
+    section: "Catalogue", path: "/collections", name: "Collections",
+    tasks: [
+      ["Organise a collection","Create collection","Give the collection a clear title and unique handle. Use its product menu to review membership.","Check the assigned products. Coordinate changes to ERP-managed links before publishing."],
+      ["Rename or remove a collection","Collection menu","Review the title, handle and dependent storefront links before editing or deleting.","Check navigation and any campaign links after the change."],
+    ],
+  },
+  {
+    section: "Catalogue", path: "/categories", name: "Categories",
+    tasks: [
+      ["Review category membership","Categories","Open a category and check its status, handle and products. Correct the mapped Item Group in ERPNext.","Verify the category matches the ERP group after the next sync."],
+      ["Organise a category tree","Organise","Inspect the parent and sibling order before requesting a hierarchy change. Managed categories are protected.","Check the storefront breadcrumb and product count after an approved change."],
+    ],
+  },
+  {
+    section: "Catalogue", path: "/product-options", name: "Product options",
+    tasks: [
+      ["Inspect options and values","Option details","Open the option, inspect values and metadata and compare against the ERPNext Size attribute.","Check existing variants before changing shared values. Use ERPNext for synchronised sizes."],
+    ],
+  },
+  {
+    section: "Inventory", path: "/inventory", name: "Inventory",
+    tasks: [
+      ["Read stock availability","Location levels","Find the SKU and inspect stocked, reserved and available quantities at FINISHED GOODS STORES - NCH.","A unit reserved by an order is unavailable for another checkout."],
+      ["Receive or correct stock","ERPNext · Stock","Use an approved receipt or Stock Reconciliation with the correct warehouse and physical count.","Verify available stock after sync. Do not adjust both systems."],
+      ["Check inventory links","Inventory item","Inspect linked variants, required quantity, attributes and location levels.","Each online size should point to its matching inventory SKU with one unit per sale."],
+      ["Export inventory","Export","Filter by item or location, then download the required fields.","Compare the same warehouse and timestamp with ERPNext before investigating differences."],
+    ],
+  },
+  {
+    section: "Inventory", path: "/reservations", name: "Reservations",
+    tasks: [
+      ["Trace a reservation","Reservation details","Open the reservation and check its order line, location and quantity.","Check order fulfilments and cancellations before treating reserved stock as missing."],
+      ["Create or release a manual hold","Reservation menu","For an approved manual hold, select the item, location and quantity. Use Edit or Delete only on that manual record.","Never duplicate a checkout hold. Confirm availability after release."],
+    ],
+  },
+  {
+    section: "Customers", path: "/customers", name: "Customers",
+    tasks: [
+      ["Find or create a customer","Customers","Search by email before creating an account. Check the name, phone number and existing orders.","Use one verified identity. Conflicting ERP contacts need manual review."],
+      ["Edit a customer profile","Customer menu","Verify the new name, email or phone and update only the intended customer.","Check the saved profile and linked ERP contact. Do not merge identities by name."],
+      ["Manage addresses","Addresses","Add or edit an address, including the recipient, city and phone. Check the default shipping and billing choices.","Existing orders retain their own address details."],
+      ["Assign groups and transfer orders","Groups or orders","Use the customer page to review group membership or transfer an eligible order to the verified recipient.","Check promotion eligibility and the order owner after confirmation."],
+      ["Export customers","Export","Use filters to restrict the export. Include only the fields needed for your task.","Keep personal data in an approved location."],
+    ],
+  },
+  {
+    section: "Customers", path: "/customer-groups", name: "Customer groups",
+    tasks: [
+      ["Build a customer group","Create group","Name the group and add verified customers from its detail page.","Check membership and any group-specific discounts before launch."],
+      ["Change membership","Manage customers","Select only the intended customers to add or remove. Review associated price lists before deleting a group.","Confirm the final member count and discount eligibility."],
+    ],
+  },
+  {
+    section: "Marketing", path: "/promotions", name: "Promotions",
+    tasks: [
+      ["Create a discount","Create promotion","Choose the promotion type and code or automatic application. Set the value, target and eligibility rules.","Check a qualifying basket and a non-qualifying basket before activation."],
+      ["Set eligibility and limits","Rules","Select products, customer groups or order thresholds. Check the difference between item and order discounts.","Review combinations, maximum uses and the actual discount shown at checkout."],
+      ["Schedule or stop a promotion","Promotion menu","Check its campaign and dates. Change the status or attach the promotion to the intended campaign.","Confirm expired codes no longer change the checkout total."],
+    ],
+  },
+  {
+    section: "Marketing", path: "/campaigns", name: "Campaigns",
+    tasks: [
+      ["Plan a campaign","Create campaign","Enter a unique identifier, name and the start and end times. Confirm the store time zone.","Check the active window before announcing the offer."],
+      ["Manage budget and promotions","Budget and promotions","Choose a usage or spending limit, review the currency and attach the intended promotions.","Compare usage with the remaining budget. Remove unintended promotions."],
+    ],
+  },
+  {
+    section: "Marketing", path: "/price-lists", name: "Price lists",
+    tasks: [
+      ["Plan special pricing","Create price list","Choose sale or override pricing, dates and eligible customer groups. Review the base RETAIL price first.","Use ERPNext for normal selling prices. Test temporary overrides with the intended customer."],
+      ["Review product overrides","Manage products","Check each variant, currency and quantity break. Inspect the list configuration before changing status.","Verify the normal price returns when the override ends."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/store", name: "Store",
+    tasks: [
+      ["Update store details","Edit store","Check the trading name, default sales channel and stock location before making a change.","Confirm the intended channel and location still serve online orders."],
+      ["Manage currencies and locales","Currencies or locales","Review the default currency and available languages. Keep LKR for Newsis and the approved English locales.","Check a storefront price and the selected language after saving."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/regions", name: "Regions",
+    tasks: [
+      ["Set up a region","Create region","Select the currency, selling countries and available payment providers. Review automatic tax settings.","Confirm Sri Lanka uses LKR and the intended payment methods."],
+      ["Move a country","Countries","Check the source and destination region before adding or removing a country.","Recheck delivery options and payment methods for the affected address."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/tax-regions", name: "Tax regions",
+    tasks: [
+      ["Manage country and province rules","Tax region","Choose the country and relevant province. Confirm the approved tax provider and default rate with finance.","Test a representative address. Orders with unmapped tax need ERP review."],
+      ["Review rates and overrides","Create rate or override","Check the approved code, percentage, region and target products before editing a rule.","Compare the tax breakdown with the approved calculation."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/locations", name: "Locations and delivery",
+    tasks: [
+      ["Review a stock location","Location details","Check the warehouse name, address, sales channels and fulfilment providers. The ERP warehouse is authoritative.","Verify the exact location mapping before connecting a channel."],
+      ["Configure a service zone","Fulfilment set","Open the relevant set and define the delivery zone. Select only the geographic areas actually served.","Check both a covered and an excluded address."],
+      ["Set shipping options and prices","Shipping options","Choose a provider, service zone, type and shipping profile. Enter the approved currency price or rules.","Test checkout with the matching region and product. No matching option can block delivery."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/locations/shipping-profiles", name: "Shipping profiles",
+    tasks: [
+      ["Match products to shipping","Shipping profiles","Open or create a named shipping profile for products with the same delivery needs.","Confirm at least one matching option covers the destination."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/locations/shipping-option-types", name: "Shipping option types",
+    tasks: [
+      ["Describe a delivery service","Shipping option types","Check the code, label and customer-facing description for each delivery speed.","Make sure the checkout label matches the actual carrier service."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/sales-channels", name: "Sales channels",
+    tasks: [
+      ["Manage sales channel access","Sales channel","Check the channel status, products and stock location. Review the linked publishable key before changing access.","Confirm the expected products appear on that channel only."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/return-reasons", name: "Return reasons",
+    tasks: [
+      ["Maintain return reasons","Create reason","Choose a clear label, unique value and optional description. Keep existing reporting codes stable.","Verify the intended reason appears on the return form."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/refund-reasons", name: "Refund reasons",
+    tasks: [
+      ["Maintain refund reasons","Create reason","Choose a label and code that finance can reconcile. Review existing usage before editing or removing a reason.","Confirm the reason is available in the refund dialog."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/product-types", name: "Product types",
+    tasks: [
+      ["Manage product types","Product types","Search for an existing type before adding one. Review linked products before renaming or removing it.","Keep product type distinct from its storefront category."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/product-tags", name: "Product tags",
+    tasks: [
+      ["Manage tags","Product tags","Search for equivalent spellings before creating a tag. Check how filters use it before renaming or deleting.","Check the storefront filter and any dependent promotions."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/property-labels", name: "Property labels",
+    tasks: [
+      ["Rename a displayed field","Property labels","Select the entity and change only the human-readable label. Keep the technical key intact.","Reopen the affected table to check the label."],
+    ],
+  },
+  {
+    section: "Store setup", path: "/settings/translations", name: "Translations",
+    tasks: [
+      ["Manage translations","Translation settings","Choose the resource and locale, edit the text and compare it with the source content.","Keep English US and UK available. Verify the locale preview."],
+    ],
+  },
+  {
+    section: "Team & access", path: "/settings/profile", name: "My profile",
+    tasks: [
+      ["Change language or profile","Edit profile","Open your account menu and review your name, preferred language and appearance settings.","Check that the correct account and English variant are active."],
+      ["Sign in or recover access","Forgot password","Use the QTS Commerce sign-in page. Request a reset for your own account and follow the newest email link.","Never share the link. Return to the sign-in page and check your account."],
+      ["Navigate and customise your workspace","Search and page controls","Use the sidebar or built-in search to find a record. Check table filters, column controls and saved views where available.","Reset filters if records seem missing. Use the layout editor where enabled to reposition guide widgets."],
+    ],
+  },
+  {
+    section: "Team & access", path: "/settings/users", name: "Users and invitations",
+    tasks: [
+      ["Invite a colleague","Invite user","Confirm the work email and minimum required access. Review before sending the invitation.","Check the pending invitation before resending. The recipient should use the newest link."],
+      ["Manage team access","User details","Verify the exact email and assigned roles. Review ownership before removing a user or revoking an invitation.","Confirm another authorised administrator retains access."],
+    ],
+  },
+  {
+    section: "Team & access", path: "/settings/roles", name: "Roles",
+    tasks: [
+      ["Assign a role","Roles","Where role controls are enabled, choose a role and review the permission list before adding users.","Verify access with an appropriate test account."],
+    ],
+  },
+  {
+    section: "Team & access", path: "/settings/policies", name: "Policies",
+    tasks: [
+      ["Review a permission policy","Policies","Check the resource, action and scope of a rule before associating it with a role.","Test both an allowed task and an unrelated restricted task."],
+    ],
+  },
+  {
+    section: "Team & access", path: "/settings/audit-logs", name: "Audit logs",
+    tasks: [
+      ["Investigate a change","Audit logs","Where enabled, narrow the time range, actor and resource. Open the matching event to examine changes.","Compare its timestamp and source ID against the order timeline."],
+    ],
+  },
+  {
+    section: "Integrations", path: "/settings/publishable-api-keys", name: "Publishable keys",
+    tasks: [
+      ["Connect a storefront","Publishable API keys","Create a named public key and assign only the intended sales channels. Check the storefront configuration.","Verify the catalogue is visible for the correct channel before revoking a previous key."],
+    ],
+  },
+  {
+    section: "Integrations", path: "/settings/secret-api-keys", name: "Secret keys",
+    tasks: [
+      ["Rotate an integration key","Secret API keys","Identify its owner and dependencies. Store a replacement in the server secret manager and verify the integration first.","Revoke the superseded key only after the replacement works. Never paste secret keys into the storefront."],
+    ],
+  },
+  {
+    section: "Integrations", path: "/settings/workflows", name: "Workflows",
+    tasks: [
+      ["Inspect a failed workflow","Workflow execution","Filter by operation and time, then open the execution and inspect the failing step.","Check for existing orders, charges or refunds before retrying anything."],
+      ["Reconcile with ERPNext","QTS Sync Record","In ERPNext, filter by Needs review or Pending review. Match the order and provider event IDs with the source.","Finance reviews captures and refunds. Never delete sync keys to trigger a retry."],
+    ],
+  },
+  {
+    section: "Integrations", path: "/settings/search", name: "Search indexes",
+    tasks: [
+      ["Troubleshoot missing results","Search indexes","Check user access, filters and record status first. Inspect the index status before requesting a rebuild.","After indexing finishes, search again by an exact SKU or order number."],
+    ],
+  },
+]
+
+export const lessons = areas.flatMap(area =>
+  area.tasks.map(([title, control, instruction, check]) => ({
+    area, title, control, instruction, check,
+    key: title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, ""),
+  }))
+)
+export type Lesson = (typeof lessons)[number]
+export const sections = Array.from(new Set(areas.map(area => area.section)))
+
+export const forPath = (path: string) =>
+  areas.filter(area => path === area.path || path.startsWith(area.path + "/"))
+    .sort((a,b) => b.path.length - a.path.length)[0]
+
+export function filterLessons(query: string, section?: string, path?: string) {
+  const words = query.trim().toLowerCase().split(/\s+/)
+  return lessons.filter(item => {
+    if (section && item.area.section !== section) return false
+    if (path && item.area.path !== path) return false
+    const text = [item.title, item.area.name, item.area.section, item.control, item.instruction, item.check]
+      .join(" ").toLowerCase()
+    return words.every(word => text.includes(word))
+  })
+}
