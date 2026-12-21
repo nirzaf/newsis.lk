@@ -14,3 +14,6 @@ Newsis-Archive.zip
 *.tsbuildinfo
 .pnpm-store/
 apps/backend/original-admin/
+__pycache__/
+*.py[cod]
+.mimocode/
