@@ -15,6 +15,13 @@ module.exports = defineConfig({
     }
   },
   modules: [
+    ...(process.env.NEWSIS_MAIL_TOKEN ? [{
+      resolve: "@medusajs/medusa/notification",
+      options: { providers: [
+        { resolve: "@medusajs/medusa/notification-local", id: "local", options: { channels: ["feed"] } },
+        { resolve: "./src/modules/newsis-email", id: "newsis", options: { channels: ["email"] } }
+      ] }
+    }] : []),
     {resolve:"@medusajs/medusa/event-bus-redis",options:{redisUrl}},
     {resolve:"@medusajs/medusa/workflow-engine-redis",options:{redis:{url:redisUrl}}},
     {resolve:"@medusajs/medusa/locking",options:{providers:[{resolve:"@medusajs/medusa/locking-redis",id:"redis",is_default:true,options:{redisUrl}}]}},

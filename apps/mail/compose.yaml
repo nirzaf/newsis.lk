@@ -1,0 +1,20 @@
+name: newsis-mail
+services:
+  newsis-mail:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 384m
+    networks: [erp, commerce]
+    volumes:
+      - ./key:/run/key:ro
+      - ./erp-pass:/run/erp-pass:ro
+      - ./commerce-pass:/run/commerce-pass:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; [socket.create_connection(('localhost',p),2).close() for p in (2525,8080)]"]
+      interval: 20s
+      timeout: 6s
+networks:
+  erp: {external: true, name: erpnext_default}
+  commerce: {external: true, name: medusa_default}

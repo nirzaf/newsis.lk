@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router"
 import { useCustomer } from "@/lib/hooks/use-customer"
 import { useCustomerOrders } from "@/lib/hooks/use-customer-orders"
 import { formatPrice } from "@/lib/utils/price"
-import { Auth } from "@/pages/auth"
+import { Auth, Recovery, useRecoveryToken } from "@/pages/auth"
 import { HttpTypes } from "@medusajs/types"
 
 export const Route = createFileRoute("/$countryCode/account/")({
@@ -10,10 +10,12 @@ export const Route = createFileRoute("/$countryCode/account/")({
 })
 
 function AccountPage() {
+  const token = useRecoveryToken()
   const { data: customer, isLoading: customerLoading } = useCustomer()
   const { countryCode } = Route.useParams()
   const { data: orders, isLoading: ordersLoading } = useCustomerOrders()
 
+  if (token) return <Recovery token={token} onBack={() => location.reload()} />
   if (customerLoading) {
     return (
       <div className="container mx-auto px-4 py-12">

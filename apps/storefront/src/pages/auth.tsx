@@ -1,8 +1,10 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { sdk } from "@/lib/utils/sdk"
 import { useLogin, useRegister } from "@/lib/hooks/use-customer"
 import { useNavigate, useParams } from "@tanstack/react-router"
 
 export function Auth() {
+  const [forgot, setForgot] = useState(false)
   const [isLogin, setIsLogin] = useState(true)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -14,6 +16,8 @@ export function Auth() {
   const { countryCode } = useParams({ strict: false })
   const loginMutation = useLogin()
   const registerMutation = useRegister()
+
+  if (forgot) return <Recovery onBack={() => setForgot(false)} />
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -145,6 +149,7 @@ export function Auth() {
           </button>
         </form>
 
+        {isLogin && <button type="button" className="block mx-auto mt-5 underline" onClick={()=>setForgot(true)}>Forgot password?</button>}
         <div className="mt-6 text-center">
           <button
             type="button"
@@ -162,4 +167,50 @@ export function Auth() {
       </div>
     </div>
   )
+}
+
+export function useRecoveryToken() {
+  const [token, setToken] = useState("")
+  useEffect(() => {
+    const value = new URLSearchParams(location.hash.slice(1)).get("reset")
+    if (value) {
+      setToken(value)
+      history.replaceState(history.state, "", location.pathname)
+    }
+  }, [])
+  return token
+}
+
+export function Recovery({token, onBack}: {token?: string; onBack: () => void}) {
+  const [busy,setBusy] = useState(false)
+  const [done,setDone] = useState(false)
+  const [error,setError] = useState(false)
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const value = String(new FormData(e.currentTarget).get("value"))
+    setBusy(true)
+    setError(false)
+    try {
+      if (token) await sdk.auth.updateProvider("customer","emailpass",{password:value},token)
+      else await sdk.auth.resetPassword("customer","emailpass",{identifier:value.trim()})
+      setDone(true)
+    } catch {
+      setError(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <section className="mx-auto max-w-md pt-36 pb-20 px-4">
+    <h1 className="mb-6">Reset password</h1>
+    {done ? <p role="status">{token ? "Your password has been updated." : "If an account exists, a reset link will arrive by email."}</p> :
+      <form className="grid gap-4" onSubmit={submit}>
+        <label>{token ? "New password" : "Email address"}
+          <input className="mt-2 border w-full p-3" name="value" required minLength={token ? 8 : undefined}
+            type={token ? "password" : "email"} autoComplete={token ? "new-password" : "email"}/>
+        </label>
+        {error && <p role="alert">{token ? "This link may have expired. Request a new link." : "Unable to submit. Please try again later."}</p>}
+        <button disabled={busy} className="bg-neutral-900 text-white py-3">{token ? "Update password" : "Send reset link"}</button>
+      </form>}
+    <button className="mt-5 underline" onClick={onBack}>Back to account</button>
+  </section>
 }
