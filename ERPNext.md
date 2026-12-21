@@ -1,0 +1,105 @@
+# NEWSIS ERPNext
+
+NEWSIS CEYLON HERBAL (PVT)LTD uses ERPNext for manufacturing, retail and wholesale. This branch contains the custom Frappe app and UI previews. The database, uploaded business files, deployment credentials and backups are stored separately.
+
+## Hostinger VPS
+
+Verified over SSH on 21 December 2026. Capacity figures are rounded as reported by the guest OS.
+
+| Property | Value |
+| --- | --- |
+| Hostname | `srv2293778.hstgr.cloud` |
+| Public IPv4 | `191.215.58.114` on `eth0`, matching the hostname's DNS A record |
+| Operating system | Ubuntu 26.04.1 LTS, Linux `7.0.0-48-generic` |
+| Compute | KVM, x86_64, 4 vCPUs |
+| Memory | 15 GiB visible to Ubuntu, no swap configured |
+| Storage | 200 GiB virtual disk, 193 GiB ext4 root filesystem on `/dev/sda1`, 183 GiB available at the check |
+| Server time zone | `Etc/UTC` (ERPNext uses `Asia/Colombo`) |
+| Administration | SSH on TCP 22 with an authorized key |
+| Docker | Active and enabled at boot |
+| Container images | `newsis/erpnext:v16.64.0-sidebar4`, `mariadb:11.8`, `redis:8.6-alpine` |
+| Network controls | UFW inactive. Provider firewall rules were not verified. |
+
+ERPNext publishes only the loopback frontend port. MariaDB and Redis have no published host ports. The Compose files are under `/opt/erpnext`, including the local override `private.yaml`. The Cloudflare Tunnel configuration is at `/etc/cloudflared/newsis.yml`. Keep SSH keys, tunnel credentials, environment files and site configuration out of Git.
+
+## Access and service status
+
+At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long-running Compose services were running. Public HTTPS access is pending.
+
+| Component | Configuration |
+| --- | --- |
+| Site | `srv2293778.hstgr.cloud` |
+| Compose directory | `/opt/erpnext` on the VPS |
+| Private frontend | `127.0.0.1:8080` on the VPS |
+| Local access | [ERPNext Home](http://127.0.0.1:18080/desk/setup/home) while the SSH tunnel is running |
+| Planned public hostname | `erp.newsis.lk` |
+| Cloudflare | No public DNS answer at the check. The prepared `cloudflared-newsis` service was inactive. |
+
+To establish private access, replace the SSH destination below with an authorized SSH alias and keep the terminal open.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18080:127.0.0.1:8080 YOUR_SSH_ALIAS
+```
+
+## Software
+
+| Component | Version |
+| --- | --- |
+| ERPNext | 16.64.0 |
+| Frappe | 16.67.1 |
+| NEWSIS Sidebar | 1.1.0 |
+| Docker Engine | 29.10.2 |
+| Docker Compose | 5.8.1 |
+
+The stack uses MariaDB and separate Redis services for cache and jobs. The [custom app](newsis_sidebar/README.md) styles the desktop sidebar, mobile module picker, Home onboarding modules and six shortcuts. Rebuild the custom image when upgrading ERPNext. Keep the app available in every Frappe container while installed.
+
+[Home dashboard screenshot](preview/newsis-home.jpg) · [Sidebar screenshot](preview/newsis-live.jpg)
+
+## Company configuration
+
+| Setting | Recorded value |
+| --- | --- |
+| Company abbreviation | NCH |
+| Primary billing address | 406/2 A, BATUGODA, KANDY, SRI LANKA |
+| Contact | +94 76 7929085 · info@newsis.lk |
+| Currency and time zone | LKR · Asia/Colombo |
+| Active fiscal year | 2026-2027, 1 April 2026 through 31 March 2027 |
+| Previous year | Calendar year 2026 retained and disabled |
+| Accounting | Standard chart of accounts, perpetual inventory and FIFO |
+| Sales | RETAIL and WHOLESALE customer groups, each linked to its own LKR selling price list |
+| VAT | Company reported no VAT registration. Sales VAT template disabled. Purchase tax settings unchanged. |
+| Banking | BANK OF CEYLON bank record created. Branch, company bank account and default bank ledger pending. |
+| Staffing | 15 employees reported in the company note. Individual employee records pending. |
+
+### Stock locations
+
+| Warehouse | Purpose |
+| --- | --- |
+| FINISHED GOODS STORES - NCH | Company and finished goods default |
+| RAW MATERIAL STORE - NCH | Manufacturing inputs |
+| LORRY 1 DAG - NCH | Mobile stock |
+| LORRY 2 LO - NCH | Mobile stock |
+| Work In Progress - NCH | Manufacturing work in progress default |
+| Goods In Transit - NCH | Stock transfers |
+
+The original Stores and Finished Goods warehouses were disabled. The fiscal year was checked at both boundaries. Confirm the accounting start date separately before importing opening balances.
+
+## Remaining work
+
+1. Complete Cloudflare authorization, connect the tunnel and add the proxied DNS record. Verify public TLS, the HTTP redirect, login, real-time connections and generated links. Keep the origin bound to loopback.
+2. Confirm company registration details, TIN if applicable, logo, invoice format and outgoing email. Review tax settings with the company's accountant.
+3. Configure the bank account and default ledger to clear the bank balance chart warning. Confirm opening balances, outstanding invoices and opening stock by location.
+4. Import items, prices, customers and suppliers. Confirm batch and expiry tracking, bills of materials, production yields and quality checks.
+5. Configure staff roles and verify access. The initial named Desk account has basic access only. Its interactive sign-in remains unverified.
+6. Verify scheduled off-site backups and test a restore in an isolated environment. A successful backup alone does not establish recoverability.
+
+## Read-only service checks
+
+Run from the Compose directory on the VPS.
+
+```sh
+docker compose ps
+docker compose exec -T backend bench --site srv2293778.hstgr.cloud list-apps
+docker compose exec -T backend bench doctor
+curl -fsS http://127.0.0.1:8080/api/method/ping
+```
