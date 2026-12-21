@@ -14,13 +14,14 @@ from newsis_sidebar.commerce import (
     WAREHOUSE,
     customer,
     payment_events,
+    reconcile_finance,
     lookup,
     record,
     sync_order,
     qty,
 )
 
-FIELDS = "+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
+FIELDS = "+cart.id,+payment_status,+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
 API = "http://medusa-app-1:9000/admin/"
 CACHE = "qts:projection"
 WAKE = "qts:wake"
@@ -76,7 +77,7 @@ def process(kind, obj, action):
         return False
 
 
-def reconcile(session):
+def reconcile(session, queue=None):
     errors = 0
     orders = 0
     pending = defaultdict(Counter)
@@ -88,6 +89,12 @@ def reconcile(session):
         "id,line_item_id,quantity,location_id,inventory_item_id",
     ):
         reservations[reservation.get("line_item_id")].append(reservation)
+    # A capture can survive a failed checkout without a corresponding order.
+    payments = {
+        p["id"]: p
+        for p in pages(session, "payments", "id,*captures,*refunds")
+        if p.get("captures") or p.get("refunds")
+    }
     returned = Counter()
     returns = defaultdict(list)
     for c in pages(session, "customers", "id,email,first_name,last_name,phone"):
@@ -104,13 +111,39 @@ def reconcile(session):
         resp.raise_for_status()
         order = resp.json()["order"]
         related = returns.pop(row["id"], [])
-        errors += not process("Settlement", order, lambda: payment_events(order))
-        if not process("Order", order, lambda: sync_order(order, related)):
+        for collection in order.get("payment_collections") or []:
+            for payment in collection.get("payments") or []:
+                source = payments.pop(payment["id"], None)
+                if source:
+                    key = "unlinked-" + payment["id"]
+                    if lookup(key):
+                        record(
+                            key,
+                            "Unlinked payment",
+                            payment["id"],
+                            "Resolved",
+                            order["id"],
+                        )
+        settlements = process("Settlement", order, lambda: payment_events(order))
+        placed = process("Order", order, lambda: sync_order(order, related))
+        errors += not settlements
+        errors += not process(
+            "Finance",
+            order,
+            lambda: reconcile_finance(
+                order, placed, settlements, os.getenv("QTS_AUTO_POST") == "1"
+            ),
+        )
+        if not placed:
             errors += 1
             for item in order["items"]:
                 if item.get("variant_sku"):
                     blocked.add(item["variant_sku"])
             continue
+        # The ERP commitment now replaces the temporary cart lease.
+        cart_id = (order.get("cart") or {}).get("id")
+        if queue is not None and cart_id and not order.get("is_draft_order"):
+            queue.delete("qts:hold:" + cart_id)
         orders += 1
         if order["status"] == "canceled" or order.get("is_draft_order"):
             continue
@@ -131,6 +164,17 @@ def reconcile(session):
                     pending[res["inventory_item_id"]][res["location_id"]] += overlap
                     units -= overlap
         frappe.db.rollback()
+    for payment in payments.values():
+        record(
+            "unlinked-" + payment["id"],
+            "Unlinked payment",
+            payment["id"],
+            "Needs review",
+            details={"error": "Payment events without a Medusa order"},
+        )
+        errors += 1
+    if payments:
+        frappe.db.commit()
     if returns:
         raise ValueError("Unlinked returns")
     print("Reconciled", orders, "orders,", errors, "exceptions", flush=True)
@@ -158,7 +202,7 @@ def run():
             frappe.connect()
             if not frappe.db.sql("select get_lock('newsis_projection',0)")[0][0]:
                 raise RuntimeError("Another worker is running")
-            result = reconcile(session)
+            result = reconcile(session, queue)
 
             def publish(pipe):
                 if not pipe.llen(WAKE):

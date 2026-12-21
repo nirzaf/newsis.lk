@@ -530,3 +530,233 @@ def movements(so, o, returns, mapping):
             )
         if any(remaining.values()):
             raise ValueError("Return quantities conflict")
+
+
+def _check(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def _receive(document, event, value):
+    from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+    account = "Cash - NCH"
+    _check(
+        frappe.db.exists(
+            "Account",
+            dict(
+                name=account,
+                account_type="Cash",
+                company=document.company,
+                account_currency="LKR",
+                disabled=0,
+                is_group=0,
+            ),
+        ),
+        "Invalid cash account",
+    )
+    pe = get_payment_entry(
+        document.doctype, document.name, bank_account=account, bank_amount=float(value)
+    )
+    pe.mode_of_payment = "Cash"
+    pe.reference_no = event
+    pe.paid_amount = pe.received_amount = float(value)
+    _check(
+        len(pe.references) == 1
+        and pe.paid_to == account
+        and pe.references[0].reference_name == document.name
+        and value <= money(pe.references[0].outstanding_amount),
+        "Payment allocation mismatch",
+    )
+    pe.references[0].allocated_amount = float(value)
+    pe.insert()
+    _check(
+        not pe.unallocated_amount and not pe.difference_amount, "Unallocated capture"
+    )
+    pe.submit()
+    return pe
+
+
+def _invoice(so, advances):
+    from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
+
+    _check(
+        not frappe.db.exists(
+            "Sales Invoice Item", {"sales_order": so.name, "docstatus": ["<", 2]}
+        ),
+        "Existing invoice requires review",
+    )
+    inv = make_sales_invoice(so.name)
+    inv.update_stock = 0  # The Delivery Notes already moved stock.
+    inv.disable_rounded_total = 1
+    inv.allocate_advances_automatically = 0
+    inv.only_include_allocated_payments = 1
+    inv.set_advances()
+    _check(
+        {a.reference_name: money(a.allocated_amount) for a in inv.advances} == advances,
+        "Advance allocation differs from captures",
+    )
+    inv.insert()
+    _check(
+        money(inv.grand_total) == money(so.grand_total) and not inv.update_stock,
+        "Sales Invoice differs from order",
+    )
+    inv.submit()
+    return inv
+
+
+def reconcile_finance(order, placed, settlements, enabled):
+    """One transaction per order. Never infer cash from authorization or paid status."""
+    oid = order["id"]
+    key = "finance-" + oid
+    captures = {}
+    for collection in order.get("payment_collections") or []:
+        for payment in collection.get("payments") or []:
+            for event in payment.get("captures") or []:
+                _check(event["id"] not in captures, "Duplicate capture in response")
+                captures[event["id"]] = (event, payment)
+    paid = order.get("payment_status") in (
+        "captured",
+        "partially_captured",
+        "refunded",
+        "partially_refunded",
+    )
+    if (
+        not captures
+        and not paid
+        and (order.get("is_draft_order") or order["status"] == "canceled")
+    ):
+        return
+    _check(placed and settlements, "Missing order or settlement projection")
+    _check(not order.get("is_draft_order"), "Captured draft order")
+    link = lookup("order-" + oid)
+    _check(
+        link and link.target and order["status"] != "canceled",
+        "Missing or canceled order",
+    )
+    so = frappe.get_doc("Sales Order", link.target, for_update=True)
+    _check(
+        so.docstatus == 1 and so.po_no == oid and so.currency == "LKR", "Order mismatch"
+    )
+    _check(so.status not in ("Closed", "On Hold"), "Inactive order")
+    _check(not paid or captures, "Paid order missing captures")
+    _check(
+        not frappe.db.exists(LOG, {"kind": "Refund", "order_id": oid})
+        and not any(i.returned_qty for i in so.items),
+        "Refund or return requires review",
+    )
+    expected = money(so.grand_total)
+    total = sum(money(e["amount"]) for e, _ in captures.values())
+    _check(
+        total <= expected
+        and (order.get("payment_status") != "captured" or total == expected),
+        "Captured total differs from paid status",
+    )
+    complete = all(row.delivered_qty == row.qty for row in so.items)
+    invoice_key = "invoice-" + oid
+    prior = lookup(invoice_key)
+    inv = (
+        frappe.get_doc("Sales Invoice", prior.target, for_update=True)
+        if prior
+        else None
+    )
+    if inv:
+        _check(
+            complete
+            and inv.docstatus == 1
+            and inv.customer == so.customer
+            and money(inv.grand_total) == expected,
+            "Invoice conflict",
+        )
+    receipts = {}
+    pending = []
+    for cid, (event, payment) in captures.items():
+        value = money(event["amount"])
+        _check(
+            not payment.get("canceled_at")
+            and payment.get("provider_id") == "pp_system_default"
+            and value > 0
+            and str(event.get("created_by") or "").startswith("user_"),
+            "Staff confirmation required",
+        )
+        audit = lookup("capture-" + cid)
+        _check(
+            audit
+            and audit.order_id == oid
+            and money(audit.amount) == value
+            and json.loads(audit.details)["payment"] == payment["id"],
+            "Capture mismatch",
+        )
+        if audit.target:
+            pe = frappe.get_doc("Payment Entry", audit.target)
+            _check(
+                pe.docstatus == 1
+                and pe.party == so.customer
+                and pe.paid_to == "Cash - NCH"
+                and money(pe.paid_amount) == value
+                and pe.reference_no == cid
+                and sum(
+                    money(r.allocated_amount)
+                    for r in pe.references
+                    if r.reference_name == (inv or so).name
+                )
+                == value,
+                "Receipt conflict",
+            )
+            receipts[pe.name] = value
+        else:
+            pending.append((event, audit, value))
+    _check(
+        set(
+            frappe.get_all(
+                LOG, filters=dict(kind="Capture", order_id=oid), pluck="source_id"
+            )
+        )
+        == set(captures),
+        "Capture disappeared",
+    )
+    # Never backfill reviewed orders when automatic posting is switched on.
+    previous = lookup(key)
+    if not enabled or (
+        previous and json.loads(previous.details or "{}").get("manual_only")
+    ):
+        record(
+            key,
+            "Finance",
+            oid,
+            "Pending review" if pending or complete else "Awaiting fulfilment",
+            oid,
+            inv or so,
+            float(total),
+            {"manual_only": True},
+        )
+        return
+    if complete and not inv:
+        inv = _invoice(so, receipts)
+        record(invoice_key, "Invoice", oid, "Submitted", oid, inv, float(expected))
+    for event, audit, value in pending:
+        cid = event["id"]
+        _check(
+            not frappe.db.exists(
+                "Payment Entry", {"reference_no": cid, "docstatus": ["<", 2]}
+            ),
+            "Existing receipt requires review",
+        )
+        pe = _receive(inv or so, cid, value)
+        details = json.loads(audit.details)
+        details["confirmed_by"] = event["created_by"]
+        record(audit.name, "Capture", cid, "Posted", oid, pe, float(value), details)
+    (inv or so).reload()
+    if inv:
+        _check(
+            money(inv.outstanding_amount) == expected - total,
+            "Invoice balance mismatch",
+        )
+    else:
+        _check(money(so.advance_paid) == total, "Sales Order advance mismatch")
+    state = (
+        ("Paid" if total == expected else "Outstanding")
+        if inv
+        else ("Advance" if total else "Awaiting fulfilment")
+    )
+    record(key, "Finance", oid, state, oid, inv or so, float(total))

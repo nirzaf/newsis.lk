@@ -15,7 +15,21 @@ services:
     command: redis-server --appendonly yes
     restart: unless-stopped
     volumes: [queue:/data]
+  newsis-checkout-stock:
+    image: newsis/erpnext:field-0.3.0
+    restart: unless-stopped
+    depends_on: [queue]
+    entrypoint: ["env/bin/python", "-u", "/opt/checkout.py", "srv2293778.hstgr.cloud"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ./checkout.py:/opt/checkout.py:ro
+      - ../erpnext/newsis_sidebar/newsis_sidebar/commerce.py:/home/frappe/frappe-bench/apps/newsis_sidebar/newsis_sidebar/commerce.py:ro
+    networks: [default, erp, qts]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   orders:
+    environment:
+      QTS_AUTO_POST: "0"
     image: newsis/erpnext:v16.64.0-hrms3
     restart: unless-stopped
     depends_on: [queue]
