@@ -1,6 +1,6 @@
 # NEWSIS Sales Android pilot
 
-Pilot 1.1 (version code 2) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://sales.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 1.2 (version code 3) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Build and install
 

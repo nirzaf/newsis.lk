@@ -1,4 +1,5 @@
 import Home from "@/pages/home"
+import { categoryOptions } from "@/lib/hooks/use-categories"
 import { createFileRoute } from "@tanstack/react-router"
 import { getRegion, listRegions } from "@/lib/data/regions"
 import { buildRegionsReturnPolicies } from "@/lib/utils/store-policies"
@@ -24,9 +25,11 @@ export const Route = createFileRoute("/$countryCode/")({
       return { countryCode, region: null, countryCodes, returnPolicies }
     }
 
-    await queryClient.ensureInfiniteQueryData(
-      productsInfiniteQueryOptions(homeProductsQuery(region.id))
-    )
+    // A missing shelf should not take down the campaign and navigation.
+    await Promise.all([
+      queryClient.prefetchQuery(categoryOptions()),
+      queryClient.prefetchInfiniteQuery(productsInfiniteQueryOptions(homeProductsQuery(region.id))),
+    ])
 
     return {
       countryCode,

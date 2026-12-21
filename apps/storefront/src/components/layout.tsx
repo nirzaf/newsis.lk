@@ -12,7 +12,7 @@ const Layout = () => {
         <div className="min-h-screen flex flex-col">
           <Navbar />
 
-          <main className="relative flex-1 z-0">
+          <main id="shop-main" tabIndex={-1} className="relative flex-1 z-0">
             <ErrorBoundary>
               <Outlet />
             </ErrorBoundary>

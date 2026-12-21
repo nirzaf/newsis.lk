@@ -378,3 +378,87 @@ a:focus-visible {
   margin: 12px 0;
   white-space: normal;
 }
+
+.office .device-state, .office .device-notice {
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-weight: 600;
+  background: #edf1f2;
+  color: #475661;
+}
+.office .device-state[data-state="Active"], .office .device-notice {
+  color: #005948;
+  background: #def6ed;
+}
+.office .device-notice { margin-top: 16px; padding: 14px; border-radius: 12px; }
+.office .device-state[data-state="Pending"], .office button.conflict {
+  background: #fff4d9;
+  border-color: #f0d596;
+  color: #804500;
+}
+.device-actions small { display: block; margin-top: 4px; color: #765124; }
+.office button.approve, .office button.conflict:hover {
+  background: #006452;
+  color: white;
+  border-color: transparent;
+  box-shadow: 0 2px 4px #00413620;
+}
+.office button.approve:hover { background: #004739; }
+.office button.revoke { color: #9e3125; border-color: #edcec9; }
+.office button.revoke:hover, .office button.danger { color: white; background: #a72e21; }
+.office .device-actions button { font-weight: 650; justify-content: center; gap: 7px; }
+.device-actions dialog {
+  margin: auto;
+  width: min(460px, 94vw);
+  max-height: 92dvh;
+  border-radius: 22px;
+  padding: clamp(18px, 4vw, 28px);
+  color: #132f30;
+  background: white;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 20px 80px #001f2840;
+}
+.device-actions dialog::backdrop { background: #092e32a6; backdrop-filter: blur(3px); }
+.device-heading, .device-actions footer { display: flex; align-items: center; gap: 12px; }
+.device-heading svg { width: 28px; height: 28px; color: #006452; }
+.office .device-actions p { margin: 12px 0; line-height: 1.55; }
+.device-actions code { display: block; background: #eff6f4; padding: 10px; border-radius: 8px; margin: 6px 0 14px; font-size: 13px; }
+.device-actions footer { margin-top: 22px; justify-content: flex-end; flex-wrap: wrap; }
+.office .device-actions input { width: 18px; height: 18px; accent-color: #006452; }
+@media screen and (max-width: 800px) {
+  .devices :is(tbody,tr,td) { display: block; }
+  .devices thead { display: none; }
+  .office .devices td { white-space: normal; overflow-wrap: anywhere; border: none; padding: 6px 0; }
+  .devices tr { border-top: 1px solid #dae6e2; padding: 14px 0; }
+  .devices td:first-child { font: 12px monospace; color: #526864; }
+  .device-actions button { width: 100%; }
+}
+
+.gateway { background: #f5f9f7; }
+.gateway .access { max-width: 760px; width: 100%; margin: auto; min-height: 100dvh; gap: 26px; }
+.gateway .auth { max-width: 448px; padding: clamp(22px, 3vw, 40px); background: white; border: 1px solid #dfebe5; border-radius: 26px; box-shadow: 0 18px 48px #0c51390a; }
+.gateway .auth h1 { font-size: clamp(30px, 3vw, 40px); color: #103d33; }
+.gateway .auth form { margin-top: 22px; }
+.gateway .auth .submit { min-height: 54px; background: #005648; }
+.gateway .auth .submit:hover { background: #003e34; }
+.gateway aside { background-image: linear-gradient(180deg,#effaf4da,transparent 65%),url(/range.jpg); color:#073b32; }
+.gateway aside span { background: #ffffffbf; padding: 9px 14px; border-radius: 25px; }
+.office .shift-view { margin: auto; padding: clamp(16px,3vw,30px); width:min(730px,94vw); max-height:92dvh; white-space:normal; border-radius:22px; background:white; color:#173933; overflow-wrap:anywhere; }
+.shift-view::backdrop { background:#082c31ac; backdrop-filter:blur(4px); }
+.shift-title,.shift-duration { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.shift-title { justify-content:space-between; }
+.shift-duration,.shop-pin { display:flex; background:#e5f6ee; color:#075c48; padding:12px; border-radius:12px; font-weight:600; margin-top:14px; }
+.shift-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:20px; }
+.shift-grid h3 { font-size:18px; font-weight:650; }
+.shift-grid section { min-width:0; }
+.shift-grid .portrait,.missing-photo { width:100%; background:#f2f6f4; border-radius:14px; margin:12px 0; overflow:hidden; padding:0; }
+.missing-photo { min-height:155px; display:grid; justify-items:center; align-content:center; gap:10px; color:#47645e; }
+.portrait img { width:100%; height:220px; object-fit:contain; }
+.portrait img.expanded { height:auto; max-height:65dvh; }
+.shift-grid a { color:#00604d; font-weight:650; min-height:44px; }
+@media(max-width:800px) {
+  .gateway .access { padding:28px 16px; }
+  .gateway .auth { border-radius:18px; padding:20px; }
+  .gateway .access header,.gateway .access footer { justify-content:center; }
+}

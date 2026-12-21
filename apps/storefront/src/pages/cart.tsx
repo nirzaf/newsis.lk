@@ -4,7 +4,7 @@ import {
   CartEmpty,
   CartPromo,
 } from "@/components/cart"
-import { Button } from "@/components/ui/button"
+import ProductCard from "@/components/product-card"
 import { Loading } from "@/components/ui/loading"
 import { useCart, useCreateCart } from "@/lib/hooks/use-cart"
 import { useProducts } from "@/lib/hooks/use-products"
@@ -62,23 +62,15 @@ const Cart = () => {
 
   const cartItems = sortCartItems(cart?.items || [])
 
-  const formatPrice = (amount?: number | null, currencyCode?: string | null) => {
-    if (!amount || !currencyCode) return ""
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: currencyCode.toUpperCase(),
-    }).format(amount)
-  }
-
   return (
-    <div className="content-container pt-32 pb-12">
+    <div className="shop-width cart-page pt-32 pb-12">
       {cartLoading ? (
         <Loading />
       ) : cartItems.length === 0 ? (
         <CartEmpty />
       ) : (
         <>
-          <div className="flex flex-col lg:flex-row gap-12">
+          <div className="flex flex-col xl:flex-row gap-12">
             {/* Left: Cart Items */}
             <div className="flex-1">
               <div className="flex items-center justify-between mb-8">
@@ -134,8 +126,8 @@ const Cart = () => {
 
             {/* Right: Order Summary */}
             {cart && (
-              <div className="lg:w-96 flex-shrink-0">
-                <div className="bg-sand-50 p-8 sticky top-24">
+              <div className="xl:w-96 flex-shrink-0">
+                <div className="cart-summary p-5 md:p-8 sticky top-36">
                   <h2 className="text-lg font-display font-semibold text-neutral-900 mb-6 uppercase tracking-wide">
                     Order Summary
                   </h2>
@@ -148,11 +140,7 @@ const Cart = () => {
                     <CartPromo cart={cart} />
                   </div>
 
-                  <a href={`${baseHref}/checkout`}>
-                    <Button className="w-full bg-neutral-900 text-white py-4 hover:bg-neutral-800 transition-colors uppercase text-sm font-semibold tracking-wider">
-                      Proceed to Checkout
-                    </Button>
-                  </a>
+                  <a className="shop-link" href={`${baseHref}/checkout`}>Proceed to checkout</a>
 
                   <p className="text-xs text-neutral-600 mt-4 text-center">
                     Delivery options are shown at checkout.
@@ -164,44 +152,13 @@ const Cart = () => {
 
           {/* Cross-Sell Products */}
           {crossSellProducts.length > 0 && (
-            <section className="mt-24 pt-24 border-t border-neutral-200">
+            <section className="mt-14 pt-12 border-t border-neutral-200">
               <h2 className="text-2xl font-display font-semibold text-neutral-900 mb-8 tracking-tight">
                 More from Newsis
               </h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 lg:gap-5">
                 {crossSellProducts.slice(0, 4).map((product) => (
-                  <a
-                    key={product.id}
-                    href={`${baseHref}/products/${product.handle}`}
-                    className="group"
-                  >
-                    <div className="aspect-[3/4] bg-sand-50 mb-4 overflow-hidden">
-                      {product.thumbnail ? (
-                        <img
-                          src={product.thumbnail}
-                          alt={product.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <span className="text-neutral-300 text-xs">No Image</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-center">
-                      <h3 className="text-sm font-medium text-neutral-900 mb-2 group-hover:text-neutral-600 transition-colors">
-                        {product.title}
-                      </h3>
-                      {product.variants?.[0]?.calculated_price && (
-                        <p className="text-sm text-neutral-600">
-                          {formatPrice(
-                            product.variants[0].calculated_price.calculated_amount,
-                            product.variants[0].calculated_price.currency_code
-                          )}
-                        </p>
-                      )}
-                    </div>
-                  </a>
+                  <ProductCard key={product.id} product={product}/>
                 ))}
               </div>
             </section>

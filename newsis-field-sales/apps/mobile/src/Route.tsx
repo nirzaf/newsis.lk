@@ -219,7 +219,6 @@ export function Attendance() {
 		state.warehouse &&
 		confirmed &&
 		fix &&
-		photo &&
 		(!closing ||
 			(countOk && handover !== null && (!needRemark || remark.trim())));
 	return (
@@ -236,7 +235,7 @@ export function Attendance() {
 						if (closing && handover !== null) {
 							await dispatch("checkout", {
 								...fix,
-								photo,
+								...(photo ? { photo } : {}),
 								stock: Object.fromEntries(
 									state.products.map((p) => [p.sku, Number(stock[p.sku] || 0)]),
 								),
@@ -246,7 +245,7 @@ export function Attendance() {
 						} else
 							await dispatch("checkin", {
 								...fix,
-								photo,
+								...(photo ? { photo } : {}),
 								stock: Object.fromEntries(
 									state.products.map((p) => [p.sku, p.stock]),
 								),
@@ -354,11 +353,10 @@ export function Attendance() {
 				<div className="nf-card nf-stack">
 					<h2>Attendance</h2>
 					<p>
-						Your photo, location and time will be attached to this attendance
-						record.
+						GPS location is required. A selfie is optional.
 					</p>
 					<Photo
-						label="Take a selfie"
+						label="Take a selfie (optional)"
 						value={photo}
 						onChange={setPhoto}
 						selfie
@@ -587,9 +585,12 @@ export function Register() {
 						)}
 					</form.Field>
 				))}
-				<p>With the shop's permission, add a photo and pin its location.</p>
+				<p>Take a shop photo with permission. Capture the required GPS pin at the shop entrance.</p>
 				<Photo label="Take shop photo" onChange={setPhoto} value={photo} />
 				<Location value={fix} onChange={setFix} />
+                {fix && <a className="shop-pin" href={`https://www.google.com/maps/search/?api=1&query=${fix.latitude},${fix.longitude}`} target="_blank" rel="noreferrer">
+                  View shop pin in Google Maps ↗ · {fix.latitude.toFixed(5)}, {fix.longitude.toFixed(5)}
+                </a>}
 				<button
 					type="submit"
 					disabled={busy || !fix || !photo}

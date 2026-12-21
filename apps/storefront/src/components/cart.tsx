@@ -68,6 +68,7 @@ export const CartDeleteItem = ({ item, fields }: CartDeleteItemProps) => {
   const deleteLineItemMutation = useDeleteLineItem({ fields })
   return (
     <Button
+      aria-label={"Remove " + item.title}
       onClick={() => deleteLineItemMutation.mutate({ line_id: item.id })}
       disabled={deleteLineItemMutation.isPending}
       className="text-zinc-600 hover:text-zinc-500 transition-colors ml-2"
@@ -108,6 +109,8 @@ export const CartItemQuantitySelector = ({
   return (
     <div className="flex items-center">
       <Button
+        aria-label={"Decrease quantity of " + item.title}
+        disabled={updateLineItemMutation.isPending || deleteLineItemMutation.isPending}
         onClick={() => handleQuantityChange(item.quantity - 1)}
         className={clsx(
           type === "compact" &&
@@ -128,6 +131,8 @@ export const CartItemQuantitySelector = ({
         {item.quantity}
       </span>
       <Button
+        aria-label={"Increase quantity of " + item.title}
+        disabled={updateLineItemMutation.isPending || deleteLineItemMutation.isPending}
         onClick={() => handleQuantityChange(item.quantity + 1)}
         className={clsx(
           type === "compact" &&
@@ -158,7 +163,7 @@ const CompactCartLineItem = ({ item, cart, fields }: CartLineItemProps) => {
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between">
           <div className="flex-1">
-            <h4 className="text-base font-medium line-clamp-1 text-zinc-900">
+            <h4 className="text-base font-medium text-zinc-900">
               {item.product_title}
             </h4>
             <div className="text-sm text-zinc-600">
@@ -170,7 +175,7 @@ const CompactCartLineItem = ({ item, cart, fields }: CartLineItemProps) => {
           <CartDeleteItem item={item} fields={fields} />
         </div>
 
-        <div className="flex items-center justify-between mt-2">
+        <div className="bag-line-tools flex items-center justify-between mt-2">
           <CartItemQuantitySelector item={item} fields={fields} />
           <Price price={item.total || 0} currencyCode={cart.currency_code} textSize="small" />
         </div>
@@ -222,7 +227,7 @@ export const CartLineItem = ({
   }
 
   return (
-    <div className="flex items-center gap-6 py-4">
+    <div className="cart-line flex items-center gap-6 py-4">
       <div className="flex-shrink-0">
         <Thumbnail thumbnail={item.thumbnail} alt={item.product_title || item.title} />
       </div>
@@ -360,7 +365,7 @@ export const CartPromo = ({ cart }: CartPromoProps) => {
       )}
 
       {showInput && (
-        <div className="flex gap-2">
+        <div className="cart-promo flex gap-2">
           <Input
             placeholder="Enter code"
             name="promoCode"
@@ -388,10 +393,8 @@ export const CartEmpty = () => {
     <div className="text-center py-16 flex flex-col items-center justify-center gap-4">
       <h2 className="text-lg font-bold text-zinc-900">Your cart is empty</h2>
       <p className="text-zinc-600 text-base font-medium">Start by adding some products</p>
-      <Link to="/$countryCode/store" params={{ countryCode: countryCode || "lk" }}>
-        <Button variant="primary" size="fit">
-          Continue shopping
-        </Button>
+      <Link className="shop-link" to="/$countryCode/store" params={{ countryCode: countryCode || "lk" }}>
+        Continue shopping
       </Link>
     </div>
   )
@@ -407,7 +410,6 @@ export const CartDropdown = () => {
   })
   const location = useLocation()
   const countryCode = getCountryCodeFromPath(location.pathname)
-  const baseHref = countryCode ? `/${countryCode}` : ""
 
   const sortedItems = sortCartItems(cart?.items || [])
   const itemCount = sortedItems?.reduce((total, item) => total + item.quantity, 0) || 0
@@ -420,17 +422,11 @@ export const CartDropdown = () => {
           className="relative flex items-center justify-center text-neutral-700 hover:text-neutral-900 transition-colors"
         >
           <ShoppingBag className="w-5 h-5" />
-          <span aria-live="polite" className="absolute -top-1 -right-1">
-            {itemCount > 0 && (
-              <span className="bg-neutral-900 text-white text-xs rounded-full w-4 h-4 flex items-center justify-center">
-                {itemCount}
-              </span>
-            )}
-          </span>
+          <span aria-live="polite" className="saved-count">{itemCount}</span>
         </button>
       </DrawerTrigger>
 
-      <DrawerContent className="flex flex-col">
+      <DrawerContent className="shop-bag flex flex-col">
         <DrawerHeader>
           <DrawerTitle>Shopping Cart</DrawerTitle>
         </DrawerHeader>
@@ -441,10 +437,8 @@ export const CartDropdown = () => {
             <span className="text-base font-medium text-zinc-600 mb-4">
               Your cart is empty
             </span>
-            <Link to="/$countryCode/store" params={{ countryCode: countryCode || "lk" }} onClick={closeCart}>
-              <Button variant="secondary" size="fit">
-                Explore products
-              </Button>
+            <Link className="shop-link" to="/$countryCode/store" params={{ countryCode: countryCode || "lk" }} onClick={closeCart}>
+              Explore products
             </Link>
           </div>
         )}
@@ -470,10 +464,8 @@ export const CartDropdown = () => {
                 <Price price={cart.item_subtotal} currencyCode={cart.currency_code} />
               </div>
 
-              <Link to="/$countryCode/cart" params={{ countryCode: countryCode || "lk" }} onClick={closeCart}>
-                <Button className="w-full" variant="primary">
-                  Go to cart
-                </Button>
+              <Link className="shop-link" to="/$countryCode/cart" params={{ countryCode: countryCode || "lk" }} onClick={closeCart}>
+                Go to cart
               </Link>
             </DrawerFooter>
           </>

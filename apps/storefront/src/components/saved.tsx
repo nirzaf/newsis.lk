@@ -1,3 +1,4 @@
+import { Heart as HeartIcon } from "@medusajs/icons"
 import { useSyncExternalStore } from "react"
 
 type Saved = { handle: string; title: string; thumbnail?: string | null }
@@ -30,5 +31,5 @@ export function Heart({ item }: { item: Saved }) {
       window.dispatchEvent(new Event(key))
     } catch { window.alert("Enable browser storage to save favourites.") }
   }
-  return <button className="heart" aria-label={"Save " + item.title} aria-pressed={active} onClick={toggle}>{active ? "♥" : "♡"}</button>
+  return <button className="heart" aria-label={"Save " + item.title} aria-pressed={active} onClick={toggle}><HeartIcon className="size-5" aria-hidden/></button>
 }

@@ -5,10 +5,20 @@ ERPNext owns the catalog. The running service in /opt/qts-sync reads ERPNext via
 ## Working in ERPNext
 
 1. Edit the Item template for the product title, description, public image, group, audience, benefits, ingredients and marketing details. Keep the Online Product Handle and item codes stable. A template needs a unique lowercase hyphenated handle and the Size attribute to enter the sync. An empty handle removes the template from online management and drafts an existing linked product. An empty source catalog stops the sync for investigation.
-2. For each size, create a stock Item variant with one Size value, a unique Item Code (the SKU), stock UOM Nos, a public image and Sales Item enabled. Each represents one saleable unit. New sizes must be present in ERPNext's Size attribute first. Disable discontinued items instead of deleting or renaming their codes.
-3. Set the general selling Item Price in RETAIL, LKR, per Nos. The latest active valid-from date wins. Customer, batch and bulk prices are excluded. Missing, nonpositive or conflicting current prices stop availability and flag the run. A product with no active priced variants becomes a draft. No WHOLESALE prices are copied.
+2. For each size, create a stock Item variant with one Size value, a unique Item Code (the SKU), stock and sales UOM Pcs, a public image and Sales Item enabled. Each represents one saleable unit. Enter Contents per PC and Content UOM (Ml or Kg) on individual SKUs only when the pack size is known. For example, enter 100 Ml for a 100 ml bottle and 0.14 Kg for a 140 g jar. Leave both fields blank for unlabelled items. The bridge also accepts legacy Nos during migration. New sizes must be present in ERPNext's Size attribute first. Disable discontinued items instead of deleting or renaming their codes.
+3. Set the general selling Item Price in RETAIL, LKR, per PC with UOM Pcs. The latest active valid-from date wins. Customer, batch and bulk prices are excluded. Missing, nonpositive or conflicting current prices stop availability and flag the run. A product with no active priced variants becomes a draft. No WHOLESALE prices are copied.
 4. Enter verified physical counts through approved ERPNext Stock Reconciliation or stock receipts in FINISHED GOODS STORES - NCH. No opening quantities were assumed. Finished Goods - NCH, lorries, transit, work in progress and raw materials are excluded.
 5. Check the health and audit below. The public QTS proxy blocks writes to products, variants, options, categories, inventory items and stock locations. QTS edit controls may still display. Make changes in ERPNext.
+
+## Product codes
+
+Use `N` and three digits for a NEWSIS SKU and `T` and three digits for a Trade SKU. Keep the original workbook number, including leading zeroes. The NEWSIS workbook reserves N001–N060. The 19 other existing variants use N061–N079 in order of their previous SKU. The Trade workbook reserves T001–T072. Held and duplicate rows keep their numbers unused. Parent template IDs and public handles stay unchanged.
+
+The reviewed workbook import is in [catalog_plan.py](../deploy/erpnext/catalog_plan.py). Run `python3 -B deploy/erpnext/test_catalog_plan.py WORKBOOK_FOLDER` to check the original inputs. The planner's `--existing` mode produces a rename-only plan for the long codes. The default plan is for the earlier bootstrap catalogue.
+
+For the 119-item conversion, check the rename-only plan with `apply_catalog.py SITE PLAN --check` in the bench environment and `node --import tsx rename.ts PLAN check` in the bridge environment. Confirm the 27 linked variants, original product and inventory IDs, and the absence of outstanding order or stock dependencies. Back up all three databases and pause both workers before applying. Run the ERPNext plan first, then the bridge plan in `apply` mode. Verify unchanged prices, stock and IDs. Repeat both checks and expect no pending changes. Restart orders before the bridge and verify a clean reconciliation.
+
+The two systems commit separately. If a remote update fails, keep workers paused, inspect both states and rerun against the same IDs. The bridge's `reverse` mode and the ERPNext CLI's `--reverse` flag support a coordinated reversal of this rename-only plan before new transactions are accepted.
 
 ## Inventory boundary
 
@@ -29,7 +39,7 @@ The Medusa subscriber signals the private bridge. Only a wake-up is queued in Re
 
 Use the matching ERPNext image and site volume in compose.yaml. Deploy the custom application's commerce.py under /opt/erpnext/newsis_sidebar/newsis_sidebar and orders.py under /opt/qts-sync. Before starting the worker, call newsis_sidebar.commerce.install() once in a connected bench Python context for the intended site. This creates the custom audit DocType. The private orders service runs trusted server-side ERP code and has access to the site volume and QTS admin key. Keep these mounts private. Rebuild the backend subscriber, rebuild the bridge and recreate the orders container after updating its mounted files.
 
-Run `test_order_projection.py` only on the isolated preview.local fixture with mail muted. The test expects ten units of NEWSIS-037, an order for two units with one fulfilled and returned, a 200 LKR capture and 100 LKR refund, a second canceled order and a third order for two units at 175 LKR. The first two share a customer. It checks duplicate replay and rollback on an unknown SKU. For the stock follow-up, receive two more units in ERPNext and check that QTS shows twelve stocked, three reserved and nine available. Repeating the run must produce zero writes.
+Run `test_order_projection.py` only on the isolated preview.local fixture with mail muted. The test expects ten units of N037, an order for two units with one fulfilled and returned, a 200 LKR capture and 100 LKR refund, a second canceled order and a third order for two units at 175 LKR. The first two share a customer. It checks duplicate replay and rollback on an unknown SKU. For the stock follow-up, receive two more units in ERPNext and check that QTS shows twelve stocked, three reserved and nine available. Repeating the run must produce zero writes.
 
 ## Operations
 

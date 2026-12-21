@@ -122,10 +122,10 @@ const ProductActions = memo(function ProductActions({
   }, [selectedVariant])
 
   // add the selected variant to the cart
-  const handleAddToCart = async () => {
-    if (!selectedVariant?.id) return null
+  const handleAddToCart = () => {
+    if (!selectedVariant?.id || !inStock || addToCartMutation.isPending) return
 
-    addToCartMutation.mutateAsync(
+    addToCartMutation.mutate(
       {
         variant_id: selectedVariant.id,
         quantity: quantity,
@@ -228,7 +228,7 @@ const ProductActions = memo(function ProductActions({
       {/* Add to cart button */}
       <Button
         type="submit"
-        disabled={!inStock || !selectedVariant || !!disabled || !isValidVariant}
+        disabled={!inStock || !selectedVariant || !!disabled || !isValidVariant || addToCartMutation.isPending}
         variant="primary"
         className="w-full"
         data-testid="add-product-button"
@@ -237,8 +237,9 @@ const ProductActions = memo(function ProductActions({
           ? "Select variant"
           : !inStock || !isValidVariant
             ? "Out of stock"
-            : "Add to cart"}
+            : addToCartMutation.isPending ? "Adding…" : "Add to cart"}
       </Button>
+      {addToCartMutation.isError && <p role="alert">Couldn’t add this item. Check the quantity and try again.</p>}
       {!inStock && typeof marketplace === "string" && /^https:\/\/(www\.)?daraz\.lk\//.test(marketplace) && (
         <a className="w-full rounded-md border border-[#102f2e] text-center p-3 text-sm font-medium hover:bg-[#eff1e9]" href={marketplace} rel="noopener noreferrer" target="_blank">
           Check availability on Daraz ↗

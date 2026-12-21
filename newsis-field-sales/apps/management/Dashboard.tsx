@@ -1,3 +1,6 @@
+import { Attendance, hours, localTime } from './Attendance'
+import { production } from '../../packages/environment'
+import { DeviceActions } from './DeviceActions'
 import { Transfer } from './StockActions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
@@ -85,13 +88,13 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     [sort, order] = useState(''),
     [desc, reverse] = useState(false),
     [days, period] = useState(1)
+  const [notice, notify] = useState('')
   const action = useMutation({
     mutationFn: ({ method, body }: { method: string; body: RecordRow }) => rpc(method, session, body),
     onSuccess: () => client.invalidateQueries({ queryKey: ['dashboard'] }),
   })
   function submit(method: string, body: RecordRow) {
-    if (confirm('Confirm ' + body.status + ' for ' + (body.deviceId || body.id) + '?'))
-      action.mutate({ method, body })
+    if (confirm('Confirm ' + body.status + ' for ' + body.id + '?')) action.mutate({ method, body })
   }
   const from = Math.floor((Date.now() + 19800000) / 86400000) * 86400000 - 19800000 - (days - 1) * 86400000
   const rows = useMemo(() => {
@@ -113,9 +116,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     if (key === 'sessions')
       raw = raw.map((r) => ({
         ...r,
-        hours: r.endedAt
-          ? ((Date.parse(String(r.endedAt)) - Date.parse(String(r.startedAt))) / 3600000).toFixed(2)
-          : 'Active',
+        hours: hours(r.startedAt, r.endedAt, data?.asOf),
       }))
     return raw
       .filter((r) => Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))
@@ -124,7 +125,10 @@ export default function Dashboard({ session, logout }: { session: Session; logou
           String(a[sort]).localeCompare(String(b[sort]), undefined, { numeric: true }) * (desc ? -1 : 1),
       )
   }, [data, key, q, sort, desc, from])
-  const fields = useMemo(() => Object.keys(rows[0] || {}), [rows])
+  const fields = useMemo(
+    () => Object.keys(rows[0] || {}).filter((k) => key !== 'sessions' || k !== 'id'),
+    [rows, key],
+  )
   const columns = useMemo(
     () =>
       helper.columns(fields.map((k) => helper.accessor((r) => format(k, r[k]), { id: k, header: fmt(k) }))),
@@ -176,8 +180,13 @@ export default function Dashboard({ session, logout }: { session: Session; logou
           </div>
           <p>
             Updated {new Date(data.asOf).toLocaleString('en-GB', { timeZone: 'Asia/Colombo' })} · Colombo time
-            · Pilot
+            · {production ? 'Live ERPNext' : 'Training'}
           </p>
+          {production && (
+            <p className="device-notice">
+              Live ERPNext · Administrator access. Salesperson routes are not yet assigned.
+            </p>
+          )}
           <section className="stats">
             {summary
               .filter((_, i) => manager || (accounts && i < 2))
@@ -195,6 +204,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                 key={k}
                 aria-pressed={key === k}
                 onClick={() => {
+                  notify('')
                   tab(k)
                   go(0)
                   filter('')
@@ -230,13 +240,18 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                 Print
               </button>
             </div>
-            {action.error && <p role="alert">{action.error.message}</p>}
+            {key === 'devices' && notice && (
+              <p className="device-notice" role="status">
+                {notice}
+              </p>
+            )}
+            {key !== 'devices' && action.error && <p role="alert">{action.error.message}</p>}
             {!rows.length ? (
               <p>No matching records.</p>
             ) : (
               <>
                 <div className="roll">
-                  <table>
+                  <table className={key === 'devices' || key === 'sessions' ? 'devices' : undefined}>
                     <thead>
                       {t.getHeaderGroups().map((g) => (
                         <tr key={g.id}>
@@ -255,7 +270,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                               </button>
                             </th>
                           ))}
-                          <th>Details</th>
+                          <th>{key === 'devices' ? 'Action' : 'Details'}</th>
                         </tr>
                       ))}
                     </thead>
@@ -263,97 +278,110 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                       {t.getRowModel().rows.map((r) => {
                         const item = r.original
                         return (
-                          <tr key={key + JSON.stringify(item)}>
+                          <tr key={key + (key === 'sessions' ? String(item.id) : JSON.stringify(item))}>
                             {r.getAllCells().map((c) => (
-                              <td key={c.id}>{String(c.getValue())}</td>
+                              <td key={c.id}>
+                                {key === 'devices' && c.column.id === 'status' ? (
+                                  <span className="device-state" data-state={item.status}>
+                                    {String(item.status)}
+                                  </span>
+                                ) : key === 'sessions' && ['startedAt', 'endedAt'].includes(c.column.id) ? (
+                                  localTime(item[c.column.id])
+                                ) : (
+                                  String(c.getValue())
+                                )}
+                              </td>
                             ))}
                             <td>
-                              <details>
-                                <summary>Review</summary>
-                                {fields.map((k) => (
-                                  <p key={k}>
-                                    {fmt(k)} · {format(k, item[k])}
-                                  </p>
-                                ))}
-                                {key === 'visits' && (
-                                  <a
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    href={
-                                      'https://maps.google.com/?q=' +
-                                      Number(item.latitude) +
-                                      ',' +
-                                      Number(item.longitude)
-                                    }
-                                  >
-                                    <MapPinned />
-                                    View location
-                                  </a>
-                                )}
-                                {key === 'devices' && manager && item.status !== 'Revoked' && (
-                                  <button
-                                    type="button"
-                                    disabled={action.isPending}
-                                    onClick={() =>
-                                      submit('device_status', {
-                                        deviceId: item.deviceId,
-                                        status: item.status === 'Active' ? 'Revoked' : 'Active',
-                                      })
-                                    }
-                                  >
-                                    {item.status === 'Active' ? 'Revoke' : 'Approve'}
-                                  </button>
-                                )}
-                                {key === 'stock' && warehouse && (
-                                  <Transfer
-                                    key={String(item.warehouse) + String(item.sku)}
-                                    warehouse={String(item.warehouse)}
-                                    sku={String(item.sku)}
-                                    session={session}
-                                  />
-                                )}
-                                {key === 'settlements' &&
-                                  manager &&
-                                  item.status === 'Review' &&
-                                  !item.adjustment &&
-                                  Object.keys(item.variance ?? {}).length > 0 && (
-                                    <button
-                                      type="button"
-                                      disabled={action.isPending}
-                                      onClick={() => {
-                                        const reason = prompt(
-                                          'Explain the confirmed stock discrepancy after recounting the vehicle.',
-                                        )?.trim()
-                                        if (
-                                          reason &&
-                                          confirm('Submit the stock reconciliation for this settlement?')
-                                        )
-                                          action.mutate({
-                                            method: 'approve_adjustment',
-                                            body: { sessionId: item.sessionId, reason },
-                                          })
-                                      }}
-                                    >
-                                      Approve correction
-                                    </button>
-                                  )}
-                                {key === 'collections' &&
-                                  accounts &&
-                                  item.method !== 'Cash' &&
-                                  ['Received', 'Pending deposit', 'Deposited'].includes(
-                                    String(item.status),
-                                  ) &&
-                                  nextAction(item).map((status) => (
-                                    <button
-                                      type="button"
-                                      key={status}
-                                      disabled={action.isPending}
-                                      onClick={() => submit('verify_collection', { id: item.id, status })}
-                                    >
-                                      {status}
-                                    </button>
+                              {key === 'sessions' && manager ? (
+                                <Attendance row={item} session={session} />
+                              ) : key === 'devices' && manager ? (
+                                <DeviceActions
+                                  item={item}
+                                  devices={data.devices}
+                                  session={session}
+                                  notify={notify}
+                                  review={(id) => {
+                                    filter(id)
+                                    go(0)
+                                  }}
+                                />
+                              ) : (
+                                <details>
+                                  <summary>Review</summary>
+                                  {fields.map((k) => (
+                                    <p key={k}>
+                                      {fmt(k)} · {format(k, item[k])}
+                                    </p>
                                   ))}
-                              </details>
+                                  {key === 'visits' && (
+                                    <a
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      href={
+                                        'https://maps.google.com/?q=' +
+                                        Number(item.latitude) +
+                                        ',' +
+                                        Number(item.longitude)
+                                      }
+                                    >
+                                      <MapPinned />
+                                      View location
+                                    </a>
+                                  )}
+                                  {key === 'stock' && !production && warehouse && (
+                                    <Transfer
+                                      key={String(item.warehouse) + String(item.sku)}
+                                      warehouse={String(item.warehouse)}
+                                      sku={String(item.sku)}
+                                      session={session}
+                                    />
+                                  )}
+                                  {key === 'settlements' &&
+                                    !production &&
+                                    manager &&
+                                    item.status === 'Review' &&
+                                    !item.adjustment &&
+                                    Object.keys(item.variance ?? {}).length > 0 && (
+                                      <button
+                                        type="button"
+                                        disabled={action.isPending}
+                                        onClick={() => {
+                                          const reason = prompt(
+                                            'Explain the confirmed stock discrepancy after recounting the vehicle.',
+                                          )?.trim()
+                                          if (
+                                            reason &&
+                                            confirm('Submit the stock reconciliation for this settlement?')
+                                          )
+                                            action.mutate({
+                                              method: 'approve_adjustment',
+                                              body: { sessionId: item.sessionId, reason },
+                                            })
+                                        }}
+                                      >
+                                        Approve correction
+                                      </button>
+                                    )}
+                                  {key === 'collections' &&
+                                    !production &&
+                                    accounts &&
+                                    item.method !== 'Cash' &&
+                                    ['Received', 'Pending deposit', 'Deposited'].includes(
+                                      String(item.status),
+                                    ) &&
+                                    nextAction(item).map((status) => (
+                                      <button
+                                        type="button"
+                                        key={status}
+                                        disabled={action.isPending}
+                                        onClick={() => submit('verify_collection', { id: item.id, status })}
+                                      >
+                                        {status}
+                                      </button>
+                                    ))}
+                                </details>
+                              )}
                             </td>
                           </tr>
                         )

@@ -70,9 +70,10 @@ export interface Evidence {
   longitude: number
   accuracy: number
 }
+type AttendanceEvidence = Omit<Evidence, 'photo'> & { photo?: string }
 export interface Payloads {
-  checkin: Evidence & { stock: Record<string, number> }
-  checkout: Evidence & { stock: Record<string, number>; cash: number; remark: string }
+  checkin: AttendanceEvidence & { stock: Record<string, number> }
+  checkout: AttendanceEvidence & { stock: Record<string, number>; cash: number; remark: string }
   customer: Customer & { photo: string }
   visit: Evidence & {
     customerId: string

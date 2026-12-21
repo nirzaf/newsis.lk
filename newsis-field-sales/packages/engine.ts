@@ -222,7 +222,7 @@ export function apply(s: State, e: FieldEvent): State {
     case 'checkin':
     case 'checkout': {
       const p = e.payload
-      requireRule(gps.safeParse(p).success, 'Provide a selfie and valid location')
+      requireRule(gps.extend({ photo: evidence.optional() }).safeParse(p).success, 'Provide a valid GPS location and check any attached selfie')
       requireRule(
         Object.keys(p.stock).length === s.products.length &&
           s.products.every((item) => integer.safeParse(p.stock[item.sku]).success),

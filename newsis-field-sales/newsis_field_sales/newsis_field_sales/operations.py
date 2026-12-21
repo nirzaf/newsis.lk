@@ -39,7 +39,8 @@ def checkin(ctx, p, record):
         active_agent=ctx.user,
         opening=frappe.as_json(opening),
     )
-    photo(p.get("photo"), day, "checkin")
+    if p.get("photo") not in (None, ""):
+        photo(p["photo"], day, "checkin")
     return day.name
 
 
@@ -97,7 +98,8 @@ def checkout(ctx, p, record):
         state="Review" if variance or cash != expected else "Balanced",
         remark=text(p.get("remark"), 500, True),
     )
-    photo(p.get("photo"), day, "checkout")
+    if p.get("photo") not in (None, ""):
+        photo(p["photo"], day, "checkout")
     day.update(
         dict(
             state="Closed",

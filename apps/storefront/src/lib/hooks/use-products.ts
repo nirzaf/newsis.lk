@@ -55,7 +55,7 @@ export const homeProductsQuery = (regionId?: string): ProductsQueryParams => ({
   region_id: regionId,
   query_params: {
     limit: 8,
-    fields: "id,title,handle,thumbnail,*images,*variants,*variants.calculated_price",
+    fields: "id,title,handle,thumbnail,*images,*variants,*variants.calculated_price,+variants.inventory_quantity,+variants.manage_inventory,+variants.allow_backorder",
   },
 })
 

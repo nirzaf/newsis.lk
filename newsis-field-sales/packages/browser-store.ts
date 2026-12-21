@@ -1,3 +1,4 @@
+import { production } from './environment'
 // Browser pilot only. Android data and its outbox always use the native encrypted database.
 import type { NativeSnapshot } from '../plugins/native'
 interface Encrypted {
@@ -7,7 +8,7 @@ interface Encrypted {
   version: number
 }
 const db = new Promise<IDBDatabase>((resolve, reject) => {
-  const open = indexedDB.open('newsis-sales', 1)
+  const open = indexedDB.open(production ? 'newsis-sales-live' : 'newsis-sales', 1)
   open.onupgradeneeded = () => open.result.createObjectStore('snapshots')
   open.onsuccess = () => resolve(open.result)
   open.onerror = () => reject(open.error)

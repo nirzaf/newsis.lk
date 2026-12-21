@@ -160,7 +160,17 @@ export function GuideLibrary() {
   const [query,setQuery] = useState("")
   const [section,setSection] = useState("")
   const progress = useProgress()
-  const results = filterLessons(query,section)
+  const [status,setStatus] = useState("All")
+  const results = filterLessons(query,section).filter(lesson =>
+    status === "All" || progress.read.includes(lesson.key) === (status === "Read")
+  )
+  const search = useRef<HTMLInputElement>(null)
+  function clearFilters() {
+    setQuery("")
+    setSection("")
+    setStatus("All")
+    search.current?.focus()
+  }
   const item = results.find(l => l.key === params.get("task")) || results[0]
   function select(l: Lesson) {
     const next = new URLSearchParams(params)
@@ -171,16 +181,23 @@ export function GuideLibrary() {
     <div className="qt-hero">
       <div>
         <div className="qt-brand"><Tile path="/guides"/> QTS Commerce</div>
-        <h1>How can we help?</h1>
-        <Text size="small" leading="compact">Explore {lessons.length} walkthroughs at your own pace.</Text>
+        <h1>Commerce guides</h1>
+        <Text size="small" leading="compact">{lessons.length} step-by-step walkthroughs for your store.</Text>
         <div className="qt-progress"><progress value={progress.read.length} max={lessons.length} aria-label="Reading progress"/>{progress.read.length} read on this device</div>
       </div>
       <Parcel/>
     </div>
     <div className="qt-search">
-      <Input type="search" placeholder="Search tasks, e.g. refund a payment" aria-label="Search guides"
-        value={query} onChange={e => setQuery(e.target.value)}/>
-      <div className="qt-filters" aria-label="Guide topics">
+      <div className="qt-tools">
+        <Input ref={search} type="search" placeholder="Search guides by task or keyword" aria-label="Search guides"
+          value={query} onChange={e => setQuery(e.target.value)}/>
+        <div role="group" aria-label="Reading status" className="qt-status">
+          {["All","Unread","Read"].map(label =>
+            <button key={label} type="button" aria-pressed={status === label}
+              onClick={() => setStatus(label)}>{label}</button>)}
+        </div>
+      </div>
+      <div className="qt-filters" role="group" aria-label="Guide topics">
         {["",...sections].map(s => <button key={s} type="button" aria-pressed={section===s}
           onClick={() => setSection(s)}>
           <Tile path={lessons.find(l => l.area.section === s)?.area.path || "/guides"}/>
@@ -194,8 +211,11 @@ export function GuideLibrary() {
       </div>
       <Walkthrough key={item.key} item={item} progress={progress}/>
     </div> : <div className="qt-empty"><MagnifyingGlass/>
-      <Text size="small" leading="compact">No guides match this search and topic.</Text>
-      <Button size="small" variant="secondary" onClick={() => {setQuery("");setSection("")}}>Clear filters</Button>
+      <Text size="small" leading="compact" role="status">
+        {query || section ? "No guides match these filters." :
+          status === "Read" ? "Guides you mark as read will appear here." : "You’ve read all the guides on this device."}
+      </Text>
+      <Button size="small" variant="secondary" onClick={clearFilters}>Clear filters</Button>
     </div>}
   </Container>
 }

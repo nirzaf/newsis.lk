@@ -30,7 +30,7 @@ const Search = () => {
           name="q"
           defaultValue={query}
           placeholder="Search products"
-          className="flex-1 border border-neutral-300 px-4 py-2.5 text-base text-neutral-900 outline-none focus:border-neutral-900"
+          className="min-w-0 flex-1 border border-neutral-300 px-4 py-2.5 text-base text-neutral-900 outline-none focus:border-neutral-900"
         />
         <button
           type="submit"
@@ -55,7 +55,7 @@ const Search = () => {
           .
         </p>
       ) : (
-        <ul className="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-10" data-testid="search-results">
+        <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5" data-testid="search-results">
           {products.map((product: HttpTypes.StoreProduct) => (
             <li key={product.id}>
               <ProductCard product={product} />

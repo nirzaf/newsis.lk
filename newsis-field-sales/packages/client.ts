@@ -1,3 +1,5 @@
+import { production } from './environment'
+const deviceKey = production ? 'newsis-live-device' : 'newsis-device'
 import type { Bootstrap, FieldEvent } from './contracts'
 import { Native, isAndroid, type NativeSession } from '../plugins/native'
 export class ApiError extends Error {
@@ -8,10 +10,10 @@ export class ApiError extends Error {
     super(message)
   }
 }
-export const device = () => localStorage.getItem('newsis-device') || issueDevice()
+export const device = () => localStorage.getItem(deviceKey) || issueDevice()
 function issueDevice() {
   const id = crypto.randomUUID()
-  localStorage.setItem('newsis-device', id)
+  localStorage.setItem(deviceKey, id)
   return id
 }
 export type Session = NativeSession & { csrfToken?: string; demo?: boolean }
@@ -24,6 +26,7 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
     redirect: 'error',
     headers: {
       Accept: 'application/json',
+      ...(production ? { 'X-Newsis-Workspace': 'production' } : {}),
       ...(post ? { 'Content-Type': 'application/json' } : {}),
       ...(csrf ? { 'X-Frappe-CSRF-Token': csrf } : {}),
     },
@@ -51,9 +54,15 @@ export function rpc<T>(name: string, s: Session, body?: object) {
   if (s.demo || !s.csrfToken || Date.now() >= s.expiresAt) throw new ApiError(401, 'Please sign in again.')
   return request<T>('newsis_field_sales.api.v1.' + name, body, s.csrfToken)
 }
+const browserExpiry = production ? 'newsis-live-until' : 'newsis-login-until'
+const lifetime = (production ? 170 : 60 * 24) * 3600000
+
 export function logout(s: Session) {
   if (s.demo) return Promise.resolve()
-  return isAndroid ? Native.logout() : request('logout', {}, s.csrfToken)
+  if (isAndroid) return Native.logout()
+  // Lock locally even if the server is unreachable during sign-out.
+  localStorage.setItem(browserExpiry, '0')
+  return request('logout', {}, s.csrfToken)
 }
 export const management = (s: Session) =>
   s.roles.some((r) =>
@@ -64,12 +73,37 @@ export const management = (s: Session) =>
 export async function login(username: string, password: string): Promise<Session> {
   const deviceId = device()
   if (isAndroid) return Native.login({ username, password, deviceId })
+  if (production && username.toLowerCase() !== 'administrator')
+    throw new Error('Only the ERPNext Administrator can sign in at this time.')
   await request('login', { usr: username, pwd: password })
+  return openBrowserSession(deviceId, Date.now() + lifetime)
+}
+
+export async function resumeBrowser(): Promise<Session | undefined> {
+  const deviceId = localStorage.getItem(deviceKey)
+  const saved = localStorage.getItem(browserExpiry)
+  // Existing installations have a device ID but no deadline until the first upgrade.
+  const expiresAt = saved === null ? Date.now() + lifetime : Number(saved)
+  if (!deviceId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return
+  try {
+    return await openBrowserSession(deviceId, expiresAt)
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403].includes(error.code)) {
+      localStorage.setItem(browserExpiry, '0')
+      return
+    }
+    throw error
+  }
+}
+
+async function openBrowserSession(deviceId: string, expiresAt: number): Promise<Session> {
   const session = {
     ...(await request<Pick<Session, 'user' | 'roles' | 'csrfToken'>>('newsis_field_sales.api.v1.session')),
     deviceId,
-    expiresAt: Date.now() + 8 * 3600000,
+    expiresAt,
   }
+  if (!session.user || !session.csrfToken || !Array.isArray(session.roles))
+    throw new ApiError(401, 'Sign in again to continue.')
   if (!management(session)) {
     const result = await rpc<{ status: string }>('register', session, { deviceId })
     if (result.status !== 'Active') {
@@ -81,6 +115,7 @@ export async function login(username: string, password: string): Promise<Session
       )
     }
   }
+  localStorage.setItem(browserExpiry, String(expiresAt))
   return session
 }
 export async function download(s: Session): Promise<Bootstrap> {

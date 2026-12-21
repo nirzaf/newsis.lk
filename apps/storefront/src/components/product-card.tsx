@@ -1,6 +1,11 @@
 import { Heart } from "@/components/saved"
 import ProductPrice from "@/components/product-price"
-import { Thumbnail } from "@/components/ui/thumbnail"
+import { DEFAULT_CART_DROPDOWN_FIELDS } from "@/components/cart"
+import { useAddToCart } from "@/lib/hooks/use-cart"
+import { useCartDrawer } from "@/lib/hooks/use-cart-drawer"
+import { isVariantInStock } from "@/lib/utils/product"
+import { pack, price } from "@/lib/utils/catalog"
+import { ShoppingBag } from "@medusajs/icons"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { HttpTypes } from "@medusajs/types"
 import { Link, useLocation } from "@tanstack/react-router"
@@ -10,12 +15,14 @@ interface ProductCardProps {
   product: HttpTypes.StoreProduct
   variant?: HttpTypes.StoreProductVariant
   selectedColor?: string
+  quickAdd?: boolean
 }
 
-const ProductCard = ({ product, variant, selectedColor }: ProductCardProps) => {
+const ProductCard = ({ product, variant, selectedColor, quickAdd }: ProductCardProps) => {
   const location = useLocation()
   const countryCode = getCountryCodeFromPath(location.pathname)
-  const baseHref = countryCode ? `/${countryCode}` : ""
+  const add = useAddToCart({ fields: DEFAULT_CART_DROPDOWN_FIELDS })
+  const { openCart } = useCartDrawer()
   const [isHovered, setIsHovered] = useState(false)
 
   // If a specific variant is provided, use its images
@@ -105,41 +112,49 @@ const ProductCard = ({ product, variant, selectedColor }: ProductCardProps) => {
     }
   }
 
-  return (
-    <div className="catalog-card">
-    <Link
-      to="/$countryCode/products/$handle"
-      params={{ countryCode: countryCode || "lk", handle: product.handle || "" }}
-      className="group flex flex-col w-full"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-    >
-      <div className="aspect-square w-full overflow-hidden bg-[#F5F3F0] relative">
-        <Thumbnail
-          thumbnail={primaryImage}
-          alt={product.title}
-          className={`absolute inset-0 object-cover object-center w-full h-full transition-opacity duration-300 ${isHovered && hoverImage ? "opacity-0" : "opacity-100"}`}
-        />
-        {hoverImage && (
-          <Thumbnail
-            thumbnail={hoverImage}
-            alt={`${product.title} - Detail view`}
-            className={`absolute inset-0 object-cover object-center w-full h-full transition-opacity duration-300 ${isHovered ? "opacity-100" : "opacity-0"}`}
-          />
-        )}
-      </div>
+  const variants = product.variants ?? []
+  const single = variants.length === 1 ? variants[0] : undefined
+  const priced = variants.some(v => Number.isFinite(price(v)))
+  const canAdd = quickAdd && single && single.manage_inventory != null &&
+    isVariantInStock(single) && Number.isFinite(price(single))
+  const sizes = Array.from(new Set(variants.map(pack).filter(Boolean)))
+  const size = variant ? pack(variant) : sizes.length > 1 ? sizes.length + " sizes" : sizes[0]
 
-      <div className="grid gap-1 text-sm mt-3 justify-items-center text-center">
-        <span className="text-neutral-800 font-normal tracking-wide">{product.title}</span>
-        <ProductPrice
-          product={product}
-          variant={variant || product.variants?.find(v=>v.variant_rank===0) || product.variants?.[0]}
-          className="text-neutral-600 font-normal whitespace-nowrap"
-        />
-      </div>
-    </Link>
-    <Heart item={{handle:product.handle || "",title:product.title,thumbnail:product.thumbnail}}/>
-    </div>
+  return (
+    <article className="catalog-card">
+      <Link
+        to="/$countryCode/products/$handle"
+        params={{ countryCode: countryCode || "lk", handle: product.handle || "" }}
+        search={variant ? { variant: variant.id } : {}}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+      >
+        <div className="catalog-photo">
+          {primaryImage ? <img src={isHovered && hoverImage && !variant ? hoverImage : primaryImage}
+            alt="" loading="lazy" decoding="async"/> : <span>No image</span>}
+        </div>
+        <div className="catalog-info">
+          <h3>{product.title}</h3>
+          {size && <small>{size}</small>}
+          {priced ? <ProductPrice product={product} variant={variant || single} className="catalog-price"/>
+            : <small>Price unavailable</small>}
+        </div>
+        {!canAdd && <span className="card-action">{variants.length > 1 && !variant ? "Choose size" : "View product"}</span>}
+      </Link>
+      {canAdd && <form method="post" action={"/" + countryCode + "/cart/add"} onSubmit={event => {
+        event.preventDefault()
+        if (!add.isPending) add.mutate({ variant_id: single.id, country_code: countryCode || "lk", quantity: 1 },
+          { onSuccess: openCart })
+      }}>
+        <input type="hidden" name="variant_id" value={single.id}/>
+        <input type="hidden" name="quantity" value="1"/>
+        <button type="submit" disabled={add.isPending} className="card-action">
+          <ShoppingBag aria-hidden/>{add.isPending ? "Adding…" : "Add to cart"}
+        </button>
+        {add.isError && <p role="alert">Couldn’t add this item. Check availability and try again.</p>}
+      </form>}
+      <Heart item={{ handle: product.handle || "", title: product.title, thumbnail: product.thumbnail }}/>
+    </article>
   )
 }
 

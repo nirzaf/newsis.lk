@@ -28,21 +28,30 @@
 .qt-guides a:hover {text-decoration:underline}
 .qt-hero {
   background:radial-gradient(ellipse at 88% 110%,#2866d4 0%,transparent 58%),linear-gradient(115deg,#0e244b,#143e87);
-  color:white;display:flex;justify-content:space-between;align-items:center;padding:24px 32px;
+  color:white;display:flex;justify-content:space-between;align-items:center;padding:18px 26px;
 }
 .qt-brand {font-weight:550;color:#c6dbff;letter-spacing:.02em}
 .qt-hero h1 {font-weight:600;font-size:clamp(23px,3.5cqw,32px);letter-spacing:-.04em;line-height:1.15;margin:10px 0 6px}
 .qt-hero p {color:#dfebff}
-.qt-progress {font-size:12px;margin-top:17px;color:#deecff}
+.qt-progress {font-size:12px;margin-top:12px;color:#deecff}
 .qt-progress progress {width:93px;height:5px;appearance:none;border:none;border-radius:10px;overflow:hidden;background:#426095}
 .qt-progress progress::-webkit-progress-bar {background:#426095}
 .qt-progress progress::-webkit-progress-value {background:#79efda}
 .qt-progress progress::-moz-progress-bar {background:#79efda}
-.qt-parcel {width:clamp(180px,29%,300px);margin:-18px 0}
+.qt-parcel {width:clamp(180px,24%,245px);margin:-18px 0}
 .qt-float {animation:qt-rise 2.8s ease-in-out 2;transform-origin:center}
 .qt-check {animation:qt-enter .55s .25s both}
-.qt-search {padding:20px 24px 14px;border-bottom:1px solid var(--qt-border)}
-.qt-search input {height:38px;font-size:14px}
+.qt-search {padding:16px 20px 14px;border-bottom:1px solid var(--qt-border)}
+.qt-tools input[type=search] + .pointer-events-none {height:100%}
+.qt-tools {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.qt-search input {height:42px;font-size:14px}
+.qt-status {display:flex;padding:3px;border-radius:10px;background:var(--qt-soft)}
+.qt-status button {flex:1;min-height:36px;padding:0 15px;border-radius:7px;color:var(--qt-muted);font-weight:550}
+.qt-status button:hover {color:var(--qt-accent)}
+.qt-status button[aria-pressed=true] {background:var(--qt-bg);color:var(--qt-accent);box-shadow:0 1px 4px #122b5726}
+.qt-guides :is(.qt-filters,.qt-list) button[aria-pressed=true]:not(:focus-visible) {box-shadow:inset 3px 0 var(--qt-accent)}
+.qt-guides .qt-controls button {min-width:84px;min-height:36px}
+.qt-bar a,.qt-footer a {min-height:36px}
 .qt-filters {display:flex;gap:5px;flex-wrap:wrap;margin-top:14px}
 .qt-filters button,.qt-steps button {padding:6px 10px;border-radius:7px;color:var(--qt-muted);font-size:13px;font-weight:500}
 .qt-filters button[aria-pressed=true],.qt-filters button:hover,.qt-steps button:hover,.qt-steps button[aria-current=step] {
@@ -93,9 +102,12 @@
 .qt-bar button {min-height:32px;color:var(--qt-ink);text-align:left}
 .qt-bar button:hover {color:var(--qt-accent)}
 .qt-quick {display:flex;flex-wrap:wrap;gap:6px;margin-right:auto;padding-left:8px}
-.qt-quick button {background:var(--qt-soft);color:var(--qt-accent);border-radius:7px;font-size:12px;padding:3px 10px;min-height:26px}
+.qt-quick button {background:var(--qt-soft);color:var(--qt-accent);border-radius:7px;font-size:12px;padding:3px 10px;min-height:32px}
 .qt-quick button:hover {box-shadow:inset 0 0 0 1px var(--qt-accent)}
-@container (max-width:800px){.qt-quick {display:none}}
+@container (max-width:800px) {
+  .qt-quick {order:1;width:100%;padding:0;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+  .qt-quick button {flex:none;min-height:44px}
+}
 .qt-bar button>svg {transition:transform .2s}
 .qt-turn {transform:rotate(90deg)}
 .qt-widget .qt-grid {border-top:1px solid var(--qt-border);animation:qt-enter .22s ease}
@@ -109,7 +121,11 @@
   .qt-list {max-height:165px}
   .qt-list button {padding:7px 10px}
   .qt-lesson,.qt-search {padding:15px}
-  .qt-filters {flex-wrap:nowrap;overflow:auto;white-space:nowrap;padding-bottom:4px}
+  .qt-tools {grid-template-columns:1fr;gap:10px}
+  .qt-search input {font-size:16px;height:46px}
+  .qt-filters {flex-wrap:nowrap;overflow:auto;white-space:nowrap;padding-bottom:4px;scroll-snap-type:x proximity}
+  .qt-filters button {scroll-snap-align:start}
+  .qt-guides :is(.qt-controls,.qt-status,.qt-steps,.qt-filters,.qt-bar) button,.qt-bar a,.qt-footer a {min-height:44px}
   .qt-count {padding-top:10px}
 }
 @container (max-width:450px){
@@ -124,4 +140,29 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .qt-guides * {animation:none!important;transition:none!important}
+}
+
+/* Scope table and toolbar adjustments to pages with the QTS section widget. */
+main :has(> .qt-widget) > :has(table) {
+  & thead {color:var(--fg-base)}
+  & tbody td {font-variant-numeric:tabular-nums}
+  & tbody td:first-child {color:var(--fg-base);font-weight:550}
+  & input[type=search] {min-height:36px}
+  & input[type=search] + .pointer-events-none {height:100%}
+  & div:has(> div > div > input[type=search]) {
+    align-items:center;
+    & button {min-height:36px}
+    @media (max-width:640px) {
+      flex-wrap:wrap;
+      gap:12px;
+      padding-inline:14px;
+      & > div:first-child {width:max-content;max-width:100%}
+      & > div:first-child button {min-width:max-content;white-space:nowrap}
+      & > div:has(input[type=search]) > button {min-width:44px}
+      & > div:has(input[type=search]) {flex:1 1 184px;min-width:0}
+      & > div > div:has(> input[type=search]) {flex:1;min-width:0}
+      & input[type=search] {width:100%;font-size:16px}
+      & button,& input[type=search] {min-height:44px}
+    }
+  }
 }

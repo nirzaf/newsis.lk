@@ -29,7 +29,10 @@ createServer((req,res)=>{
     return send(403,"application/json",'{"message":"Local preview is read only"}')
   const path=new URL(req.url,"http://127.0.0.1").pathname
   if(path==="/"){res.writeHead(302,{Location:"/app/guides"});return res.end()}
-  if(path==="/app/quadrate.png")return send(200,"image/png",readFileSync(assets==="assets"?"quadrate.png":resolve(root,"quadrate.png")))
+  if(assets==="assets" && path==="/app/newsis.png")return send(200,"image/png",readFileSync("newsis.png"))
+  // Render the sign-in screen without accepting a login or contacting a backend.
+  if(path==="/cloud/auth")return json({enabled:false})
+  if(path==="/auth/user/providers")return json({providers:[{id:"emailpass",identifier:"emailpass",display_name:"Email and Password"}]})
   if(path==="/auth/mfa/factors")return json({mfa_factors:[]})
   if(path==="/app/preview-title.js")return send(200,"text/javascript",`
     const brand=()=>{if(document.title.includes("Medusa"))document.title=document.title.replaceAll("Medusa","QTS Commerce")}
@@ -46,8 +49,8 @@ createServer((req,res)=>{
   if(path.startsWith("/app/")){
     if(assets!=="assets")return send(200,"text/html; charset=utf-8",index)
     const html=index
-      .replace("<head>",'<head><title>QTS Commerce</title><script src="/app/preview-title.js"></script><style>.sticky.top-0 button[aria-haspopup=menu]>span:first-child:has(>.size-5){background:url(/app/quadrate.png) center/contain no-repeat;box-shadow:none}.sticky.top-0 button[aria-haspopup=menu]>span:first-child>.size-5{opacity:0}</style>')
-      .replace('href="data:,"','href="/app/quadrate.png"')
+      .replace("<head>",'<head><title>QTS Commerce</title><script src="/app/preview-title.js"></script><style>.sticky.top-0 button[aria-haspopup=menu]>span:first-child:has(>.size-5){background:url(/app/newsis.png) center/contain no-repeat;box-shadow:none}.sticky.top-0 button[aria-haspopup=menu]>span:first-child>.size-5{opacity:0}</style>')
+      .replace('href="data:,"','href="/app/newsis.png"')
       .replace("<body>",'<body><div style="position:fixed;bottom:6px;right:12px;z-index:50;pointer-events:none;font:11px system-ui;background:#16377a;color:white;padding:4px 9px;border-radius:7px">Local preview · Sample data</div>')
     return send(200,"text/html; charset=utf-8",html)
   }

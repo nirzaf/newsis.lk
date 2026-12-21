@@ -10,6 +10,8 @@ The storefront at https://newsis.lk reads the QTS Commerce Store API at https://
 | newsis_sidebar | ERPNext sidebar extension |
 | src and public | Legacy Pages site and shared public assets |
 
+The proposed [NEWSIS Android field sales pilot](docs/field-sales.md) is deferred. The plan records the route sales workflow, pilot checks and open business decisions.
+
 ## Development
 
 Use Node 24 and pnpm 10.34.10 via Corepack. Each service has its own lockfile for independent Docker builds. From the repository root run the following after configuring [the storefront](apps/storefront/README.md).

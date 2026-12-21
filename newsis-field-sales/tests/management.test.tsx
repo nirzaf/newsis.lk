@@ -40,11 +40,16 @@ it('filters the device register and sends only a confirmed approval', async () =
   expect(screen.getAllByText('Approve')).toHaveLength(1)
   fireEvent.change(screen.getByLabelText('Filter records'), { target: { value: 'first' } })
   expect(screen.queryByText('old')).toBeNull()
-  fireEvent.click(screen.getByText('Review'))
-  vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  // jsdom lacks native dialog methods. Browser tests exercise the real modal.
+  const dialog = screen.getByText('Approve').parentElement?.querySelector('dialog') as HTMLDialogElement
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false }
   fireEvent.click(screen.getByText('Approve'))
+  fireEvent.click(screen.getByText('Cancel'))
   expect(rpc).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByText('Approve'))
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active' })
+  fireEvent.click(screen.getByRole('button', { name: 'Approve device' }))
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith('device_status', session, { deviceId: 'first', status: 'Active' }),
   )

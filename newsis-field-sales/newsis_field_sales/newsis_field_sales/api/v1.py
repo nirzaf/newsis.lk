@@ -1,5 +1,6 @@
 """Authenticated Frappe RPC. GET for reads, one implicit database transaction per POST."""
 
+import base64
 import hashlib
 import json
 
@@ -180,6 +181,43 @@ def verify_collection(id: str, status: str):
         row.reviewed_by = officer
         row.save(ignore_permissions=True)
     return {"status": row.state, "reference": row.payment_entry or row.name}
+
+
+@frappe.whitelist(methods=["POST"])
+def attendance(sessionId: str):
+    """Return only private shift evidence, never a public file path."""
+    authorized(MANAGER)
+    configuration()
+    day = frappe.get_doc("Field Sales Session", identity(sessionId))
+    files = frappe.get_all(
+        "File",
+        filters={
+            "attached_to_doctype": day.doctype,
+            "attached_to_name": day.name,
+            "is_private": 1,
+        },
+        fields=["name", "file_name"],
+    )
+    locations = {}
+    for event in frappe.get_all(
+        "Mobile Sync Transaction",
+        filters=dict(session_id=day.name, agent=day.agent, device=day.device,
+                     state="Synced", kind=["in", ["checkin", "checkout"]]),
+        fields=["kind", "details"],
+    ):
+        data = json.loads(event.details or "{}")
+        if "latitude" in data and "longitude" in data:
+            locations[event.kind] = [data["latitude"], data["longitude"]]
+    result = {}
+    for kind in ("checkin", "checkout"):
+        entry = {"location": locations.get(kind), "photo": None}
+        for file in files:
+            if file.file_name == f"{kind}-{day.name}.jpg":
+                content = frappe.get_doc("File", file.name).get_content()
+                entry["photo"] = "data:image/jpeg;base64," + base64.b64encode(content).decode()
+                break
+        result[kind] = entry
+    return result
 
 
 @frappe.whitelist(methods=["GET"])

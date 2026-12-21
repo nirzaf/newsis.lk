@@ -206,7 +206,7 @@ export function Lock() {
 		<div className="nf-card nf-stack">
 			<h2>Check in first</h2>
 			<p>
-				Confirm your vehicle stock, location and selfie to start recording
+				Confirm your vehicle stock and location to start recording
 				transactions.
 			</p>
 			<button

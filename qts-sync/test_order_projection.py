@@ -25,7 +25,7 @@ def main():
         result = reconcile(session)
         assert result["orders"] == 3 and not result["errors"] and not result["blocked"]
         assert sum(sum(count.values()) for count in result["pending"].values()) == 3
-        assert result["returned"]["NEWSIS-037"] == 1
+        assert result["returned"]["N037"] == 1
     assert before == frappe.get_all(LOG, fields=["name", "modified"], order_by="name")
     assert frappe.db.count("Customer") == 2
     assert frappe.db.count("Sales Order", {"docstatus": 2}) == 1
@@ -47,7 +47,7 @@ def main():
     )
     assert frappe.db.get_value(
         "Bin",
-        {"warehouse": WAREHOUSE, "item_code": "NEWSIS-037"},
+        {"warehouse": WAREHOUSE, "item_code": "N037"},
         ["actual_qty", "reserved_qty"],
     ) == (10, 4)
     # An unmapped order must roll back its new customer and never create a second order.

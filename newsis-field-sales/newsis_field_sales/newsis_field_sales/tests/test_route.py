@@ -81,6 +81,23 @@ class TestRoute(IntegrationTestCase):
             ],
         )
 
+    def test_attendance(self):
+        point = dict(latitude=7.29, longitude=80.63, accuracy=5)
+        self.send("checkin", dict(stock=self.stock, **point))
+        self.assertRaises(frappe.PermissionError, v1.attendance, self.session_id)
+        self.send("checkout", dict(stock=self.stock, cash=0, **evidence()))
+        frappe.set_user(pilot.MANAGER_USER)
+        details = v1.attendance(self.session_id)
+        self.assertIsNone(details["checkin"]["photo"])
+        self.assertTrue(details["checkout"]["photo"].startswith("data:image/jpeg;base64,"))
+        for entry in details.values():
+            self.assertEqual(entry["location"], [7.29, 80.63])
+
+    def test_no_pin(self):
+        for kind in ("checkin", "customer"):
+            with self.assertRaises(frappe.ValidationError):
+                v1.HANDLERS[kind](None, {"accuracy": 1, "longitude": 10}, None)
+
     def test_route(self):
         self.assertEqual(len(self.data["customers"]), 2)
         self.send("checkin", dict(stock=self.stock, **evidence()))

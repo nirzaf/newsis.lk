@@ -28,7 +28,7 @@ const run=async(issues=0)=>{
 }
 assert.equal(available({warehouse,actual_qty:15,reserved_qty:5,reserved_stock:5,reserved_qty_for_production:1}),9)
 assert.equal(available({warehouse,actual_qty:-1}),0)
-const code='NEWSIS-BAYRUM-350ML'
+const code='N064'
 const t=rows.Item.find(x=>x.name==='NEWSIS-BAYRUM')
 const v=rows.Item.find(x=>x.name===code)
 const price=rows['Item Price'].find(x=>x.item_code===code)

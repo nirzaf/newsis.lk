@@ -210,6 +210,12 @@ nav li:has(>a[data-discover], >.w-full > a[data-discover]) {height:auto}
 .qt-guides .qt-steps {margin-top:16px}
 .qt-guides .qt-filters {gap:3px}
 @media (prefers-reduced-motion:reduce){.qt-guides .qt-bar button:hover .qt-tile{animation:none}}
-@container (min-width:701px) and (max-width:1140px) {
+nav a[data-discover][aria-current=page] {
+  background: #e6efff;
+  color: #18479d;
+}
+.dark nav a[data-discover][aria-current=page] {background:#203456;color:#c6ddff}
+nav a[data-discover]:focus-visible {outline:2px solid #4585ed;outline-offset:1px}
+@container (min-width:701px) and (max-width:1280px) {
   .qt-guides .qt-filters {display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 }

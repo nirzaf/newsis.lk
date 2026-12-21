@@ -131,10 +131,15 @@ const ProductDetails = () => {
 
   return (
     <>
-      <div className="content-container pt-32 pb-12">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16">
+      <div className="shop-width product-page pb-12">
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <a href={"/" + countryCode}>Home</a><span>/</span>
+          <a href={"/" + countryCode + "/store"}>All products</a><span>/</span>
+          <span aria-current="page">{product.title}</span>
+        </nav>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-16">
           {/* Left: Image gallery with zoom */}
-          <div>
+          <div className="product-images">
             <ImageGalleryEnhanced images={displayImages} />
           </div>
 

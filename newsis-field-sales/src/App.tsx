@@ -1,3 +1,4 @@
+import { production } from '../packages/environment'
 import { Button } from '../packages/ui/button'
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useForm } from '@tanstack/react-form'
@@ -14,7 +15,7 @@ import {
   LockKeyhole,
 } from 'lucide-react'
 import { Native, isAndroid } from '../plugins/native'
-import { login, logout, management, ApiError, type Session } from '../packages/client'
+import { login, logout, resumeBrowser, management, ApiError, type Session } from '../packages/client'
 import { FieldStore, type Snapshot } from '../packages/store'
 import { printEvent, PrinterSettings } from '../packages/receipt'
 import Mobile from '../apps/mobile/src/Mobile'
@@ -44,10 +45,14 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
         <div className="auth">
           <div className="pilot">
             <span />
-            Pilot workspace
+            {production ? 'Live workspace' : 'Training workspace'}
           </div>
           <h1>Welcome back</h1>
-          <p>Use your pilot account. Enter training data only.</p>
+          <p>
+            {production
+              ? 'Sign in with the ERPNext Administrator account.'
+              : 'Use your training account or explore a sample route.'}
+          </p>
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -65,7 +70,7 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
                       required
                       autoCapitalize="none"
                       autoComplete="username"
-                      placeholder="Your username"
+                      placeholder={production ? 'ERPNext username or email' : 'Your username'}
                       value={f.state.value}
                       onChange={(e) => f.handleChange(e.target.value)}
                     />
@@ -113,24 +118,26 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
               )}
             </form.Subscribe>
           </form>
-          <div className="try">
-            <button
-              type="button"
-              onClick={() =>
-                enter({
-                  user: 'training',
-                  roles: [],
-                  demo: true,
-                  expiresAt: Date.now() + 8 * 3600000,
-                  deviceId: 'sample-device',
-                })
-              }
-            >
-              <Route size={18} />
-              Try a sample route
-            </button>
-            <p>Practice with sample data. Nothing posts to ERPNext.</p>
-          </div>
+          {!production && (
+            <div className="try">
+              <button
+                type="button"
+                onClick={() =>
+                  enter({
+                    user: 'training',
+                    roles: [],
+                    demo: true,
+                    expiresAt: Date.now() + 8 * 3600000,
+                    deviceId: 'sample-device',
+                  })
+                }
+              >
+                <Route size={18} />
+                Try a sample route
+              </button>
+              <p>Practice with sample data. Nothing posts to ERPNext.</p>
+            </div>
+          )}
         </div>
         <footer>
           <ShieldCheck size={16} /> NEWSIS Ceylon Herbal (Pvt) Ltd
@@ -142,7 +149,7 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
             <MapPin size={16} /> Kandy, Sri Lanka
           </span>
           <h2>Field Sales</h2>
-          <p>Routes, invoicing and collections.</p>
+          <p>Manage routes, attendance and daily sales.</p>
         </div>
       </aside>
     </main>
@@ -247,16 +254,33 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
 export default function App() {
   const [session, enter] = useState<Session>(),
     [notice, tell] = useState(''),
-    [ready, setReady] = useState(!isAndroid)
+    [ready, setReady] = useState(false)
   const [client] = useState(() => new QueryClient())
+  const startup = useRef<Promise<Session | undefined> | null>(null)
   useEffect(() => {
-    if (isAndroid)
-      void Native.resume()
-        .then((s) => {
-          if (s.expiresAt > Date.now()) enter(s)
-        })
-        .catch(() => {})
-        .finally(() => setReady(true))
+    let mounted = true
+    startup.current ??= isAndroid ? Native.resume() : resumeBrowser()
+    void startup.current
+      .then((s) => {
+        if (mounted && s && s.expiresAt > Date.now()) enter(s)
+      })
+      .catch((error) => {
+        if (mounted && !isAndroid)
+          tell(
+            error instanceof TypeError || error?.name === 'TimeoutError'
+              ? 'Reconnect and refresh to resume your session.'
+              : message(error),
+          )
+      })
+      .finally(() => {
+        if (mounted) {
+          startup.current = null
+          setReady(true)
+        }
+      })
+    return () => {
+      mounted = false
+    }
   }, [])
   const exit = useCallback(
     async (msg = '') => {
@@ -274,11 +298,20 @@ export default function App() {
   )
   useEffect(() => {
     if (!session) return
-    const timer = setTimeout(
-      () => exit('Session expired. Your saved work is retained.'),
-      Math.max(0, session.expiresAt - Date.now()),
-    )
-    return () => clearTimeout(timer)
+    // Browser timers overflow at about 24.8 days. Recheck after sleep as well.
+    let timer: ReturnType<typeof setTimeout>
+    const checkExpiry = () => {
+      clearTimeout(timer)
+      const remaining = session.expiresAt - Date.now()
+      if (remaining <= 0) void exit('Session expired. Your saved work is retained.')
+      else timer = setTimeout(checkExpiry, Math.min(remaining, 86400000))
+    }
+    checkExpiry()
+    document.addEventListener('visibilitychange', checkExpiry)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', checkExpiry)
+    }
   }, [session, exit])
   if (!ready) return <p className="waiting">Opening Field Sales…</p>
   if (!session) return <SignIn enter={enter} notice={notice} />

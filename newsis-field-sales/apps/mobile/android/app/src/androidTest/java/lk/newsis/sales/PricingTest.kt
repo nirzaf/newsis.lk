@@ -60,7 +60,7 @@ class PricingTest {
             val request = chain.request()
             assertEquals("GET", request.method)
             assertEquals("https", request.url.scheme)
-            assertEquals("sales.newsis.lk", request.url.host)
+            assertEquals("saledemo.newsis.lk", request.url.host)
             assertEquals("/api/method/newsis_field_sales.api.v1.bootstrap", request.url.encodedPath)
             assertEquals(owner.device, request.url.queryParameter("deviceId"))
             assertEquals("2", request.url.queryParameter("pricingVersion"))

@@ -27,5 +27,5 @@ export function image(path){
 }
 export function lines(value){return (value||'').split(/\r?\n/).filter(Boolean)}
 export function checkSku(t,v){
- return !t.disabled && !!t.is_sales_item && !v.disabled && !!v.is_stock_item && !!v.is_sales_item && v.stock_uom==='Nos'
+ return !t.disabled && !!t.is_sales_item && !v.disabled && !!v.is_stock_item && !!v.is_sales_item && (v.stock_uom==='Pcs'||v.stock_uom==='PCs'||v.stock_uom==='Nos')
 }

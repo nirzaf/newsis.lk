@@ -1,4 +1,5 @@
 """Run against the loopback-only fixture with uv run --with playwright python tests/admin-guides.py."""
+from pathlib import Path
 import re
 import sys
 from playwright.sync_api import expect, sync_playwright
@@ -6,7 +7,8 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = f"http://127.0.0.1:{int(sys.argv[1]) if len(sys.argv)>1 else 4285}/"
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
-    page = browser.new_page(viewport={"width": 1350, "height": 950}, reduced_motion="reduce")
+    page = browser.new_page(viewport={"width": 1350, "height": 950}, reduced_motion="reduce",
+                            color_scheme="dark")
     page.set_default_timeout(5000)
     errors = []
     writes = []
@@ -18,7 +20,39 @@ with sync_playwright() as pw:
     branded = "qts-" in page.locator('script[type="module"][src]').first.get_attribute("src")
     if branded:
         expect(page).to_have_title(re.compile("QTS Commerce"))
-        page.get_by_alt_text("Quadrate Tech Solutions").first.wait_for()
+        icon = page.locator('link[rel="icon"]').get_attribute("href")
+        assert re.fullmatch(r"/app/qts-[a-f0-9]{16}/newsis[.]png", icon)
+        response = page.request.get(ROOT.rstrip("/") + icon)
+        assert response.ok and response.body() == (Path(__file__).parents[1] / "newsis.png").read_bytes()
+
+        def check_logo():
+            logo = page.locator('img[alt="NEWSIS"]:visible').first
+            expect(logo).to_be_visible()
+            expect(logo).to_have_attribute("src", icon)
+            expect(page.locator('link[rel="icon"]')).to_have_attribute("href", icon)
+            logo.evaluate("image => image.decode()")
+            assert logo.evaluate("image => image.naturalWidth === image.naturalHeight && image.naturalWidth > 0")
+            expect(page.locator('img[src*="quadrate"]')).to_have_count(0)
+
+        check_logo()
+        page.goto(ROOT + "app/login")
+        check_logo()
+        expect(page.locator('input[type="password"]')).to_be_visible()
+        page.goto(ROOT + "app/guides")
+        page.locator(".qt-hero").wait_for()
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("Array.from(document.fonts).every(f => f.status !== 'error')")
+        # Fresh profiles start light even on dark devices. Explicit choices still win.
+        root = page.locator("html")
+        expect(root).to_have_css("color-scheme", "light")
+        for preference, expected in [("system", "dark"), ("light", "light"), ("dark", "dark")]:
+            page.evaluate("value => localStorage.setItem('medusa_admin_theme', value)", preference)
+            page.reload()
+            expect(root).to_have_css("color-scheme", expected)
+        page.evaluate("localStorage.removeItem('medusa_admin_theme')")
+        page.reload()
+        expect(root).to_have_css("color-scheme", "light")
+        page.locator(".qt-hero").wait_for()
     tasks = page.locator(".qt-list button")
     assert tasks.count() == 91
     assert page.locator(".qt-filters .qt-tile").evaluate_all(
@@ -40,8 +74,15 @@ with sync_playwright() as pw:
     page.reload()
     page.get_by_text("1 read on this device", exact=True).wait_for()
     search = page.get_by_label("Search guides")
+    status = page.get_by_role("group", name="Reading status")
+    status.get_by_text("Read", exact=True).click()
+    expect(tasks).to_have_count(1)
+    status.get_by_text("Unread", exact=True).click()
+    expect(tasks).to_have_count(90)
     search.fill("no such task xyz")
     page.get_by_text("Clear filters").click()
+    expect(tasks).to_have_count(91)
+    expect(search).to_be_focused()
     search.fill("refund a payment")
     page.get_by_text("Refund a payment", exact=True).first.click()
     expect(page.locator(".qt-title")).to_have_text("Refund a payment")
@@ -70,6 +111,8 @@ with sync_playwright() as pw:
         assert page.locator(".qt-pointer").evaluate("e=>getComputedStyle(e).transitionDuration")=="0s"
         if width == 390:
             page.get_by_role("button", name="Toggle sidebar").click()
+            if branded:
+                check_logo()
             sidebar = page.locator("nav:visible").first
             orders = sidebar.locator("button:visible, a:visible").filter(has_text="Orders").first
             assert orders.evaluate("e=>getComputedStyle(e,'::before').width") == "36px"
@@ -85,6 +128,15 @@ with sync_playwright() as pw:
                     a.closest("li").offsetHeight >= a.offsetHeight &&
                     getComputedStyle(a,"::before").width === "29px")""")
             page.keyboard.press("Escape")
+    page.set_viewport_size({"width":390,"height":844})
+    page.goto(ROOT+"app/orders")
+    add_filter = page.get_by_role("button", name="Add filter", exact=True)
+    add_filter.wait_for()
+    assert add_filter.evaluate("button => button.scrollWidth <= button.clientWidth")
+    page.locator(".qt-quick").get_by_text("Refund a payment").click()
+    expect(page.locator(".qt-title")).to_have_text("Refund a payment")
+    expect(page.locator("main input[type=search]")).to_have_css("font-size", "16px")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not writes, writes
     assert not errors, errors
     print("Search, progress, links, responsive layout, reduced motion and read-only checks passed")

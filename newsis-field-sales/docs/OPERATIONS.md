@@ -2,6 +2,10 @@
 
 ## Choose a workspace
 
+[Production](https://sales.newsis.lk) uses the real ERPNext Administrator account. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.2 for training. Earlier builds target the retired training address.
+
+Managers can open **Attendance → View attendance** to see Sri Lanka times, elapsed hours, optional photos and separate Google Maps links. Select a photo to enlarge it. Active time runs to the last dashboard refresh. Hours include breaks. Keep employee photos private. A missing photo does not invalidate attendance.
+
 **Try a sample route** opens Kandy North with four fictional shops and simulated evidence. Changes stay in this browser or WebView. **Sign in** uses the isolated ERP training site with two customers, a five-item training catalogue and one vehicle. Do not enter live customer information. Do not use an existing ERPNext administrator password here.
 
 ## Download and sell offline
@@ -15,8 +19,8 @@
 ## Salesperson
 
 1. On the designated Android device, sign in online using your pilot seller account. The first request creates a pending registration. Have the manager approve it from a separate browser. Sign in again, confirm your assignment, check prices and count the stock. Use the same device for all later work.
-2. From **Home**, select **Check in**. Confirm quantities and capture a fresh selfie and location. Android may ask you to choose the front camera. Report any incorrect opening balance before starting the day.
-3. In **Customers**, search a stop, inspect outstanding invoices and open directions. Record shop visits with a time, photo, position and outcome. A new shop needs a unique phone, name, address, picture and pin. New customers start with no credit allowance.
+2. From **Home**, select **Check in**. Confirm quantities and capture GPS. Selfies are optional at check-in and check-out. Android may ask you to choose the front camera. Report any incorrect opening balance before starting the day.
+3. In **Customers**, search a stop, inspect outstanding invoices and open directions. Record shop visits with a time, photo, position and outcome. A new shop needs a unique phone, name, address, picture and GPS pin. Capture it at the entrance and check the Google Maps link when online. New customers start with no credit allowance.
 4. In **Sell**, choose a customer. Search, scan or filter products and set whole pack quantities. Review the invoice, select cash, credit or mixed settlement, and confirm once. Use the saved draft for interrupted work. Print from the saved invoice. A provisional reference remains linked to the ERP invoice after sync.
 5. From **Collections**, choose the customer and allocate the amount across outstanding invoices. Record unallocated advances only under the applicable company policy. Attach transfer evidence or both cheque faces with bank, branch, number and date. Pending evidence does not settle an invoice. Print the collection receipt as needed.
 6. Use invoice history to return eligible goods. Choose the reason, item, quantity and condition. Photograph damage. Good returns can replenish saleable stock. Damaged returns go to separate inspection inventory.

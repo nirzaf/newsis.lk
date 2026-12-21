@@ -1,0 +1,15 @@
+services:
+  backend: &field
+    image: newsis/erpnext:field-0.3.0
+    pull_policy: never
+  queue-short: *field
+  queue-long: *field
+  scheduler: *field
+  configurator: *field
+  field-web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    volumes:
+      - ./field-live/site:/usr/share/nginx/html:ro
+      - ./field-live/production.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["127.0.0.1:8271:80"]

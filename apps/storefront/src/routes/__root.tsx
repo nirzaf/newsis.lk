@@ -52,6 +52,17 @@ function RootComponent() {
     <html lang="en">
       <head>
         <HeadContent />
+        <script>{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){window.dataLayer.push(arguments);}
+          gtag('js', new Date());
+          (function () {
+            var tag = document.createElement('script');
+            tag.async = true;
+            tag.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NJ6BMJFB';
+            document.head.appendChild(tag);
+          })();
+        `}</script>
       </head>
       <body>
         <QueryClientProvider client={queryClient}>

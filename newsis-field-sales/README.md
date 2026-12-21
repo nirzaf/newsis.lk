@@ -1,6 +1,8 @@
 # NEWSIS Field Sales
 
-Open [the training site](https://sales.newsis.lk). **Try a sample route** works without an account. It keeps practice records on this device. Use only synthetic data. The separate ERP-backed training route needs a pilot login and manager approval. A receipt from this build has no commercial value.
+[Production](https://sales.newsis.lk) connects to the existing NEWSIS ERPNext site. Only Administrator has access during this phase. Salesperson posting is disabled.
+
+Open [the training site](https://saledemo.newsis.lk). **Try a sample route** works without an account. It keeps practice records on this device. Use only synthetic data. The separate ERP-backed training route needs a pilot login and manager approval. A receipt from this build has no commercial value.
 
 - [Current status and remaining work](IMPLEMENTATION_STATUS.md)
 - [Acceptance tests and workbook mapping](REQUIREMENTS_TRACEABILITY.md)

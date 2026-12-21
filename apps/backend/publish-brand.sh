@@ -12,7 +12,8 @@ fi
 docker run --rm --network none -v "$PWD/qts-stage/$version:/test:ro" newsis-pnpm:10 sh -ec '
   for f in /test/*.js; do node --input-type=module --check < "$f"; done'
 backup=$(mktemp -d "$PWD/admin-backup-XXXXXXXX")
-cp -p qts-admin/index.html qts-admin/quadrate.png "$backup/"
+# The index points to a complete versioned release. Leave older logos in place for rollback.
+cp -p qts-admin/index.html "$backup/"
 echo "Previous Admin saved in $backup"
 chmod -R a+rX "qts-stage/$version"
 if [[ -d "qts-admin/$version" ]]; then
@@ -20,8 +21,6 @@ if [[ -d "qts-admin/$version" ]]; then
 else
   cp -a "qts-stage/$version" qts-admin/
 fi
-install -m 644 qts-stage/quadrate.png qts-admin/quadrate.tmp
-mv qts-admin/quadrate.tmp qts-admin/quadrate.png
 install -m 644 qts-stage/index.html qts-admin/index.tmp
 mv qts-admin/index.tmp qts-admin/index.html
 echo "Published $version"

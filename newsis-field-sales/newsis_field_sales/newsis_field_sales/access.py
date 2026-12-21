@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from PIL import Image
 
-from .install import REP
+from .install import MANAGER, REP
 
 
 def require(condition, message="Invalid field sales request"):
@@ -23,7 +23,8 @@ def require(condition, message="Invalid field sales request"):
 def authorized(*roles):
     user = frappe.session.user
     if (
-        not user
+        (not frappe.conf.field_sales_pilot and (user != "Administrator" or MANAGER not in roles))
+        or not user
         or user == "Guest"
         or not set(frappe.get_roles(user)).intersection((*roles, "System Manager"))
     ):
