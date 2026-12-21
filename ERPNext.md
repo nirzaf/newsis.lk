@@ -17,14 +17,14 @@ Verified over SSH on 21 December 2026. Capacity figures are rounded as reported 
 | Server time zone | `Etc/UTC` (ERPNext uses `Asia/Colombo`) |
 | Administration | SSH on TCP 22 with an authorized key |
 | Docker | Active and enabled at boot |
-| Container images | `newsis/erpnext:v16.64.0-sidebar4`, `mariadb:11.8`, `redis:8.6-alpine` |
+| Container images | `newsis/erpnext:v16.64.0-portal1`, `mariadb:11.8`, `redis:8.6-alpine` |
 | Network controls | UFW inactive. Provider firewall rules were not verified. |
 
 ERPNext publishes only the loopback frontend port. MariaDB and Redis have no published host ports. The Compose files are under `/opt/erpnext`, including the local override `private.yaml`. The Cloudflare Tunnel configuration is at `/etc/cloudflared/newsis.yml`. Keep SSH keys, tunnel credentials, environment files and site configuration out of Git.
 
 ## Access and service status
 
-At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long-running Compose services were running. Public HTTPS access is pending.
+At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long-running Compose services were running. Both public HTTPS hosts serve the same site.
 
 | Component | Configuration |
 | --- | --- |
@@ -32,8 +32,13 @@ At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long
 | Compose directory | `/opt/erpnext` on the VPS |
 | Private frontend | `127.0.0.1:8080` on the VPS |
 | Local access | [ERPNext Home](http://127.0.0.1:18080/desk/setup/home) while the SSH tunnel is running |
-| Planned public hostname | `erp.newsis.lk` |
-| Cloudflare | No public DNS answer at the check. The prepared `cloudflared-newsis` service was inactive. |
+| Built-in Administrator only | [erp.newsis.lk](https://erp.newsis.lk/login) |
+| All other accounts | [portal.newsis.lk](https://portal.newsis.lk/login) |
+| Cloudflare | Both proxied CNAMEs use the same active `cloudflared-newsis` tunnel. |
+
+The same database, roles and permissions apply to both hosts. The login and authentication hooks in `newsis_sidebar` check the authenticated identity. Named System Managers use the portal. Public sign-in pages, password recovery and product files remain accessible to guests. The private catalog bridge uses its Docker service address.
+
+Use `https://portal.newsis.lk` as the site's default `host_name` for generated links. The User extension selects the correct host for password reset and welcome links. Deploy [the nginx template](deploy/erpnext/newsis-nginx.template) as `/opt/erpnext/newsis-nginx.template`, mounted by private.yaml. It normalizes forwarded host headers and checks realtime requests. Keep both explicit hostname entries pointing to `http://127.0.0.1:8080` before the tunnel's final 404 rule. Avoid overriding the incoming Host header.
 
 To establish private access, replace the SSH destination below with an authorized SSH alias and keep the terminal open.
 
@@ -86,7 +91,7 @@ The original Stores and Finished Goods warehouses were disabled. The fiscal year
 
 ## Remaining work
 
-1. Complete Cloudflare authorization, connect the tunnel and add the proxied DNS record. Verify public TLS, the HTTP redirect, login, real-time connections and generated links. Keep the origin bound to loopback.
+1. After upgrades, recheck both sign-in pages, HTTPS redirects, realtime polling and the hostname access tests. Keep the origin bound to loopback.
 2. Confirm company registration details, TIN if applicable, logo, invoice format and outgoing email. Review tax settings with the company's accountant.
 3. Configure the bank account and default ledger to clear the bank balance chart warning. Confirm opening balances, outstanding invoices and opening stock by location.
 4. Import items, prices, customers and suppliers. Confirm batch and expiry tracking, bills of materials, production yields and quality checks.
