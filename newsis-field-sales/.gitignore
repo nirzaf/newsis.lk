@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.output/
+.tanstack/
+.vite/
+*.log
+__pycache__/
+*.pyc
+*.local
+*.apk
+*.aab
+*.jks
+*.keystore
+.playwright-cli/
+playwright-report/
+test-results/
+.coverage
