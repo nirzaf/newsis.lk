@@ -46,7 +46,7 @@ export default function Home(){
      <div className="dots">{campaigns.map(([key,label],i)=><button key={key} aria-label={label} aria-pressed={i===slide} onClick={()=>setSlide(i)}/>)}</div>
    </section>
    <div className="shop-width">
-     <section className="collections" aria-label="Shop by category">
+     <section className="collections" aria-label="Featured collections">
        {collections.slice(0,2).map(([slug,title])=><a key={slug} href={root+"/categories/"+slug}>
          <div><em>Discover</em><h2>{title}</h2><span>Shop now</span></div>
          <img src={"/images/"+slug+".jpg"} alt=""/>
@@ -58,8 +58,18 @@ export default function Home(){
      </div></div>
      <div className="rail" ref={rail}>{data?.pages.flatMap(page=>page.products).map(product=><ProductCard key={product.id} product={product}/>)}</div>
      <a className="shop-link" href={root+"/store"}>View all products</a>
-     <section className="directory"><h2>Shop by category</h2>
-       <div>{collections.map(([slug,title])=><a key={slug} href={root+"/categories/"+slug}>{title} ↗</a>)}</div>
+     <section className="directory" aria-labelledby="category-title">
+       <h2 id="category-title">Shop by category</h2>
+       <div>
+         {collections.map(([slug,title])=>(
+           <a key={slug} href={root+"/categories/"+slug}>
+             <span className="category-photo">
+               <img src={"/images/categories/"+slug+".jpg"} alt="" width={600} height={600} loading="lazy" decoding="async"/>
+             </span>
+             {title} <span aria-hidden="true">↗</span>
+           </a>
+         ))}
+       </div>
      </section>
      <section className="editorial">
        <img src="/images/range.jpg" alt="Newsis personal care range" loading="lazy"/>

@@ -51,8 +51,15 @@ body:has(.shop-panel[open]) {overflow:hidden}
 .shop-link {display:block;width:fit-content;margin:30px auto;color:white;background:#352d25}
 .shop-link:hover {background:#88542a}
 .directory {text-align:center;padding:38px 0;border-block:1px solid #dbccbb;margin:50px 0}
-.directory div {display:flex;justify-content:space-evenly;margin-top:25px;font:20px Georgia}
-.directory a:hover {text-decoration:underline}
+.directory div {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,2vw,30px);margin-top:28px;font:20px Georgia}
+.category-photo {display:block;overflow:hidden;aspect-ratio:1;margin-bottom:14px;background:#f8f3eb}
+.category-photo img {width:100%;height:100%;object-fit:cover}
+.directory a:focus-visible {outline:2px solid #926427;outline-offset:5px}
+.directory a:is(:hover,:focus-visible) {color:#88542a}
+@media (prefers-reduced-motion:no-preference) {
+ .category-photo img {transition:transform .4s ease}
+ .directory a:is(:hover,:focus-visible) img {transform:scale(1.045)}
+}
 .editorial {background:#f8f3eb;align-items:center;text-align:center;margin:0}
 .editorial img {width:100%;height:100%;object-fit:cover;max-height:420px}
 .editorial div {padding:30px}
@@ -82,7 +89,8 @@ body:has(.shop-panel[open]) {overflow:hidden}
  .collections a {flex:0 0 94%;scroll-snap-align:start;aspect-ratio:1.85}
  .collections h2 {margin-bottom:10px}
  .editorial {grid-template-columns:1fr}
- .directory div {display:grid;grid-template-columns:1fr 1fr;gap:20px;font-size:17px}
+ .directory div {grid-template-columns:1fr 1fr;gap:22px 14px;font-size:17px}
+ .category-photo {margin-bottom:9px}
  .shelf-title button {width:28px}
  .catalog-card .heart {width:32px;height:32px;line-height:32px}
  .mast+main h1 {font-size:28px}
