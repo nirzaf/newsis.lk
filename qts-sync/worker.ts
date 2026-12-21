@@ -1,0 +1,50 @@
+import pg from 'pg'
+import {Queue,Worker} from 'bullmq'
+import Fastify from 'fastify'
+import {createHmac,timingSafeEqual} from 'node:crypto'
+import {secret} from './api.ts'
+import {reconcile} from './sync.ts'
+const db=new pg.Pool({max:4,connectionTimeoutMillis:7000})
+await db.query(`create table if not exists runs(id bigserial primary key,reason text,started timestamptz default now(),finished timestamptz,ok boolean,report jsonb);
+create table if not exists mappings(sku text primary key,template text,product_id text,variant_id text,inventory_id text,qty numeric,price numeric,last_seen timestamptz);
+create table if not exists changes(id bigserial primary key,run_id bigint references runs(id) on delete cascade,path text,fields text[],at timestamptz default now());`)
+const connection={host:'queue',port:6379}
+const queue=new Queue('catalog',{connection,defaultJobOptions:{attempts:4,backoff:{type:'exponential',delay:10000},removeOnComplete:100,removeOnFail:250}})
+const schedule=reason=>queue.add(reason,{},reason==='webhook'?{delay:2500,deduplication:{id:'events',ttl:2000}}:{})
+const worker=new Worker('catalog',async job=>{
+ const client=await db.connect()
+ try{
+  await client.query('select pg_advisory_lock(810017)')
+  const {rows:[{id}]}=await client.query('insert into runs(reason) values($1) returning id',[job.name])
+  let report
+  try{report=await reconcile(client,id)}
+  catch(e){report={issues:[e.message]}}
+  const ok=report.issues.length===0
+  await client.query('update runs set finished=now(),ok=$2,report=$3 where id=$1',[id,ok,report])
+  console.log(JSON.stringify({id,reason:job.name,...report,issues:report.issues.slice(0,3)}))
+  if(!ok)throw Error('Reconciliation needs attention: '+id)
+  await client.query("delete from runs where started < now()-interval '90 days'")
+ }finally{try{await client.query('select pg_advisory_unlock(810017)')}finally{client.release()}}
+},{connection,concurrency:1})
+worker.on('error',e=>console.error(e.message))
+worker.on('failed',(_,e)=>console.error(e.message))
+const api=Fastify({bodyLimit:8192})
+api.removeAllContentTypeParsers()
+api.addContentTypeParser('*',{parseAs:'buffer'},(_,body,done)=>done(null,body))
+const hook=secret('hook')
+api.post('/events',async(req,reply)=>{
+ const sig=Buffer.from(String(req.headers['x-frappe-webhook-signature']||''),'base64')
+ const expected=createHmac('sha256',hook).update(req.body as Buffer).digest()
+ if(sig.length!==expected.length||!timingSafeEqual(sig,expected))return reply.code(401).send()
+ await schedule('webhook')
+ return reply.code(202).send({queued:true})
+})
+api.get('/health',async(_,reply)=>{
+ const {rows:[r]}=await db.query("select ok,finished,finished>now()-interval '12 minutes' recent from runs where finished is not null order by id desc limit 1")
+ if(!r?.ok||!r.recent)reply.code(503)
+ return r||{ok:false}
+})
+await api.listen({host:'0.0.0.0',port:3100})
+await queue.upsertJobScheduler('five-minutes',{every:300000},{name:'scheduled',data:{}})
+await schedule('startup')
+process.on('SIGTERM',async()=>{await api.close();await worker.close();await queue.close();await db.end()})

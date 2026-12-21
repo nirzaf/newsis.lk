@@ -1,0 +1,50 @@
+name: qts-sync
+services:
+  sync-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sync
+      POSTGRES_PASSWORD: ${SYNC_DB_PASSWORD:?}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sync"]
+      interval: 5s
+  queue:
+    image: redis:8.6-alpine
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    volumes: [queue:/data]
+  bridge:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      sync-db: {condition: service_healthy}
+      queue: {condition: service_started}
+    environment:
+      PGHOST: sync-db
+      PGUSER: sync
+      PGPASSWORD: ${SYNC_DB_PASSWORD:?}
+      TZ: Asia/Colombo
+    volumes: ["./secrets:/run/qts:ro"]
+    networks:
+      default: {}
+      erp:
+        aliases: [qts-sync]
+      qts: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3100/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 8s
+      start_period: 90s
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "10m", max-file: "4"}
+networks:
+  erp: {external: true, name: erpnext_default}
+  qts: {external: true, name: medusa_default}
+volumes:
+  data:
+  queue:

@@ -1,0 +1,8 @@
+*
+!package*.json
+!src
+!medusa-config.ts
+!tsconfig.json
+!.npmrc
+!pnpm-lock.yaml
+!pnpm-workspace.yaml

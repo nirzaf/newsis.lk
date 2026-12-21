@@ -1,0 +1,10 @@
+.env
+secrets/
+backups/
+*.log
+*.tar
+fixture.json
+node_modules/
+.pnpm-store/
+initial-verification.csv
+__pycache__/

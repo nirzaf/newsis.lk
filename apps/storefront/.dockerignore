@@ -1,0 +1,11 @@
+*
+!package.json
+!pnpm-lock.yaml
+!server.mjs
+!tsconfig.json
+!vite.config.ts
+!tailwind.config.js
+!src
+!public
+
+!scripts/verify-css.mjs

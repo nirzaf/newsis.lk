@@ -1,0 +1,20 @@
+name: newsis-shop
+services:
+  storefront:
+    build:
+      context: .
+      args:
+        VITE_MEDUSA_BACKEND_URL: https://api.newsis.lk
+        VITE_STOREFRONT_URL: https://newsis.lk
+        VITE_MEDUSA_PUBLISHABLE_KEY: ${VITE_MEDUSA_PUBLISHABLE_KEY:?Use the public Store API key}
+    environment: {LEGACY_PUBLIC: /app/legacy-public}
+    restart: unless-stopped
+    ports: ["127.0.0.1:5176:5176"]
+    volumes: ["../../public:/app/legacy-public:ro"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5176/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 8s
+    mem_limit: 1g
+    logging:
+      options: {max-size: "10m", max-file: "3"}

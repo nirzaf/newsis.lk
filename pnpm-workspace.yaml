@@ -1,0 +1,5 @@
+packages:
+  - apps/*
+  - qts-sync
+sharedWorkspaceLockfile: false
+onlyBuiltDependencies: [esbuild, "@swc/core", sharp, msgpackr-extract, protobufjs, "@tailwindcss/oxide"]

@@ -6,3 +6,11 @@ dist/
 .DS_Store
 .env
 .env.local
+
+Newsis-Archive/
+Newsis-Archive.zip
+.env.*
+!.env.example
+*.tsbuildinfo
+.pnpm-store/
+apps/backend/original-admin/

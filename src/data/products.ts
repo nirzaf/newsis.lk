@@ -2,7 +2,7 @@ export interface ProductSize {
   label: string;
   price: number;
   image: string;
-  link: string;
+  link?: string;
 }
 
 export interface Product {
@@ -15,7 +15,7 @@ export interface Product {
   price: number;
   size: string;
   sizes?: ProductSize[];
-  darazLink: string;
+  darazLink?: string;
   benefits?: string[];
   howToUse?: string;
   ingredients?: string[];
