@@ -14,10 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Verify release policy and integration contracts
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Compile and verify storefront with a disposable public key
@@ -35,7 +35,7 @@ jobs:
           docker build -t newsis-shop:ci --build-arg VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only apps/storefront
           docker run --rm --network none newsis-shop:ci node_modules/.bin/tsc --noEmit
           docker run -d --name shop -p 127.0.0.1:5176:5176 newsis-shop:ci
-          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:5176/health
+          curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5176/health
           docker stop shop
 
   commerce:
@@ -48,7 +48,7 @@ jobs:
       backend: ${{ steps.backend.outputs.digest }}
       bridge: ${{ steps.bridge.outputs.digest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Compile Medusa, verify branded Admin and test notification integration
