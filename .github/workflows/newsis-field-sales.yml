@@ -1,9 +1,9 @@
-name: Field sales pilot
+name: Field Sales verification
 on:
-  push:
-    paths: ['newsis-field-sales/**', '.github/workflows/newsis-field-sales.yml']
-  pull_request:
-    paths: ['newsis-field-sales/**', '.github/workflows/newsis-field-sales.yml']
+  workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,19 +12,24 @@ defaults:
     working-directory: newsis-field-sales
 jobs:
   verify:
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.5.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '21'
@@ -34,14 +39,17 @@ jobs:
       - run: bunx playwright install --with-deps chromium && bunx playwright test
       - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
       - run: docker compose -f deploy/compose.yaml config --quiet
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
+          log-accepted-android-sdk-licenses: false
       - name: Build training APK and instrumentation suite
         run: |
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'build-tools;36.0.0' 'platform-tools'
           cd apps/mobile
           bun run sync
           cd android
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease --max-workers=4
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: newsis-field-training
           path: |
@@ -49,3 +57,20 @@ jobs:
             newsis-field-sales/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Build separate production and training bundles
+        run: |
+          mkdir -p ../field-bundle
+          cp -R dist/client ../field-bundle/training
+          VITE_FIELD_ENV=production bun run build
+          cp -R dist/client ../field-bundle/live
+          test -s ../field-bundle/live/index.html
+          if cmp -s ../field-bundle/live/index.html ../field-bundle/training/index.html; then exit 1; fi
+          docker build -t newsis-field:ci -f - ../field-bundle <<'DOCKER'
+          FROM scratch
+          COPY . /field/
+          DOCKER
+      - id: publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nirzaf/newsis.lk'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ../deploy/ci/publish.sh field

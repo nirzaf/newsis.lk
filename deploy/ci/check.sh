@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shellcheck deploy/ci/*.sh
+python3 -m compileall -q qts-sync newsis_sidebar apps/mail deploy/ci
+python3 -B -m unittest discover -s deploy/ci -v
+python3 -B -m unittest discover -s newsis_sidebar/tests -p test_pack_units.py
+node qts-sync/test-uom.mjs
+node --check qts-sync/p0-fixture.cjs
+SYNC_DB_PASSWORD=ci docker compose -f qts-sync/compose.yaml config --quiet
+VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only docker compose -f apps/storefront/compose.yaml config --quiet
+POSTGRES_PASSWORD=ci JWT_SECRET=ci COOKIE_SECRET=ci BASE_URL=http://localhost:9000 docker compose -f apps/backend/compose.yaml config --quiet

@@ -32,7 +32,11 @@ With Chrome and uv installed, run the read-only smoke test from a second termina
 
 Root pnpm build still builds the legacy Pages site. With all workspaces installed, pnpm build:all also builds the storefront and backend. Keep production environment files, database volumes and tunnel credentials outside Git. The backend branding scripts expect /opt/medusa and a pristine original-admin build. Keep the existing Compose project names and volumes when updating services.
 
-## Storefront releases
+## Continuous delivery
+
+The [GitHub Actions pipeline](deploy/ci/README.md) verifies changes and automatically releases eligible pushes to main after staging passes. Feature branches and pull requests run checks only. The production environment keeps automatic financial posting off.
+
+## Manual storefront recovery
 
 Deploy a reviewed revision of apps/storefront and public to /opt/newsis with the same directory structure. Keep the server-local apps/storefront/.env containing VITE_MEDUSA_PUBLISHABLE_KEY. From /opt/newsis/apps/storefront run the following.
 
@@ -40,6 +44,6 @@ Deploy a reviewed revision of apps/storefront and public to /opt/newsis with the
     curl -fsS http://127.0.0.1:5176/health
     systemctl is-active cloudflared-storefront
 
-The newsis-storefront tunnel routes the apex and www to loopback port 5176. Verify https://newsis.lk/health and repeat the smoke test with https://newsis.lk as its argument. Publishing to GitHub alone does not deploy the VPS.
+The newsis-storefront tunnel routes the apex and www to loopback port 5176. Verify https://newsis.lk/health and repeat the smoke test with https://newsis.lk as its argument. For normal releases use the main branch workflow. Check active Compose overrides before any manual recovery.
 
 To roll back, redeploy the previous working storefront revision. For legacy fallback verify https://newsis-lk.pages.dev first, reattach newsis.lk and www.newsis.lk as custom domains on the newsis-lk Pages project and restore both proxied CNAMEs to newsis-lk.pages.dev. Leave API, admin, ERP and mail records unchanged.

@@ -1,0 +1,48 @@
+# Disposable test network. No host ports, external networks, site volumes or mail.
+services:
+  order-check-db:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/dbpw
+      MARIADB_DATABASE: preview
+      MARIADB_USER: preview
+      MARIADB_PASSWORD_FILE: /run/dbpw
+    volumes: [./dbpw:/run/dbpw:ro, ./init:/docker-entrypoint-initdb.d:ro]
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 3s
+      retries: 40
+  pg:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: medusa
+      POSTGRES_PASSWORD_FILE: /run/dbpw
+    volumes: [./dbpw:/run/dbpw:ro]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, medusa]
+      interval: 3s
+      retries: 40
+  queue:
+    image: redis:8.6-alpine
+  erp: &erp
+    image: ${ERP_IMAGE:?}
+    entrypoint: ["sleep","infinity"]
+    volumes:
+      - ./sites:/home/frappe/frappe-bench/sites
+      - ./code:/opt/p0:ro
+      - ./commerce.py:/home/frappe/frappe-bench/apps/newsis_sidebar/newsis_sidebar/commerce.py:ro
+  newsis-checkout-stock:
+    <<: *erp
+    entrypoint: ["env/bin/python","/opt/p0/checkout.py","preview.local"]
+  medusa-app-1:
+    image: ${BACKEND_IMAGE:?}
+    env_file: fixture.env
+    volumes: [./tools:/app/.medusa/server/tools]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      retries: 36
+networks:
+  default: {internal: true}
