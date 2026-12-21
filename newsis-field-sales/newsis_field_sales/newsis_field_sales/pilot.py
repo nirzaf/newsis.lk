@@ -14,7 +14,7 @@ WAREHOUSE = "LORRY 1 DAG - NCH"
 
 def guard():
     require(
-        frappe.local.site == "sales-pilot.local"
+        frappe.local.site in ("sales-pilot.local", "sales-test.local")
         and frappe.conf.field_sales_pilot
         and frappe.conf.mute_emails,
         "Only the isolated training site may load fixtures",
@@ -145,6 +145,8 @@ def seed_records():
             bank_account=bank.name,
             enabled=1,
             tolerance=200,
+            max_discount_bps=10000,
+            free_issue_allowed=1,
         )
     )
     settings.save()
@@ -199,6 +201,7 @@ def seed_records():
     submit(
         "Stock Entry", stock_entry_type="Material Receipt", company=COMPANY, items=items
     )
+    training_catalogue()
     return "Training data ready"
 
 
@@ -216,3 +219,52 @@ def grant_pilot_select():
         for dt in ("Customer", "Sales Invoice"):
             if not frappe.db.exists("Custom DocPerm", dict(parent=dt, role=role)):
                 add_permission(dt, role, ptype="read")
+
+
+def enable_training_prices():
+    """Explicit opt-in on the synthetic site only. Never change an operating company."""
+    guard()
+    require(frappe.session.user == "Administrator")
+    settings = frappe.get_single("Field Sales Settings")
+    require(settings.company == COMPANY and frappe.db.count("Company") == 1)
+    settings.update(dict(max_discount_bps=10000, free_issue_allowed=1))
+    settings.save()
+    return {
+        "maxDiscountBps": settings.max_discount_bps,
+        "freeIssueAllowed": bool(settings.free_issue_allowed),
+    }
+
+
+def training_catalogue():
+    """Add two synthetic products without a vehicle allocation on a training site."""
+    guard()
+    require(
+        frappe.session.user == "Administrator"
+        and frappe.db.count("Company") == 1
+        and frappe.db.exists("Company", COMPANY)
+    )
+    for sku, title, rate in (
+        ("TRAIN-004", "Training Herbal Shampoo", 320),
+        ("TRAIN-005", "Training Sample", 0),
+    ):
+        if frappe.db.exists("Item", sku):
+            continue
+        insert(
+            "Item",
+            item_code=sku,
+            item_name=title,
+            item_group="Products",
+            is_stock_item=1,
+            is_sales_item=1,
+            stock_uom="Pcs",
+            sales_uom="Pcs",
+        )
+        if rate:
+            insert(
+                "Item Price",
+                item_code=sku,
+                uom="Pcs",
+                price_list="RETAIL",
+                price_list_rate=rate,
+                valid_from=add_days(today(), -1),
+            )

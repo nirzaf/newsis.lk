@@ -12,17 +12,18 @@ from .access import (
     timestamp,
     cents,
 )
-from .catalog import catalogue, inventory
+from .catalog import inventory
 
 
 def checkin(ctx, p, record):
     gps(p)
     frappe.get_doc("Warehouse", ctx.warehouse, for_update=True)
-    opening = {r["sku"]: r["stock"] for r in catalogue(ctx, lock=True)}
+    opening = inventory(ctx.warehouse, True)
     require(
         isinstance(p.get("stock"), dict)
         and all(integer(i) >= 0 for i in p["stock"].values())
-        and opening == p["stock"],
+        and {sku: q for sku, q in opening.items() if q}
+        == {sku: q for sku, q in p["stock"].items() if q},
         "Opening stock differs from the vehicle",
     )
     day = insert(
@@ -64,13 +65,16 @@ def checkout(ctx, p, record):
     stock = inventory(ctx.warehouse, True)
     counts = p.get("stock")
     require(
-        isinstance(counts, dict) and set(counts) == set(stock),
+        isinstance(counts, dict)
+        and all(integer(q) >= 0 for q in counts.values())
+        and all(sku in counts for sku, q in stock.items() if q)
+        and all(sku in stock or q == 0 for sku, q in counts.items()),
         "Count all vehicle stock",
     )
     variance = {
         sku: integer(counts[sku]) - qty
         for sku, qty in stock.items()
-        if integer(counts[sku]) != qty
+        if counts.get(sku, 0) != qty
     }
     cash = integer(p.get("cash"))
     expected = sum(
@@ -124,6 +128,29 @@ def customer(ctx, p, record):
         customer_group=ctx.settings.customer_group,
         territory=ctx.settings.territory,
     )
+    contact_name = text(p.get("contactName"), 140, True)
+    mobile = text(p.get("mobile"), 30, True)
+    email = text(p.get("email"), 140, True)
+    if contact_name or mobile or email:
+        numbers = [
+            dict(
+                phone=phone,
+                is_primary_phone=1,
+                is_primary_mobile_no=int(phone == mobile),
+            )
+        ]
+        if mobile and mobile != phone:
+            numbers.append(dict(phone=mobile, is_primary_mobile_no=1))
+        contact = insert(
+            "Contact",
+            first_name=contact_name or name,
+            phone_nos=numbers,
+            email_ids=[dict(email_id=email, is_primary=1)] if email else [],
+            links=[dict(link_doctype="Customer", link_name=customer.name)],
+        )
+        customer.reload()
+        customer.customer_primary_contact = contact.name
+        customer.save(ignore_permissions=True)
     stop = insert(
         "Field Route Stop",
         route=ctx.route,

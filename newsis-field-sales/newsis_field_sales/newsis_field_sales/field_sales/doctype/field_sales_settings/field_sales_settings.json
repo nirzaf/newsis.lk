@@ -93,6 +93,18 @@
    "fieldname": "sms_enabled",
    "label": "Sms Enabled",
    "fieldtype": "Check"
+  },
+  {
+   "fieldname": "max_discount_bps",
+   "label": "Maximum Discount (Basis Points)",
+   "fieldtype": "Int",
+   "default": "0"
+  },
+  {
+   "fieldname": "free_issue_allowed",
+   "label": "Allow Free Issues",
+   "fieldtype": "Check",
+   "default": "0"
   }
  ],
  "field_order": [
@@ -109,10 +121,12 @@
   "tolerance",
   "retention_days",
   "enabled",
-  "sms_enabled"
+  "sms_enabled",
+  "max_discount_bps",
+  "free_issue_allowed"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-20 00:00:00.000000",
+ "modified": "2026-12-22 00:00:00.000000",
  "issingle": 1
 }

@@ -34,6 +34,7 @@ def evidence():
 class TestRoute(IntegrationTestCase):
     def setUp(self):
         pilot.guard()
+        self.assertEqual(frappe.local.site, "sales-test.local")
         frappe.db.savepoint("route_test")
         self.device = key()
         self.session_id = key()
@@ -196,6 +197,9 @@ class TestRoute(IntegrationTestCase):
         p = dict(
             name="Pilot Shop",
             phone="0000000011",
+            contactName="Pilot Contact",
+            email="shop@example.com",
+            mobile="0770000012",
             address="Test Road",
             creditLimit=999999,
             **evidence(),
@@ -204,6 +208,11 @@ class TestRoute(IntegrationTestCase):
         self.assertEqual(shop, "Pilot Shop")
         self.rejected(self.event("customer", p))
         self.assertEqual(len(v1.bootstrap(self.device)["customers"]), 3)
+        saved = next(
+            c for c in v1.bootstrap(self.device, "2")["customers"] if c["id"] == shop
+        )
+        for field in ("phone", "mobile", "address", "contactName", "email"):
+            self.assertEqual(saved[field], p[field])
         self.customer = new
         self.rejected(self.event("sale", self.sale()))
         sale_id, number = self.send("sale", self.sale(1))
@@ -378,3 +387,228 @@ class TestRoute(IntegrationTestCase):
                 frappe.db.get_value("Field Sales Notification", event, "state"),
                 "Accepted",
             )
+
+    def test_catalogue_discount_and_free(self):
+        self.assertTrue(
+            all(
+                p["discountBps"] == 0 and "maxDiscountBps" not in p
+                for p in self.data["products"]
+            )
+        )
+        data = v1.bootstrap(self.device, "2")
+        rows = {p["sku"]: p for p in data["products"]}
+        self.assertNotIn("TRAIN-004", self.stock)
+        self.assertEqual(rows["TRAIN-004"]["stock"], 0)
+        self.assertEqual(rows["TRAIN-004"]["price"], 32000)
+        self.assertTrue(rows["TRAIN-005"]["catalogOnly"])
+        self.assertEqual(rows["TRAIN-005"]["price"], 0)
+        self.assertTrue(rows[self.sku]["freeIssueAllowed"])
+        self.assertEqual(rows[self.sku]["maxDiscountBps"], 10000)
+        self.assertEqual(rows[self.sku]["discountBps"], 0)
+        self.stock.update({k: v["stock"] for k, v in rows.items()})
+        self.rejected(
+            self.event(
+                "checkin", dict(stock=self.stock | {"TRAIN-004": 1}, **evidence())
+            )
+        )
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        request = self.sale(2)
+        paid = request["lines"][0]
+        free = paid | {"qty": 1, "freeIssue": True}
+        paid["discountBps"] = 333
+        discounted = self.rate - (self.rate * 333 + 5000) // 10000
+        request.update(total=2 * discounted, lines=[paid, free], cash=0)
+        self.rejected(
+            self.event("sale", request | {"lines": [paid, free | {"qty": 49}]})
+        )
+        self.rejected(self.event("sale", request | {"lines": [paid, paid]}))
+        self.rejected(
+            self.event(
+                "sale", request | {"lines": [paid | {"discountAmount": 50}, free]}
+            )
+        )
+        self.rejected(
+            self.event("sale", request | {"lines": [paid, free | {"discountBps": 500}]})
+        )
+        event, number = self.send("sale", request)
+        self.assertEqual(v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], 47)
+        doc = frappe.get_doc("Sales Invoice", number)
+        self.assertEqual(doc.items[0].amount, 2 * discounted / 100)
+        self.assertEqual(doc.items[1].amount, 0)
+        self.assertTrue(doc.items[1].is_free_item)
+        self.assertEqual(frappe.db.count("Payment Entry"), 0)
+        request = dict(
+            invoiceId=event, sku=self.sku, qty=1, damaged=False, reason="Trial"
+        )
+        _, cn = self.send("return", request | {"freeIssue": True})
+        self.assertEqual(frappe.db.get_value("Sales Invoice", cn, "grand_total"), 0)
+        self.rejected(self.event("return", request | {"freeIssue": True}))
+        current = v1.bootstrap(self.device, "2")["invoices"][0]
+        self.assertEqual(current["id"], number)
+        self.assertTrue(current["returnEligible"])
+        self.assertEqual(current["customerId"], self.customer)
+        _, credit = self.send("return", request | {"invoiceId": current["id"]})
+        self.assertEqual(
+            frappe.db.get_value("Sales Invoice", credit, "grand_total"),
+            -discounted / 100,
+        )
+        history = v1.bootstrap(self.device, "2")["invoices"][0]
+        self.assertEqual(history["outstanding"], discounted)
+        self.assertEqual(history["paid"], 0)
+        self.assertEqual(history["returned"], {self.sku: 1, "free:" + self.sku: 1})
+        self.assertEqual(history["lines"][0]["discountBps"], 333)
+        self.assertEqual(history["lines"][1]["price"], self.rate)
+        self.assertEqual(history["lines"][1]["amount"], 0)
+        self.assertEqual(history["lines"][1]["discountBps"], 0)
+        self.assertNotIn("discountAmount", history["lines"][1])
+        self.assertTrue(history["lines"][1]["freeIssue"])
+        old = v1.bootstrap(self.device)["invoices"][0]
+        self.assertEqual(len(old["lines"]), 1)
+        self.assertEqual(old["lines"][0]["price"], discounted)
+        self.stock[self.sku] = 49
+        self.send("checkout", dict(stock=self.stock, cash=0, remark="", **evidence()))
+
+    def test_free_and_fixed(self):
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        p = self.sale(1)
+        p["lines"][0]["freeIssue"] = True
+        p["total"] = 0
+        self.rejected(self.event("sale", p))
+        _, gift = self.send("sale", p | {"cash": 0})
+        self.assertEqual(frappe.db.count("Payment Entry"), 0)
+        self.assertEqual(frappe.db.get_value("Sales Invoice", gift, "grand_total"), 0)
+        p = self.sale(2)
+        p["lines"][0]["discountAmount"] = 123
+        p["total"] = p["cash"] = 2 * (self.rate - 123)
+        _, sale = self.send("sale", p)
+        data = v1.bootstrap(self.device, "2")
+        docs = {i["id"]: i for i in data["invoices"]}
+        self.assertEqual(docs[gift]["outstanding"], 0)
+        self.assertEqual(docs[sale]["outstanding"], 0)
+        self.assertEqual(docs[sale]["lines"][0].get("discountAmount"), 123)
+        self.assertEqual(docs[sale]["lines"][0]["amount"], p["total"])
+        self.assertEqual(v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], 47)
+
+    def test_authorisation_caps(self):
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        frappe.set_user("Administrator")
+        settings = frappe.get_single("Field Sales Settings")
+        settings.max_discount_bps = 500
+        settings.free_issue_allowed = 0
+        settings.save()
+        frappe.set_user(pilot.REP_USER)
+        p = self.sale(1)
+        line = p["lines"][0]
+        for change in [
+            dict(discountBps=501),
+            dict(discountAmount=self.rate // 20 + 1),
+            dict(freeIssue=True),
+        ]:
+            delta = (
+                self.rate
+                if change.get("freeIssue")
+                else change.get("discountAmount", (self.rate * 501 + 5000) // 10000)
+            )
+            self.rejected(
+                self.event(
+                    "sale",
+                    p | dict(lines=[line | change], total=self.rate - delta, cash=0),
+                )
+            )
+        p.update(cash=0, total=self.rate - self.rate // 20)
+        line["discountAmount"] = self.rate // 20
+        self.send("sale", p)
+        self.assertEqual(v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], 49)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+
+    def test_unsupported_and_unavailable(self):
+        frappe.set_user("Administrator")
+        pilot.insert(
+            "Item",
+            item_code="TRAIN-SERVICE",
+            item_name="Training Service",
+            item_group="Products",
+            is_stock_item=0,
+            is_sales_item=1,
+            stock_uom="Pcs",
+        )
+        pilot.insert(
+            "Item Price",
+            item_code="TRAIN-SERVICE",
+            uom="Pcs",
+            price_list="RETAIL",
+            price_list_rate=90,
+        )
+        frappe.set_user(pilot.REP_USER)
+        data = v1.bootstrap(self.device, "2")
+        unsupported = next(r for r in data["products"] if r["sku"] == "TRAIN-SERVICE")
+        self.assertEqual(unsupported["price"], 9000)
+        self.assertTrue(unsupported["catalogOnly"])
+        self.assertFalse(unsupported["freeIssueAllowed"])
+        self.assertRaises(frappe.ValidationError, v1.bootstrap, self.device, "3")
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        p = self.sale(1)
+        for row in data["products"]:
+            if row["sku"] in ("TRAIN-004", "TRAIN-005", "TRAIN-SERVICE"):
+                line = p["lines"][0] | {"sku": row["sku"], "price": row["price"]}
+                self.rejected(
+                    self.event(
+                        "sale", p | dict(lines=[line], total=row["price"], cash=0)
+                    )
+                )
+        for change in (dict(discountBps=10000), dict(discountAmount=self.rate)):
+            self.rejected(
+                self.event(
+                    "sale", p | dict(lines=[p["lines"][0] | change], total=0, cash=0)
+                )
+            )
+        self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+        self.assertEqual(v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], 50)
+
+    def test_external_invoice_is_view_only(self):
+        frappe.set_user("Administrator")
+        numbers = []
+        for customer in [self.customer, "Training Shop 3"]:
+            invoice = pilot.submit(
+                "Sales Invoice",
+                company=pilot.COMPANY,
+                customer=customer,
+                currency="LKR",
+                selling_price_list="RETAIL",
+                posting_date=frappe.utils.today(),
+                due_date=frappe.utils.today(),
+                update_stock=1,
+                disable_rounded_total=1,
+                items=[
+                    dict(
+                        item_code=self.sku,
+                        qty=1,
+                        rate=self.rate / 100,
+                        warehouse=pilot.WAREHOUSE,
+                        uom="Pcs",
+                    )
+                ],
+            )
+            numbers.append(invoice.name)
+        frappe.set_user(pilot.REP_USER)
+        data = v1.bootstrap(self.device, "2")
+        self.assertEqual([i["id"] for i in data["invoices"]], numbers[:1])
+        external = data["invoices"][0]
+        self.assertFalse(external["returnEligible"])
+        self.assertEqual(external["outstanding"], self.rate)
+        self.assertNotIn("returnEligible", v1.bootstrap(self.device)["invoices"][0])
+        self.stock[self.sku] -= 2
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        self.rejected(
+            self.event(
+                "return",
+                dict(
+                    invoiceId=external["id"],
+                    sku=self.sku,
+                    qty=1,
+                    damaged=False,
+                    reason="Test",
+                ),
+            )
+        )
+        self.assertEqual(frappe.db.count("Sales Return Inspection"), 0)

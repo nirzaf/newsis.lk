@@ -110,32 +110,60 @@ def sale(ctx, p, record):
     require(type(p.get("lines")) is list and 1 <= len(p["lines"]) <= 200)
     total = 0
     items = []
+    seen = set()
     for line in p["lines"]:
         require(isinstance(line, dict))
         sku = text(line.get("sku"))
         qty = integer(line.get("qty"), 1, 100000)
-        item = prices.pop(sku, None)
+        free = line.get("freeIssue", False)
         require(
-            item and item["stock"] >= qty, "Insufficient vehicle stock or repeated SKU"
+            type(free) is bool and (sku, free) not in seen,
+            "Repeated or invalid sale line",
         )
+        seen.add((sku, free))
+        item = prices.get(sku)
         require(
-            integer(line.get("price"), 1) == item["price"]
-            and integer(line.get("discountBps")) == item["discountBps"]
+            item and not item["catalogOnly"] and item["stock"] >= qty,
+            "Insufficient vehicle stock or unsupported product",
+        )
+        item["stock"] -= qty
+        price = integer(line.get("price"), 1)
+        bps = integer(line.get("discountBps"), 0, 9999)
+        fixed = integer(line.get("discountAmount", 0))
+        require(
+            price == item["price"]
             and integer(line.get("taxBps")) == item["taxBps"]
             and not line.get("batch"),
             "Pricing changed or requires review",
         )
-        total += qty * item["price"]
+        require(
+            not (fixed and bps)
+            and bps <= item["maxDiscountBps"]
+            and fixed * 10000 <= item["maxDiscountBps"] * price,
+            "Discount not approved",
+        )
+        require(
+            not free or (item["freeIssueAllowed"] and not fixed and not bps),
+            "Free issue not approved",
+        )
+        discount = fixed or (price * bps + 5000) // 10000
+        rate = 0 if free else price - discount
+        require(free or rate > 0, "Paid price must remain positive")
+        total += qty * rate
         items.append(
             dict(
                 item_code=sku,
                 qty=qty,
-                rate=money(item["price"]),
+                price_list_rate=money(price),
+                rate=money(rate),
+                discount_amount=money(price if free else discount),
+                discount_percentage=100 if free else bps / 100,
+                is_free_item=int(free),
                 warehouse=ctx.warehouse,
                 uom=item["unit"],
             )
         )
-    require(total == integer(p.get("total"), 1), "Invalid invoice total")
+    require(total == integer(p.get("total")), "Invalid invoice total")
     cash = integer(p.get("cash"), 0, total)
     company = ctx.settings.company
     if cash < total:
@@ -168,6 +196,8 @@ def sale(ctx, p, record):
             and row.item_code == item["item_code"]
             and row.warehouse == ctx.warehouse
             and cents(row.rate) == cents(item["rate"])
+            and cents(row.amount) == cents(item["rate"]) * item["qty"]
+            and bool(row.is_free_item) == bool(item["is_free_item"])
             for row, item in zip(doc.items, items)
         ),
         "ERP invoice differs from submitted pricing",
@@ -257,13 +287,19 @@ def credit_note(ctx, p, record):
         ),
         "Return requires manager review",
     )
-    lines = [line for line in doc.items if line.item_code == sku]
+    free = p.get("freeIssue", False)
+    require(type(free) is bool)
+    lines = [
+        line
+        for line in doc.items
+        if line.item_code == sku and bool(line.is_free_item) == free
+    ]
     require(len(lines) == 1 and lines[0].warehouse == ctx.warehouse)
     line = lines[0]
     qty = integer(p.get("qty"), 1, line.qty)
     returned = frappe.get_all(
         "Sales Return Inspection",
-        filters={"invoice": doc.name, "item_code": sku},
+        filters={"invoice": doc.name, "item_code": sku, "free_issue": int(free)},
         pluck="qty",
     )
     require(sum(returned) + qty <= line.qty, "Return exceeds remaining quantity")
@@ -295,6 +331,7 @@ def credit_note(ctx, p, record):
         posting_date=today(),
         is_return=1,
         return_against=doc.name,
+        update_outstanding_for_self=int(cents(doc.outstanding_amount) <= 0),
         update_stock=1,
         disable_rounded_total=1,
         items=[
@@ -303,6 +340,10 @@ def credit_note(ctx, p, record):
                 qty=-qty,
                 uom=line.uom,
                 rate=line.rate,
+                is_free_item=int(free),
+                price_list_rate=line.price_list_rate,
+                discount_amount=line.discount_amount,
+                discount_percentage=line.discount_percentage,
                 warehouse=warehouse,
                 sales_invoice_item=line.name,
             )
@@ -311,7 +352,8 @@ def credit_note(ctx, p, record):
     require(
         note.items[0].warehouse == warehouse
         and note.items[0].stock_qty == -qty
-        and cents(note.grand_total) == -qty * cents(line.rate)
+        and bool(note.items[0].is_free_item) == free
+        and cents(note.grand_total) == (0 if free else -qty * cents(line.rate))
     )
     inspection = insert(
         "Sales Return Inspection",
@@ -322,6 +364,7 @@ def credit_note(ctx, p, record):
         qty=qty,
         reason=text(p.get("reason"), 500),
         damaged=int(damaged),
+        free_issue=int(free),
         warehouse=warehouse,
     )
     if damaged:

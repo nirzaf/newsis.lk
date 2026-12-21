@@ -75,8 +75,9 @@ def device_status(deviceId: str, status: str):
 
 
 @frappe.whitelist(methods=["GET"])
-def bootstrap(deviceId: str):
-    return catalog.download(scope(deviceId))
+def bootstrap(deviceId: str, pricingVersion: str = "1"):
+    require(pricingVersion in ("1", "2"))
+    return catalog.download(scope(deviceId), pricingVersion == "2")
 
 
 @frappe.whitelist(methods=["POST"])

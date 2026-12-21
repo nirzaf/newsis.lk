@@ -92,23 +92,46 @@ def inventory(warehouse, lock=False):
     }
 
 
-def catalogue(ctx, lock=False, customer=None):
+def catalogue(ctx, lock=False, customer=None, full=True):
     stock = inventory(ctx.warehouse, lock)
-    if not stock:
-        return []
+    settings = ctx.settings
     require(
         frappe.db.exists(
             "Price List",
-            dict(name=ctx.settings.price_list, enabled=1, selling=1, currency="LKR"),
+            dict(name=settings.price_list, enabled=1, selling=1, currency="LKR"),
         )
     )
+    filters = dict(is_sales_item=1, disabled=0)
+    if not full:
+        if not stock:
+            return []
+        filters["name"] = ["in", list(stock)]
+    items = frappe.get_all(
+        "Item",
+        filters=filters,
+        fields=[
+            "name",
+            "item_name",
+            "stock_uom",
+            "image",
+            "item_group",
+            "is_stock_item",
+            "has_variants",
+            "has_batch_no",
+            "has_serial_no",
+            "end_of_life",
+        ],
+        order_by="name",
+    )
+    if not items:
+        return []
+    names = [i.name for i in items]
     prices = defaultdict(list)
-    for p in frappe.get_all(
+    current = getdate(today())
+    for row in frappe.get_all(
         "Item Price",
         filters=dict(
-            price_list=ctx.settings.price_list,
-            item_code=["in", list(stock)],
-            currency="LKR",
+            price_list=settings.price_list, item_code=["in", names], currency="LKR"
         ),
         fields=[
             "item_code",
@@ -123,79 +146,81 @@ def catalogue(ctx, lock=False, customer=None):
         order_by="valid_from desc",
     ):
         if (
-            (p.customer and p.customer != customer)
-            or p.batch_no
-            or (p.packing_unit or 0) > 1
+            (row.customer and row.customer != customer)
+            or row.batch_no
+            or (row.packing_unit or 0) > 1
         ):
             continue
-        if (p.valid_from and p.valid_from > getdate()) or (
-            p.valid_upto and p.valid_upto < getdate()
+        if (row.valid_from and row.valid_from > current) or (
+            row.valid_upto and row.valid_upto < current
         ):
             continue
-        prices[p.item_code].append(p)
+        prices[row.item_code].append(row)
     barcodes = {
         b.parent: b.barcode
         for b in frappe.get_all(
             "Item Barcode",
-            filters={"parent": ["in", list(stock)]},
+            filters={"parent": ["in", names]},
             fields=["parent", "barcode"],
             order_by="idx desc",
         )
     }
     rows = []
-    for item in frappe.get_all(
-        "Item",
-        filters=dict(
-            name=["in", list(stock)],
-            is_stock_item=1,
-            is_sales_item=1,
-            has_variants=0,
-            disabled=0,
-            has_batch_no=0,
-            has_serial_no=0,
-        ),
-        fields=["name", "stock_uom", "image", "item_name", "item_group", "end_of_life"],
-        order_by="name",
-    ):
-        if item.stock_uom not in ("Pcs", "Nos") or (
-            item.end_of_life and item.end_of_life < getdate(today())
-        ):
-            continue
+    for item in items:
         active = [p for p in prices[item.name] if p.uom == item.stock_uom]
-        specific = [p for p in active if p.customer]
-        active = specific or active
-        if (
-            not active
-            or cents(active[0].price_list_rate) <= 0
-            or (len(active) > 1 and active[0].valid_from == active[1].valid_from)
-        ):
-            require(not stock[item.name], "Missing or ambiguous vehicle price")
+        active = [p for p in active if p.customer] or active
+        ambiguous = len(active) > 1 and active[0].valid_from == active[1].valid_from
+        price = (
+            max(0, cents(active[0].price_list_rate)) if active and not ambiguous else 0
+        )
+        eligible = bool(
+            price
+            and item.is_stock_item
+            and not item.has_variants
+            and not item.has_batch_no
+            and not item.has_serial_no
+            and item.stock_uom in ("Pcs", "Nos")
+            and (not item.end_of_life or item.end_of_life >= current)
+        )
+        if not eligible and not full:
             continue
         row = dict(
             sku=item.name,
             name=item.item_name,
             unit=item.stock_uom,
             group=item.item_group,
-            stock=stock[item.name],
-            price=cents(active[0].price_list_rate),
+            stock=stock.get(item.name, 0),
+            price=price,
             discountBps=0,
             taxBps=0,
         )
+        if full:
+            row.update(
+                catalogOnly=not eligible,
+                maxDiscountBps=(settings.max_discount_bps or 0) if eligible else 0,
+                freeIssueAllowed=bool(eligible and settings.free_issue_allowed),
+            )
         if item.image and item.image.startswith("/files/"):
             row["image"] = item.image
         if item.name in barcodes:
             row["barcode"] = barcodes[item.name]
         rows.append(row)
-    require(
-        not any(
-            qty and sku not in {p["sku"] for p in rows} for sku, qty in stock.items()
-        ),
-        "Unsupported unit, batch, serial or disabled product on vehicle",
-    )
     return rows
 
 
-def download(ctx):
+def linked(records, field, doctype, fields):
+    keys = list({row[field] for row in records.values() if row.get(field)})
+    if not keys:
+        return {}
+    return {
+        d.name: d
+        for d in frappe.get_all(
+            doctype, filters={"name": ["in", keys]}, fields=["name", *fields]
+        )
+    }
+
+
+def customers(ctx, full):
     stops = frappe.get_all(
         "Field Route Stop",
         filters={"route": ctx.route},
@@ -203,98 +228,272 @@ def download(ctx):
         order_by="shop_name",
     )
     ids = [s.customer for s in stops]
-    active = (
-        set(
-            frappe.get_all(
-                "Customer", filters={"name": ["in", ids], "disabled": 0}, pluck="name"
-            )
-        )
-        if ids
-        else set()
-    )
-    company = ctx.settings.company
-    due = balances(company, ids)
-    limits = credit(company, ids)
-    customers = []
-    for s in stops:
-        if s.customer not in active:
-            continue
-        entry = dict(
-            id=s.customer,
-            name=s.shop_name,
-            phone=s.phone or "",
-            address=s.address or "",
-            creditLimit=limits.get(s.customer, 0),
-            outstanding=due[s.customer],
-        )
-        if s.lat or s.lng:
-            entry.update(latitude=s.lat, longitude=s.lng)
-        customers.append(entry)
-    docs = (
-        frappe.get_all(
-            "Sales Invoice",
-            filters={
-                "company": company,
-                "customer": ["in", list(active)],
-                "currency": "LKR",
-                "docstatus": 1,
-                "is_return": 0,
-            },
+    if not ids:
+        return []
+    records = {
+        r.name: r
+        for r in frappe.get_all(
+            "Customer",
+            filters={"name": ["in", ids], "disabled": 0},
             fields=[
                 "name",
-                "customer",
-                "creation",
-                "grand_total",
-                "outstanding_amount",
+                "customer_name",
+                "customer_primary_contact",
+                "customer_primary_address",
+                "mobile_no",
+                "email_id",
             ],
-            order_by="creation desc",
         )
-        if active
-        else []
+    }
+    contacts = (
+        linked(
+            records,
+            "customer_primary_contact",
+            "Contact",
+            ["full_name", "mobile_no", "phone", "email_id"],
+        )
+        if full
+        else {}
     )
+    addresses = (
+        linked(
+            records,
+            "customer_primary_address",
+            "Address",
+            [
+                "address_line1",
+                "address_line2",
+                "city",
+                "state",
+                "pincode",
+                "country",
+                "phone",
+                "email_id",
+            ],
+        )
+        if full
+        else {}
+    )
+    due = balances(ctx.settings.company, list(records))
+    limits = credit(ctx.settings.company, list(records))
+    entries = []
+    for stop in stops:
+        doc = records.get(stop.customer)
+        if not doc:
+            continue
+        entry = dict(
+            id=stop.customer,
+            name=stop.shop_name,
+            phone=stop.phone or "",
+            address=stop.address or "",
+            creditLimit=limits.get(stop.customer, 0),
+            outstanding=due[stop.customer],
+        )
+        if full:
+            person = contacts.get(doc.customer_primary_contact, frappe._dict())
+            address = addresses.get(doc.customer_primary_address, frappe._dict())
+            formatted = ", ".join(
+                v
+                for v in (
+                    address.address_line1,
+                    address.address_line2,
+                    address.city,
+                    address.state,
+                    address.pincode,
+                    address.country,
+                )
+                if v
+            )
+            entry.update(
+                name=doc.customer_name or stop.shop_name,
+                contactName=person.full_name or "",
+                email=person.email_id or doc.email_id or address.email_id or "",
+                mobile=person.mobile_no or doc.mobile_no or stop.phone or "",
+                phone=person.phone
+                or stop.phone
+                or address.phone
+                or person.mobile_no
+                or "",
+                address=formatted or stop.address or "",
+            )
+        if stop.lat or stop.lng:
+            entry.update(latitude=stop.lat, longitude=stop.lng)
+        entries.append(entry)
+    return entries
+
+
+def history_line(row, full):
+    rate = cents(row.rate)
+    if not full:
+        if (
+            row.is_free_item
+            or rate <= 0
+            or not 0 < row.qty <= 100000
+            or int(row.qty) != row.qty
+        ):
+            return None
+        return dict(sku=row.item_code, qty=row.qty, price=rate, discountBps=0, taxBps=0)
+    price = max(0, cents(row.price_list_rate), rate)
+    free = bool(row.is_free_item)
+    discount = 0 if free else max(0, price - rate)
+    bps = round((row.discount_percentage or 0) * 100)
+    if free or not 0 < bps < 10000 or (price * bps + 5000) // 10000 != discount:
+        bps = 0
+    line = dict(
+        sku=row.item_code,
+        itemName=row.item_name,
+        unit=row.uom,
+        qty=row.qty,
+        price=price,
+        discountBps=bps,
+        taxBps=0,
+        freeIssue=free,
+        amount=cents(row.amount),
+    )
+    if discount and not bps:
+        line["discountAmount"] = discount
+    return line
+
+
+def history(ctx, active, full):
+    company = ctx.settings.company
+    if not active:
+        return []
+    docs = frappe.get_all(
+        "Sales Invoice",
+        filters=dict(
+            company=company,
+            customer=["in", active],
+            currency="LKR",
+            docstatus=1,
+            is_return=0,
+        ),
+        fields=[
+            "name",
+            "customer",
+            "creation",
+            "grand_total",
+            "rounded_total",
+            "outstanding_amount",
+            "selling_price_list",
+            "update_stock",
+        ],
+        order_by="creation desc",
+    )
+    if not docs:
+        return []
     lines = defaultdict(list)
     returned = defaultdict(lambda: defaultdict(int))
-    if docs:
-        invoice_ids = [r.name for r in docs]
-        for line in frappe.get_all(
-            "Sales Invoice Item",
-            filters={"parent": ["in", invoice_ids]},
-            fields=["parent", "item_code", "qty", "rate"],
-        ):
-            lines[line.parent].append(
-                dict(
-                    sku=line.item_code,
-                    qty=line.qty,
-                    price=cents(line.rate),
-                    discountBps=0,
-                    taxBps=0,
-                )
+    ids = [r.name for r in docs]
+    eligible = (
+        set(
+            frappe.get_all(
+                "Mobile Sync Transaction",
+                filters=dict(
+                    kind="sale",
+                    state="Synced",
+                    warehouse=ctx.warehouse,
+                    reference=["in", ids],
+                ),
+                pluck="reference",
             )
-        for row in frappe.get_all(
-            "Sales Return Inspection",
-            filters={"invoice": ["in", invoice_ids]},
-            fields=["invoice", "item_code", "qty"],
-        ):
-            returned[row.invoice][row.item_code] += row.qty
-    invoices = [
-        dict(
-            id=r.name,
-            reference=r.name,
-            customerId=r.customer,
-            createdAt=iso(r.creation),
-            total=cents(r.grand_total),
-            paid=cents(r.grand_total) - cents(r.outstanding_amount),
-            lines=lines[r.name],
-            returned=returned[r.name],
         )
-        for r in docs
-    ]
+        if full
+        else set()
+    )
+    for row in frappe.get_all(
+        "Sales Invoice Item",
+        filters={"parent": ["in", ids]},
+        fields=[
+            "parent",
+            "item_code",
+            "item_name",
+            "warehouse",
+            "uom",
+            "price_list_rate",
+            "rate",
+            "amount",
+            "qty",
+            "discount_percentage",
+            "is_free_item",
+        ],
+        order_by="idx asc",
+    ):
+        if row.warehouse != ctx.warehouse:
+            eligible.discard(row.parent)
+        line = history_line(row, full)
+        if line:
+            lines[row.parent].append(line)
+    credits = defaultdict(int)
+    notes = {
+        d.name: d
+        for d in frappe.get_all(
+            "Sales Invoice",
+            filters=dict(
+                company=company,
+                customer=["in", active],
+                docstatus=1,
+                is_return=1,
+                return_against=["in", ids],
+                currency="LKR",
+            ),
+            fields=[
+                "name",
+                "return_against",
+                "grand_total",
+                "rounded_total",
+                "update_outstanding_for_self",
+            ],
+        )
+    }
+    if notes:
+        for d in notes.values():
+            if not d.update_outstanding_for_self:
+                credits[d.return_against] += abs(
+                    cents(d.rounded_total or d.grand_total)
+                )
+        for row in frappe.get_all(
+            "Sales Invoice Item",
+            filters={"parent": ["in", list(notes)]},
+            fields=["parent", "item_code", "qty", "is_free_item"],
+        ):
+            if not full and (row.is_free_item or int(row.qty) != row.qty):
+                continue
+            code = ("free:" if row.is_free_item else "") + row.item_code
+            returned[notes[row.parent].return_against][code] += abs(row.qty)
+    result = []
+    for row in docs:
+        total = cents(row.rounded_total or row.grand_total)
+        outstanding = cents(row.outstanding_amount)
+        entry = dict(
+            id=row.name,
+            reference=row.name,
+            customerId=row.customer,
+            createdAt=iso(row.creation),
+            total=total,
+            paid=max(0, min(total, total - outstanding - credits[row.name])),
+            lines=lines[row.name],
+            returned=returned[row.name],
+        )
+        if full:
+            entry["outstanding"] = outstanding
+            entry["returnEligible"] = bool(
+                row.name in eligible
+                and row.update_stock
+                and row.selling_price_list == ctx.settings.price_list
+            )
+        result.append(entry)
+    return result
+
+
+def download(ctx, full=False):
+    directory = customers(ctx, full)
     return dict(
         user=ctx.user,
         salesperson=ctx.salesperson,
         route=ctx.route,
         warehouse=ctx.warehouse,
-        customers=customers,
-        products=catalogue(ctx),
-        invoices=invoices,
+        customers=directory,
+        products=catalogue(ctx, full=full),
+        invoices=history(ctx, [r["id"] for r in directory], full),
     )

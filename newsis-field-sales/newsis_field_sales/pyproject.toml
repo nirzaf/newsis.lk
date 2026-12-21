@@ -1,6 +1,6 @@
 [project]
 name = "newsis_field_sales"
-version = "0.1.0"
+version = "0.2.0"
 description = "NEWSIS route operations for ERPNext 16"
 authors = [{name="NEWSIS"}]
 requires-python = ">=3.14"
