@@ -13,6 +13,18 @@ def test_areas():
         assert [a["key"] for a in areas] == ["sales","accounts"]
         assert len(areas[0]["links"]) == 1
         assert page.build_areas({"System Manager"},True,[],lambda dt: False)[0]["key"] == "account"
+        staff = page.build_areas({"Employee","Desk User"}, True, [], lambda dt: True, employee=True)
+        assert [a["key"] for a in staff] == ["employee", "work"]
+        assert all(link["url"].startswith("/hrms") for link in staff[0]["links"])
+        assert page.build_areas({"Employee"}, False, [], lambda dt: True)[0]["key"] == "account"
+        assert page.build_areas({"Employee Self Service"}, False, [], lambda dt: False, employee=True)[0]["key"] == "employee"
+        mixed = page.build_areas({"Employee", "Accounts User"}, True, [], lambda dt: True, employee=True)
+        assert "payroll" not in [a["key"] for a in mixed]
+        hr = page.build_areas({"HR Manager"}, True, [], lambda dt: True)
+        assert [a["key"] for a in hr] == ["hr", "leave", "attendance", "payroll"]
+        approvals = page.build_areas({"Leave Approver"}, True, [], lambda dt: dt == "Leave Application")
+        assert [a["key"] for a in approvals] == ["leave"]
+        assert [a["key"] for a in page.build_areas({"Accounts User"},True,[],lambda dt: dt=="Sales Invoice")] == ["accounts"]
         menu = [Obj(role="Customer",enabled=True,title="Orders",route="/orders"),
                 Obj(role="Customer",enabled=False,title="Issues",route="/issues"),
                 Obj(role="Supplier",enabled=True,title="Purchase Orders",route="/purchase-orders")]

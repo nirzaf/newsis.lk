@@ -20,7 +20,10 @@ AREAS = (
     ("factory", "Manufacturing", "Manufacturing Manager|Manufacturing User", "Work Order|Production Plan|Job Card|BOM|Workstation|Stock Entry"),
     ("quality", "Quality", "Quality Manager", "Quality Inspection|Quality Review|Quality Goal|Quality Procedure"),
     ("delivery", "Delivery", "Delivery Manager|Delivery User|Fulfillment User|Fleet Manager", "Delivery Note|Delivery Trip|Shipment|Driver|Vehicle"),
-    ("hr", "People", "HR Manager|HR User", "Employee|Department|Designation|Branch"),
+    ("hr", "People", "HR Manager|HR User", "Employee|Department|Designation|Branch|Employment Type|Employee Onboarding"),
+    ("leave", "Leave", "HR Manager|HR User|Leave Approver", "Leave Application|Leave Allocation|Leave Policy Assignment|Leave Type|Leave Policy|Leave Period|Holiday List|Holiday List Assignment"),
+    ("attendance", "Attendance", "HR Manager|HR User|Shift Request Approver", "Attendance|Attendance Request|Employee Checkin|Shift Assignment|Shift Request|Shift Type"),
+    ("payroll", "Payroll", "HR Manager|HR User|Payroll Manager|Payroll User", "Payroll Entry|Salary Slip|Salary Structure Assignment|Salary Structure|Salary Component|Payroll Period|Additional Salary"),
     ("projects", "Projects", "Projects Manager|Projects User", "Project|Task|Timesheet|Activity Type"),
     ("support", "Support", "Support Team|Maintenance Manager|Maintenance User", "Issue|Maintenance Visit|Maintenance Schedule|Warranty Claim"),
     ("web", "Website", "Website Manager|Newsletter Manager", "Web Page|Blog Post|Newsletter|Email Group"),
@@ -28,7 +31,7 @@ AREAS = (
 )
 
 
-def build_areas(roles, desk, portal_items, readable):
+def build_areas(roles, desk, portal_items, readable, employee=False):
     areas = []
     if desk:
         for key, title, required, documents in AREAS:
@@ -38,6 +41,15 @@ def build_areas(roles, desk, portal_items, readable):
                      for dt in documents.split("|") if readable(dt)]
             if links:
                 areas.append(dict(key=key, title=title, links=links))
+    if employee:
+        personal = dict(key="employee", title="My HR", links=[
+            dict(title="My leave", url="/hrms/dashboard/leaves"),
+            dict(title="My attendance", url="/hrms/dashboard/attendance"),
+            dict(title="My payslips", url="/hrms/dashboard/salary-slips"),
+            dict(title="Employee self-service", url="/hrms"),
+        ])
+        pos = next((i for i, a in enumerate(areas) if a["key"] == "work"), len(areas))
+        areas.insert(pos, personal)
     for role in ("Customer", "Supplier"):
         if role not in roles:
             continue
@@ -65,7 +77,9 @@ def get_context(context):
     def readable(dt):
         return frappe.db.exists("DocType", dt, cache=True) and frappe.has_permission(dt, "read")
 
-    areas = build_areas(roles, desk, menu, readable)
+    employee = (roles.intersection({"Employee", "Employee Self Service"}) and "hrms" in frappe.get_installed_apps()
+                and frappe.db.exists("Employee", {"user_id": frappe.session.user, "status": "Active"}))
+    areas = build_areas(roles, desk, menu, readable, employee)
     active = next((a for a in areas if a["key"] == frappe.form_dict.get("area")), areas[0])
     stats, recent = [], []
     for link in active["links"][:3]:

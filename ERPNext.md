@@ -17,7 +17,7 @@ Verified over SSH on 21 December 2026. Capacity figures are rounded as reported 
 | Server time zone | `Etc/UTC` (ERPNext uses `Asia/Colombo`) |
 | Administration | SSH on TCP 22 with an authorized key |
 | Docker | Active and enabled at boot |
-| Container images | `newsis/erpnext:v16.64.0-portal3`, `mariadb:11.8`, `redis:8.6-alpine` |
+| Container images | `newsis/erpnext:v16.64.0-hrms3`, `mariadb:11.8`, `redis:8.6-alpine` |
 | Network controls | UFW inactive. Provider firewall rules were not verified. |
 
 ERPNext publishes only the loopback frontend port. MariaDB and Redis have no published host ports. The Compose files are under `/opt/erpnext`, including the local override `private.yaml`. The Cloudflare Tunnel configuration is at `/etc/cloudflared/newsis.yml`. Keep SSH keys, tunnel credentials, environment files and site configuration out of Git.
@@ -51,11 +51,21 @@ The default portal landing page is [My dashboard](https://portal.newsis.lk/newsi
 | Stock roles, Item Manager, QTS Catalog Reader | Inventory and/or Catalogue |
 | Accounts roles, Auditor, Purchase roles | Accounts and/or Purchasing |
 | Manufacturing, Quality, Delivery, Fleet or Fulfillment roles | Manufacturing, Quality and/or Delivery |
-| HR, Projects, Support, Maintenance or Website roles | People, Projects, Support and/or Website |
+| HR Manager or HR User | People, Leave, Attendance and permitted Payroll documents |
+| Leave Approver or Shift Request Approver | Leave or Attendance according to document permissions |
+| Payroll roles | Payroll where permitted |
+| Employee or Employee Self Service linked to an active Employee record | My HR with leave, attendance and payslips |
+| Projects, Support, Maintenance or Website roles | Projects, Support and/or Website |
 | Desk User or Employee with Desk access | My work |
 | Customer or Supplier | Enabled role-specific links from Portal Settings |
 
 Desk links require read access. Counts reflect the first three visible document types. Recent records come from the first nonempty one. My open tasks counts open assignments to the current user. Website accounts never receive Desk links. The fallback is My account. Native ERPNext permissions remain authoritative in Desk and on document routes. No role is granted automatically by this customization.
+
+### Frappe HR
+
+Frappe HR v16.61.0 runs on the same site as ERPNext. Staff sign in at https://portal.newsis.lk/newsis. To enable My HR, link each active Employee to their own user and verify the Employee or Employee Self Service role. Check employee-level permissions before issuing access. Assign approval roles and approvers separately.
+
+Payroll Entry and Salary Structure default to Monthly for Newsis (NCH, LKR). Runs are manual. Automatic salary slip emails are disabled. Before using live payroll, review pay components, accounts, deductions, salary structures and effective assignments. Confirm weekly days off, holidays and hours before assigning calendars or shifts. Set leave types, policies, periods and allocations from approved company rules. Installation does not allocate leave or create staff records.
 
 ### Private administration
 
