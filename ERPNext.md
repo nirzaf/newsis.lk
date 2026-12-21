@@ -2,6 +2,26 @@
 
 NEWSIS CEYLON HERBAL (PVT)LTD uses ERPNext for manufacturing, retail and wholesale. This branch contains the custom Frappe app and UI previews. The database, uploaded business files, deployment credentials and backups are stored separately.
 
+## Hostinger VPS
+
+Verified over SSH on 21 December 2026. Capacity figures are rounded as reported by the guest OS.
+
+| Property | Value |
+| --- | --- |
+| Hostname | `srv2293778.hstgr.cloud` |
+| Public IPv4 | `191.215.58.114` on `eth0`, matching the hostname's DNS A record |
+| Operating system | Ubuntu 26.04.1 LTS, Linux `7.0.0-48-generic` |
+| Compute | KVM, x86_64, 4 vCPUs |
+| Memory | 15 GiB visible to Ubuntu, no swap configured |
+| Storage | 200 GiB virtual disk, 193 GiB ext4 root filesystem on `/dev/sda1`, 183 GiB available at the check |
+| Server time zone | `Etc/UTC` (ERPNext uses `Asia/Colombo`) |
+| Administration | SSH on TCP 22 with an authorized key |
+| Docker | Active and enabled at boot |
+| Container images | `newsis/erpnext:v16.64.0-sidebar4`, `mariadb:11.8`, `redis:8.6-alpine` |
+| Network controls | UFW inactive. Provider firewall rules were not verified. |
+
+ERPNext publishes only the loopback frontend port. MariaDB and Redis have no published host ports. The Compose files are under `/opt/erpnext`, including the local override `private.yaml`. The Cloudflare Tunnel configuration is at `/etc/cloudflared/newsis.yml`. Keep SSH keys, tunnel credentials, environment files and site configuration out of Git.
+
 ## Access and service status
 
 At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long-running Compose services were running. Public HTTPS access is pending.
