@@ -1,0 +1,26 @@
+# NEWSIS Field Sales
+
+Open [the training site](https://sales.newsis.lk). **Try a sample route** works without an account. It keeps practice records on this device. Use only synthetic data. The separate ERP-backed training route needs a pilot login and manager approval. A receipt from this build has no commercial value.
+
+- [Current status and remaining work](IMPLEMENTATION_STATUS.md)
+- [Acceptance tests and workbook mapping](REQUIREMENTS_TRACEABILITY.md)
+- [Architecture and recovery model](ARCHITECTURE.md)
+- [Salesperson and manager guide](docs/OPERATIONS.md)
+- [Android build, hardware and test report](docs/ANDROID.md)
+- [ERP installation, permissions and API](newsis_field_sales/README.md)
+- [Release and rollback](docs/DEPLOYMENT.md)
+
+## Local web checks
+
+Use Bun 1.5.0 and Node 24 or a compatible later release. Run from this directory.
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun run lint
+bun run test
+bun run build
+bunx playwright test
+```
+
+The browser suite starts the local Vite server on port 4317. It expects Chrome locally and Playwright Chromium on CI. Run `bun run dev` for manual checks. The local server does not proxy login to an ERP site. Only `dist/client` is bundled or published. Use the dedicated isolated site for real authentication tests. Check [the Android guide](docs/ANDROID.md) before installing any APK.

@@ -1,0 +1,58 @@
+name: newsis-field
+x-backend: &backend
+  image: newsis/erpnext:v16.64.0-hrms3-tiles1
+  restart: unless-stopped
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - ./newsis_field_sales:/home/frappe/frappe-bench/apps/newsis_field_sales:ro
+  environment:
+    PYTHONPATH: /home/frappe/frappe-bench/apps/newsis_field_sales
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_started}
+  networks: [field]
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/dbpw
+    secrets: [dbpw]
+    command: [--character-set-server=utf8mb4,--collation-server=utf8mb4_unicode_ci]
+    volumes: [db:/var/lib/mysql]
+    networks: [field]
+    healthcheck:
+      test: ["CMD","healthcheck.sh","--connect","--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:8.6-alpine
+    command: [redis-server,--appendonly,"yes"]
+    restart: unless-stopped
+    volumes: [queue:/data]
+    networks: [field]
+  backend:
+    <<: *backend
+  worker:
+    <<: *backend
+    command: [bench,worker,--queue,"short,default,long"]
+  scheduler:
+    <<: *backend
+    command: [bench,schedule]
+  web:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    volumes: [./site:/usr/share/nginx/html:ro, ./sales.conf:/etc/nginx/conf.d/default.conf:ro]
+    networks: [field,edge]
+    ports: ["127.0.0.1:8270:80"]
+networks:
+  field: {internal: true}
+  edge: {}
+secrets:
+  dbpw:
+    file: ./private/dbpw
+volumes:
+  db:
+  sites:
+  queue:

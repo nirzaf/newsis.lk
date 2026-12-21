@@ -1,0 +1,6 @@
+tunnel: TUNNEL_ID
+credentials-file: /opt/newsis-field/private/tunnel.json
+ingress:
+  - hostname: sales.newsis.lk
+    service: http://127.0.0.1:8270
+  - service: http_status:404

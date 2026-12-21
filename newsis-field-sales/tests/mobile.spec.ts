@@ -128,6 +128,7 @@ test('new customers need unique details, photo and GPS before billing', async ({
   await demo(page)
   await click(/^Check in$/)
   await attendance(page)
+  await page.context().setOffline(true)
   await click(/Add customer/)
   await page.getByLabel('Business name').fill('Hilltop Salon')
   await page.getByLabel('Contact phone').fill('0000000101')
