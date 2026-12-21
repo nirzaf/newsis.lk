@@ -1,0 +1,133 @@
+/* Keep native buttons, accessible names, utility controls and scrolling. */
+.dock .dock-items .dock-item {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 46px;
+    border-radius: 13px;
+}
+:is(.dock-items, .desk-mobile-sheet-dock-item) .dock-item-icon:has(svg),
+.desk-mobile-sheet-dock-item.active .dock-item-icon:has(svg),
+.onboarding-step-head .step-icon:has(use[href$="-soft"]) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--tile, #52659b) 76%, white), var(--tile, #52659b) 75%);
+    box-shadow: inset 0 1px 1px #fff4, 0 2px 3px #0002;
+}
+:is(.dock-items .dock-item, .desk-mobile-sheet-dock-item) .dock-item-icon svg.icon,
+.onboarding-step-head .step-icon:has(use[href$="-soft"]) svg.icon {
+    --icon-stroke: white;
+    width: 24px;
+    height: 24px;
+    color: white;
+    stroke: currentColor;
+}
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-sliders-soft"]) { --tile: #6245da; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-calculator-soft"]) { --tile: #008762; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-storefront-soft"]) { --tile: #df5c0b; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-shopping-cart-soft"]) { --tile: #2072da; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-shelf-rack-soft"]) { --tile: #9c42c6; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-factory-soft"]) { --tile: #146d89; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-gantt-chart-soft"]) { --tile: #d33e71; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-asset-hand-soft"]) { --tile: #4a55c9; }
+:is(.dock-items .dock-item-icon, .desk-mobile-sheet-dock-item .dock-item-icon, .onboarding-step-head .step-icon):has(use[href="#icon-quality-seal-soft"]) { --tile: #008c83; }
+
+/* Additional workspaces inherit a varied palette unless their icon has a named color. */
+.sidebar-items .sidebar-item-container:nth-child(6n+1) { --ink: #286bd6; }
+.sidebar-items .sidebar-item-container:nth-child(6n+2) { --ink: #7540c5; }
+.sidebar-items .sidebar-item-container:nth-child(6n+3) { --ink: #007e72; }
+.sidebar-items .sidebar-item-container:nth-child(6n+4) { --ink: #ae5209; }
+.sidebar-items .sidebar-item-container:nth-child(6n+5) { --ink: #c33568; }
+.sidebar-items .sidebar-item-container:nth-child(6n) { --ink: #087caa; }
+
+/* Scope row sizing to workspace links with icons, excluding disclosure controls. */
+.body-sidebar .sidebar-items .standard-sidebar-item:has(> .item-anchor > .sidebar-item-icon svg),
+.body-sidebar .sidebar-items .standard-sidebar-item > .item-anchor:has(> .sidebar-item-icon svg) {
+    min-height: 43px;
+    border-radius: 10px;
+}
+.body-sidebar .sidebar-items .item-anchor .sidebar-item-icon:has(svg) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 29px;
+    width: 29px;
+    height: 29px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink, #4266ad) 12%, white);
+}
+.body-sidebar .sidebar-items .sidebar-item-icon svg.icon {
+    width: 20px;
+    height: 20px;
+    color: var(--ink, #4266ad);
+    stroke: currentColor;
+}
+.sidebar-items [item-icon="house"] { --ink: #286bd6; }
+.sidebar-items [item-icon="building-complex"] { --ink: #7540c5; }
+.sidebar-items [item-icon="users"] { --ink: #007e72; }
+.sidebar-items [item-icon="building-2"] { --ink: #b65c08; }
+.sidebar-items [item-icon="shield-check"] { --ink: #13834d; }
+.sidebar-items [item-icon="printer"] { --ink: #555fc0; }
+.sidebar-items [item-icon="mail"] { --ink: #c33568; }
+.sidebar-items [item-icon="database"] { --ink: #087caa; }
+.sidebar-items [item-icon="plug"] { --ink: #a03cbd; }
+.sidebar-items [item-icon="settings"] { --ink: #505b71; }
+.sidebar-items [item-icon="globe"] { --ink: #007e85; }
+
+.desk-mobile-sheet-dock-item.active .dock-item-icon:has(svg) {
+    outline: 2px solid var(--tile, #52659b);
+    outline-offset: 2px;
+}
+
+/* Keep progress indicators and shortcut actions under ERPNext's control. */
+.onboarding-widget-box .onboarding-step-head:has(use[href$="-soft"]) {
+    min-height: 40px;
+}
+#page-Workspaces .shortcut-widget-box:has(.widget-head):is(
+    [aria-label="New Sales Invoice"], [aria-label="New Purchase Invoice"],
+    [aria-label="New Payment Entry"], [aria-label="New Journal Entry"],
+    [aria-label="New Customer"], [aria-label="New Item"]
+) {
+    min-height: 56px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+
+    &::before {
+        content: "";
+        flex: 0 0 36px;
+        height: 36px;
+        border-radius: 11px;
+        background: var(--glyph) center / 24px 24px no-repeat,
+            linear-gradient(145deg, color-mix(in srgb, var(--tile) 76%, white), var(--tile) 75%);
+        box-shadow: inset 0 1px 1px #fff4, 0 2px 3px #0002;
+    }
+    & > .widget-head { flex: 1; min-width: 0; }
+    &[aria-label="New Sales Invoice"] {
+        --tile: #df5c0b;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 21V3h14v18l-4-2-3 2-3-2zM9 8h6M9 12h4'/%3E%3C/svg%3E");
+    }
+    &[aria-label="New Purchase Invoice"] {
+        --tile: #2072da;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 4h3l3 12h10l2-9H7M10 20h.5m7 0h.5M11 11h6'/%3E%3C/svg%3E");
+    }
+    &[aria-label="New Payment Entry"] {
+        --tile: #008762;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zM2 10h20M6 15h4'/%3E%3C/svg%3E");
+    }
+    &[aria-label="New Journal Entry"] {
+        --tile: #6245da;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 4h11v4M5 4v16h14v-7M3 8h4M3 12h4M3 16h4M11 16l1-4 8-8 2 2-8 8z'/%3E%3C/svg%3E");
+    }
+    &[aria-label="New Customer"] {
+        --tile: #008c83;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2q0-5 7-5t7 5v2M19 8v6m-3-3h6'/%3E%3C/svg%3E");
+    }
+    &[aria-label="New Item"] {
+        --tile: #9c42c6;
+        --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5'/%3E%3C/svg%3E");
+    }
+}

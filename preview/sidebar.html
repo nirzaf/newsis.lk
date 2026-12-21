@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><link rel="icon" href="data:,"><title>NEWSIS · ERPNext sidebar preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#222}
+aside{display:flex;height:100vh;min-height:620px;width:304px;background:#f8f8f9;border-right:1px solid #e7e7e9}
+nav{width:66px;display:flex;align-items:center;flex-direction:column;gap:5px;border-right:1px solid #e7e7e9;padding:12px 0}
+section{flex:1;padding:0 8px}header{height:54px;padding:0 10px;display:flex;align-items:center;justify-content:space-between;font-weight:600;border-bottom:1px solid #eee;margin-bottom:8px}
+button{display:flex;align-items:center;gap:11px;background:none;padding:0 9px;border:1px solid transparent;width:100%;height:43px;border-radius:10px;font:inherit;color:#41434a;cursor:pointer;margin-bottom:2px}
+button:hover{background:#ededf0}button.active{background:white;border-color:#e6e6ea;box-shadow:0 1px 3px #0001;color:#171721;font-weight:600}
+nav button{width:48px;height:48px;justify-content:center;padding:0;margin:0;border-radius:14px}
+i{width:29px;height:29px;display:grid;place-items:center;border-radius:8px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,white)}
+nav i{background:linear-gradient(145deg,color-mix(in srgb,var(--c) 75%,white),var(--c) 75%);color:white;width:36px;height:36px;border-radius:11px;box-shadow:inset 0 1px 1px #fff5,0 2px 3px #0001}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}nav svg{width:24px;height:24px}
+b{font:24px Arial;margin-left:auto;color:#82838a}hr{width:40px;border:0;border-top:1px solid #e6e6e8;margin:5px 0}
+.logo{background:#298aff;color:white;font:bold 23px Arial;border-radius:10px;width:35px;height:35px;display:grid;place-items:center}
+small{display:flex;gap:12px;flex-direction:column;color:#47474b;padding:5px}small svg{width:18px;height:18px}
+</style>
+<aside><nav><div class="logo">E</div><hr><small></small><hr></nav><section><header>Setup <span>⌄</span></header></section></aside>
+<script>
+const icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>';
+document.querySelector('small').innerHTML=['M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6','M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0','M4 5h11a6 6 0 0 1 6 6v2a6 6 0 0 1-6 6H5V9m5 3v1m5-1v1'].map(icon).join('');
+function menu(parent,labels,colors,paths){
+ const box=document.querySelector(parent);
+ labels.split('|').forEach((label,j)=>{
+ const btn=document.createElement('button');btn.title=label;btn.setAttribute('aria-label',label);
+ btn.innerHTML='<i style="--c:#'+colors.split(' ')[j]+'">'+icon(paths[j])+'</i>'+(parent==='nav'?'':label+(j>=3&&j<=8?'<b>›</b>':''));
+ if(!j)btn.className='active';
+ btn.onclick=()=>{box.querySelector('.active').classList.remove('active');btn.classList.add('active')};
+ box.append(btn)
+ })}
+menu('nav','Setup|Accounts|Selling|Buying|Stock|Manufacturing|Projects|Assets|Quality','6245da 008762 e46915 2072da 9c42c6 146d89 d33e71 4a55c9 008c83',[
+'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+'M5 3h14v18H5zM8 7h8M8 12h.2m3.8 0h.2m3.8 0h.2M8 16h.2m3.8 0h.2m3.8 0h.2',
+'M4 11v9h16v-9M2 9l2-6h16l2 6q-2 5-5 1-2 4-5 0-3 4-5 0-3 4-5-1M9 20v-5h6v5',
+'M2 4h3l3 12h11l3-9H6M9 20h.4M18 20h.4',
+'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5v4',
+'M3 20V4h4l1 9 6-5v5l7-5v12zM7 17h1m4 0h1m4 0h1',
+'M4 3v18M8 5h9v3H8zM11 11h10v3H11zM8 17h7v3H8z',
+'M12 3l6 3v6l-6 3-6-3V6zM6 6l6 3 6-3M12 9v6M2 16h4l6 3 8-4 2 2-10 5-7-3H2',
+'M19 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M9 10l2 2 4-4M8 16l-1 6 5-3 5 3-1-6'])
+menu('section','Home|Company|Users|Organization|Access|Printing|Email|Data|Integrations|System Settings|Global Defaults','286bd6 7540c5 007e72 b65c08 13834d 555fc0 c33568 087caa a03cbd 505b71 007e85',[
+'M3 10l9-8 9 8v11h-6v-7H9v7H3z',
+'M3 21h18M5 21V4l10-2v19M15 9h5v12M8 7h.5m3 0h.5M8 11h.5m3 0h.5M9 21v-5h3v5',
+'M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2q0-5 8-5t8 5v2M17 4q6 3 0 7M19 15q3 1 3 5',
+'M9 3h6v5H9zM12 8v4M5 16v-4h14v4M2 16h6v5H2zM16 16h6v5h-6z',
+'M12 2l8 4v6q-1 6-8 10-7-4-8-10V6zM8 12l3 3 5-6',
+'M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v7H6zM17 11h1',
+'M3 5h18v14H3zM3 6l9 7 9-7',
+'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4',
+'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20'])
+</script></html>
