@@ -1,0 +1,195 @@
+package lk.newsis.sales
+
+import android.Manifest
+import android.content.Intent
+import android.content.Context
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import android.os.Build
+import android.provider.Settings
+import com.getcapacitor.*
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.Executors
+
+@CapacitorPlugin(name = "FieldSales", permissions = [
+    Permission(alias = "printer", strings = [Manifest.permission.BLUETOOTH_CONNECT])
+])
+class FieldSalesPlugin : Plugin() {
+    private val io = Executors.newSingleThreadExecutor()
+    private val network = Executors.newSingleThreadExecutor()
+
+    private val preferences get() = context.getSharedPreferences("screen",Context.MODE_PRIVATE)
+    private val isProtected get() = preferences.getBoolean("biometric",false)
+    @Volatile private var unlockedSession: String? = null
+    private var prompting = false
+
+    // Restrict interactive methods, independently from native background delivery.
+    private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, action: (Ledger) -> JSONObject?) {
+        val app = context.applicationContext
+        (if (background) network else io).execute {
+            try {
+                val result = Ledger(app).use { db ->
+                    if (!allowLocked && isProtected && unlockedSession != db.session().sid)
+                        throw FieldError("Unlock NEWSIS Sales to continue.", "AUTH_REQUIRED")
+                    action(db)
+                }
+                if (result == null) call.resolve() else call.resolve(JSObject.fromJSONObject(result))
+            } catch (e: FieldError) {
+                call.reject(e.message,e.code)
+            } catch (e: ApiFailure) {
+                if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
+                else call.reject("ERP request failed (HTTP ${e.code}).")
+            } catch (_: IOException) {
+                call.reject("Connection failed. Check your network or printer and try again.")
+            } catch (_: Exception) {
+                call.reject("Operation failed. Reopen the app and review pending records before retrying.")
+            }
+        }
+    }
+
+    @PluginMethod fun login(call: PluginCall) = run(call,allowLocked=true) { db ->
+        val id = requireNotNull(call.data.getString("deviceId"))
+        require(id.matches(Regex("[A-Za-z0-9_-]{8,100}")))
+        val s = SalesApi.login(requireNotNull(call.data.getString("username")),requireNotNull(call.data.getString("password")),id)
+        db.activate(s)
+        unlockedSession = s.sid
+        OutboxWorker.request(context)
+        s.publicView()
+    }
+
+    private fun prompt(call: PluginCall, done: () -> Unit) {
+        activity.runOnUiThread {
+            val strength = BiometricManager.Authenticators.BIOMETRIC_STRONG
+            if (prompting || BiometricManager.from(context).canAuthenticate(strength) != BiometricManager.BIOMETRIC_SUCCESS) {
+                call.reject("Biometric unlock unavailable. Use online sign-in.")
+                return@runOnUiThread
+            }
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    prompting = false
+                    done()
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    prompting = false
+                    call.reject("Unlock cancelled. Use online sign-in.")
+                }
+            }
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Verify to unlock NEWSIS Sales")
+                .setAllowedAuthenticators(strength)
+                .setNegativeButtonText("Cancel")
+                .build()
+            prompting = true
+            BiometricPrompt(activity, ContextCompat.getMainExecutor(context), callback).authenticate(info)
+        }
+    }
+
+    @PluginMethod fun resume(call: PluginCall) {
+        if (!isProtected) return run(call) { it.session().publicView() }
+        // Do not prompt on the login screen if the cached session has already expired.
+        val app = context.applicationContext
+        io.execute {
+            val cached = runCatching { Ledger(app).use { it.session().sid } }.getOrNull()
+            if (cached == null) {
+                call.reject("Sign in online to continue.", "AUTH_REQUIRED")
+                return@execute
+            }
+            prompt(call) {
+                run(call,allowLocked=true) {
+                    val session = it.session()
+                    require(cached == session.sid)
+                    unlockedSession = session.sid
+                    session.publicView()
+                }
+            }
+        }
+    }
+
+    @PluginMethod fun biometric(call: PluginCall) {
+        val requested = call.data.optBoolean("enabled",isProtected)
+        if (isProtected == requested) return run(call) {
+            it.session()
+            JSONObject().put("enabled",isProtected)
+        }
+        prompt(call) {
+            run(call) {
+                val session = it.session()
+                check(preferences.edit().putBoolean("biometric",requested).commit())
+                unlockedSession = session.sid
+                JSONObject().put("enabled",requested)
+            }
+        }
+    }
+
+    @PluginMethod fun logout(call: PluginCall) = run(call,allowLocked=true) { db ->
+        val session = runCatching { db.session() }.getOrNull()
+        db.logout()
+        unlockedSession = null
+        if (session != null) network.execute { runCatching { SalesApi.logout(session) } }
+        null
+    }
+
+    @PluginMethod fun bootstrap(call: PluginCall) = run(call, true) { db ->
+        val s = db.session()
+        require(requireNotNull(call.data.getString("deviceId"))==s.device)
+        try {
+            val data = SalesApi.bootstrap(s)
+            db.recordDownload(s)
+            JSONObject().put("data",data)
+        } catch (e: ApiFailure) {
+            if (e.denied) db.logout(s.sid)
+            throw e
+        }
+    }
+
+    @PluginMethod fun load(call: PluginCall) = run(call) { it.load() }
+
+    @PluginMethod fun commit(call: PluginCall) = run(call) { db ->
+        val version = db.commit(call.data.getLong("version"),requireNotNull(call.data.getString("state")),call.data.getJSONArray("events"))
+        // A scheduler failure after commit must not tell the UI that the sale failed.
+        runCatching { OutboxWorker.request(context) }
+        JSONObject().put("version",version)
+    }
+
+    @PluginMethod fun sync(call: PluginCall) = run(call, true) { db ->
+        if (OutboxWorker.drain(db,call.data.optBoolean("retry"))) OutboxWorker.request(context)
+        null
+    }
+
+    @PluginMethod fun pair(call: PluginCall) {
+        activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        call.resolve()
+    }
+
+    private fun hasPrinterPermission() = Build.VERSION.SDK_INT < 31 ||
+        getPermissionState("printer") == PermissionState.GRANTED
+
+    @PluginMethod fun printers(call: PluginCall) {
+        if (hasPrinterPermission()) listPrinters(call)
+        else requestPermissionForAlias("printer",call,"listPrinters")
+    }
+
+    @PermissionCallback private fun listPrinters(call: PluginCall) = run(call) { db ->
+        db.session()
+        if (!hasPrinterPermission()) throw FieldError("Allow Nearby devices to list paired printers.")
+        Receipt.paired(context)
+    }
+
+    @PluginMethod fun print(call: PluginCall) = run(call, true) { db ->
+        db.session()
+        if (!hasPrinterPermission()) throw FieldError("Select a paired printer first.")
+        Receipt.send(context,call.data)
+        null
+    }
+
+    override fun handleOnDestroy() {
+        io.shutdown()
+        network.shutdown()
+        super.handleOnDestroy()
+    }
+}
