@@ -2,6 +2,7 @@
 @import "tailwindcss" source("../");
 @config "../../tailwind.config.js";
 @import "./theme.css";
+@import "./boutique.css";
 
 @layer base {
   :root {

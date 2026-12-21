@@ -1,27 +1,70 @@
 import {useLoaderData} from "@tanstack/react-router"
 import {homeProductsQuery,useProducts} from "@/lib/hooks/use-products"
 import ProductCard from "@/components/product-card"
-import {ArrowRight} from "@medusajs/icons"
+import {useRef,useState} from "react"
 
+const campaigns = [
+  ["rose","Rose","Hair Tonic","rose-tonic"],
+  ["earth","Earth","Shaving Gel","shaving-gel-earth"],
+]
+const collections = [
+  ["hair","Hair Care"],
+  ["skin","Skin Care"],
+  ["shave","Shaving"],
+  ["wellness","Wellness"]
+]
 export default function Home(){
  const {countryCode,region}=useLoaderData({from:"/$countryCode/"})
  const {data}=useProducts(homeProductsQuery(region?.id))
  const root="/"+countryCode
- return <div className="pt-20 bg-white">
-   <section className="bg-[#eff1e9] text-[#102f2e]">
-     <div className="shop-width grid md:grid-cols-2 items-center gap-6 py-8 md:py-14">
-       <div className="py-4">
-         <p className="text-xs tracking-[.24em] font-semibold uppercase">Made in Sri Lanka</p>
-         <h1 className="text-5xl lg:text-7xl tracking-tight leading-[1.04] my-6">Daily care,<br/>from head to toe.</h1>
-         <p className="max-w-sm leading-7">Explore Newsis hair tonics, shaving gels, skincare and wellness essentials.</p>
-         <a className="inline-flex items-center gap-6 mt-8 bg-[#102f2e] text-white py-4 px-6 rounded-full hover:bg-[#215751]" href={root+"/store"}>Shop all products <ArrowRight/></a>
+ const [slide,setSlide]=useState(0)
+ const start=useRef(0)
+ const rail=useRef<HTMLDivElement>(null)
+ const [photo,name,type,handle]=campaigns[slide]
+ function move(direction:number){
+   setSlide(i=>(i+direction+campaigns.length)%campaigns.length)
+ }
+ function scroll(direction:number){
+   const el=rail.current
+   if(el) el.scrollBy({left:direction*(el.clientWidth+20),behavior:"smooth"})
+ }
+ return <div className="boutique">
+   <section aria-label="Featured products" className="campaign" onTouchStart={e=>start.current=e.touches[0].clientX} onTouchEnd={e=>{
+     const delta=start.current-e.changedTouches[0].clientX
+     if(Math.abs(delta)>45)move(Math.sign(delta))
+   }}>
+     <a href={root+"/products/"+handle} aria-live="polite">
+       <img key={photo} src={"/images/"+photo+".jpg"} alt="" fetchPriority="high"/>
+       <div className="campaign-copy">
+         <p>Newsis · Ceylon</p>
+         <h1>{name}<small>{type}</small></h1>
+         <span>Shop now</span>
        </div>
-       <img className="w-full rounded-2xl aspect-[6/5] object-cover" src="/images/range.jpg" alt="The Newsis personal care range" fetchPriority="high"/>
-     </div>
+     </a>
+     <button className="prev" aria-label="Previous campaign" onClick={()=>move(-1)}>‹</button>
+     <button className="next" aria-label="Next campaign" onClick={()=>move(1)}>›</button>
+     <div className="dots">{campaigns.map(([key,label],i)=><button key={key} aria-label={label} aria-pressed={i===slide} onClick={()=>setSlide(i)}/>)}</div>
    </section>
-   <section className="shop-width py-14">
-     <div className="flex justify-between items-center mb-8"><h2 className="text-3xl md:text-4xl">Explore the range</h2><a href={root+"/store"} className="underline underline-offset-4">View all</a></div>
-     <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-10">{data?.pages.flatMap(page=>page.products).map(product=><ProductCard key={product.id} product={product}/>)}</div>
-   </section>
+   <div className="shop-width">
+     <section className="collections" aria-label="Shop by category">
+       {collections.slice(0,2).map(([slug,title])=><a key={slug} href={root+"/categories/"+slug}>
+         <div><em>Discover</em><h2>{title}</h2><span>Shop now</span></div>
+         <img src={"/images/"+slug+".jpg"} alt=""/>
+       </a>)}
+     </section>
+     <div className="shelf-title"><h2>Daily favourites</h2><div>
+       <button aria-label="Previous products" onClick={()=>scroll(-1)}>‹</button>
+       <button aria-label="Next products" onClick={()=>scroll(1)}>›</button>
+     </div></div>
+     <div className="rail" ref={rail}>{data?.pages.flatMap(page=>page.products).map(product=><ProductCard key={product.id} product={product}/>)}</div>
+     <a className="shop-link" href={root+"/store"}>View all products</a>
+     <section className="directory"><h2>Shop by category</h2>
+       <div>{collections.map(([slug,title])=><a key={slug} href={root+"/categories/"+slug}>{title} ↗</a>)}</div>
+     </section>
+     <section className="editorial">
+       <img src="/images/range.jpg" alt="Newsis personal care range" loading="lazy"/>
+       <div><em>The Newsis Journal</em><h2>Everyday grooming</h2><p>From a closer shave to caring for your hair, explore our step-by-step guides.</p><a className="shop-link" href={root+"/blog"}>Read the guides</a></div>
+     </section>
+   </div>
  </div>
 }

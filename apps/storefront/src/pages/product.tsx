@@ -1,3 +1,4 @@
+import { Heart } from "@/components/saved"
 import ProductActions from "@/components/product-actions"
 import { ImageGalleryEnhanced } from "@/components/ui/image-gallery-enhanced"
 import { ProductAccordions } from "@/components/product/product-accordions"
@@ -142,7 +143,7 @@ const ProductDetails = () => {
             <div className="sticky top-32 self-start w-full">
               {/* Product name - bigger at the top */}
               <h1 className="text-4xl md:text-5xl font-display font-semibold text-neutral-900 mb-6 tracking-tight">
-                {product.title}
+                {product.title} <Heart item={{handle:product.handle || "",title:product.title,thumbnail:product.thumbnail}}/>
               </h1>
 
             {/* Variant selection & Add to Cart - contains price */}

@@ -1,3 +1,4 @@
+import { Heart } from "@/components/saved"
 import ProductPrice from "@/components/product-price"
 import { Thumbnail } from "@/components/ui/thumbnail"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
@@ -105,6 +106,7 @@ const ProductCard = ({ product, variant, selectedColor }: ProductCardProps) => {
   }
 
   return (
+    <div className="catalog-card">
     <Link
       to="/$countryCode/products/$handle"
       params={{ countryCode: countryCode || "lk", handle: product.handle || "" }}
@@ -127,7 +129,7 @@ const ProductCard = ({ product, variant, selectedColor }: ProductCardProps) => {
         )}
       </div>
 
-      <div className="grid gap-1 text-sm mt-3">
+      <div className="grid gap-1 text-sm mt-3 justify-items-center text-center">
         <span className="text-neutral-800 font-normal tracking-wide">{product.title}</span>
         <ProductPrice
           product={product}
@@ -136,6 +138,8 @@ const ProductCard = ({ product, variant, selectedColor }: ProductCardProps) => {
         />
       </div>
     </Link>
+    <Heart item={{handle:product.handle || "",title:product.title,thumbnail:product.thumbnail}}/>
+    </div>
   )
 }
 

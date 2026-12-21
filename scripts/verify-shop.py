@@ -12,6 +12,22 @@ with sync_playwright() as w:
   r=p.goto(base+path,wait_until="domcontentloaded")
   print(path,r.status,p.url,flush=True)
   p.get_by_text(txt,exact=False).first.wait_for()
+  if path=='/':
+   p.locator('.rail .heart').first.wait_for()
+   p.get_by_text('Wellness',exact=True).first.wait_for()
+   p.get_by_label("Next campaign").click()
+   p.locator('.campaign a[href$=shaving-gel-earth]').wait_for(state='attached')
+   p.locator('.rail .heart').first.click()
+   p.reload()
+   p.locator('.rail .heart[aria-pressed=true]').first.wait_for()
+   p.get_by_label("Favourites",exact=True).click()
+   p.locator('dialog .heart').click()
+   p.get_by_text("Tap the heart",exact=False).wait_for()
+   p.keyboard.press("Escape")
+   p.get_by_label("Search",exact=True).click()
+   p.get_by_label("Search products").fill("Bayrum")
+   p.get_by_label("Search products").press("Enter")
+   p.get_by_text("1 product found",exact=False).wait_for()
   if path=='/lk/store':
    print('count',p.locator('main a[href*="/products/"]').count())
    assert p.locator('main a[href*="/products/"]').count()==20
@@ -29,6 +45,11 @@ with sync_playwright() as w:
  for path in ['/lk','/lk/store','/lk/products/shaving-gel-earth']:
   p.goto(base+path,wait_until="domcontentloaded")
   p.wait_for_timeout(1200)
+  assert p.evaluate('document.documentElement.scrollWidth')<=390
+  if path=='/lk':
+   p.get_by_label("Menu",exact=True).click()
+   p.locator("dialog a[href='/lk/account']").wait_for()
+   p.keyboard.press("Escape")
   print(path,p.evaluate('document.documentElement.scrollWidth'))
  print('browser errors',errors[:10])
  b.close()
