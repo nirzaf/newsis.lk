@@ -1,0 +1,412 @@
+"""Authenticated Frappe RPC. GET for reads, one implicit database transaction per POST."""
+
+import hashlib
+import json
+
+import frappe
+from frappe.sessions import get_csrf_token
+
+from ..access import (
+    authorized,
+    configuration,
+    device_id,
+    identity,
+    insert,
+    require,
+    scope,
+    timestamp,
+    cents,
+)
+from ..install import REP, MANAGER, ACCOUNTS, STOCK
+from .. import catalog, operations, finance, notifications
+
+HANDLERS = {
+    "checkin": operations.checkin,
+    "checkout": operations.checkout,
+    "visit": operations.visit,
+    "customer": operations.customer,
+    "sale": finance.sale,
+    "return": finance.credit_note,
+    "payment": finance.payment,
+}
+
+
+@frappe.whitelist(methods=["GET"])
+def session():
+    user = authorized(REP, MANAGER, ACCOUNTS, STOCK)
+    return dict(user=user, roles=frappe.get_roles(user), csrfToken=get_csrf_token())
+
+
+@frappe.whitelist(methods=["POST"])
+def register(deviceId: str):
+    user = authorized(REP)
+    key = device_id(deviceId)
+    if frappe.db.exists("Registered Mobile Device", key):
+        doc = frappe.get_doc("Registered Mobile Device", key)
+        if doc.agent != user:
+            raise frappe.PermissionError
+    else:
+        doc = insert(
+            "Registered Mobile Device", agent=user, device_id=key, state="Pending"
+        )
+    return {"status": doc.state}
+
+
+@frappe.whitelist(methods=["POST"])
+def device_status(deviceId: str, status: str):
+    authorized(MANAGER)
+    doc = frappe.get_doc(
+        "Registered Mobile Device", device_id(deviceId), for_update=True
+    )
+    require(status in ("Active", "Revoked"))
+    if doc.state != status:
+        if status == "Active":
+            frappe.get_doc("Route Assignment", doc.agent, for_update=True)
+            require(
+                doc.state == "Pending"
+                and not frappe.db.exists(
+                    "Registered Mobile Device", dict(agent=doc.agent, state="Active")
+                ),
+                "Review existing device",
+            )
+        doc.state = status
+        doc.save(ignore_permissions=True)
+    return {"status": doc.state}
+
+
+@frappe.whitelist(methods=["GET"])
+def bootstrap(deviceId: str):
+    return catalog.download(scope(deviceId))
+
+
+@frappe.whitelist(methods=["POST"])
+def push(event: dict):
+    require(isinstance(event, dict) and isinstance(event.get("payload"), dict))
+    ctx = scope(event.get("deviceId"), lock=True)
+    key = identity(event.get("id"))
+    session_id = identity(event.get("sessionId"))
+    kind = event.get("type")
+    require(isinstance(kind, str) and kind in HANDLERS)
+    timestamp(event.get("createdAt"))
+    canonical = json.dumps(
+        event, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    require(len(canonical) <= 6000000)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+    if frappe.db.exists("Mobile Sync Transaction", key):
+        existing = frappe.get_doc("Mobile Sync Transaction", key, for_update=True)
+        require(
+            existing.digest == digest
+            and existing.agent == ctx.user
+            and existing.device == ctx.device
+            and existing.state == "Synced",
+            "Transaction ID conflict",
+        )
+        return {"reference": existing.reference}
+    payload = event["payload"]
+    details = {
+        k: v
+        for k, v in payload.items()
+        if k
+        in (
+            "latitude",
+            "longitude",
+            "accuracy",
+            "lines",
+            "cash",
+            "total",
+            "stock",
+            "allocations",
+            "method",
+            "sku",
+            "qty",
+            "damaged",
+        )
+    }
+    record = insert(
+        "Mobile Sync Transaction",
+        event_id=key,
+        session_id=session_id,
+        agent=ctx.user,
+        device=ctx.device,
+        warehouse=ctx.warehouse,
+        occurred=event["createdAt"],
+        digest=digest,
+        kind=kind,
+        state="Syncing",
+        details=frappe.as_json(details),
+    )
+    if kind not in ("checkin", "checkout"):
+        operations.active_session(ctx, record)
+    record.reference = HANDLERS[kind](ctx, payload, record)
+    record.state = "Synced"
+    record.save(ignore_permissions=True)
+    if kind == "sale":
+        notifications.queue(key, record.customer, "invoice")
+    elif kind == "payment" and payload["method"] == "Cash":
+        notifications.queue(key, record.customer, "payment")
+    return {"reference": record.reference}
+
+
+@frappe.whitelist(methods=["POST"])
+def verify_collection(id: str, status: str):
+    officer = authorized(ACCOUNTS)
+    row = frappe.get_doc("Cheque Register", identity(id), for_update=True)
+    require(row.method != "Cash" and officer != row.agent)
+    if status != row.state:
+        allowed = {
+            "Received": ["Pending deposit", "Cancelled"],
+            "Pending deposit": ["Deposited", "Cancelled"],
+            "Deposited": ["Cleared", "Bounced"],
+        }
+        if row.method == "Bank":
+            allowed = {"Received": ["Cleared", "Cancelled"]}
+        require(status in allowed.get(row.state, []), "Invalid collection transition")
+        if status == "Cleared":
+            require(not row.payment_entry)
+            pe = finance.receive(
+                configuration(),
+                row.customer,
+                cents(row.amount),
+                json.loads(row.allocations),
+                row.method,
+                row.cheque_no or row.name,
+                row.cheque_date or frappe.utils.today(),
+            )
+            row.payment_entry = pe.name
+            notifications.queue(row.collection_id, row.customer, "payment")
+        row.state = status
+        row.reviewed_by = officer
+        row.save(ignore_permissions=True)
+    return {"status": row.state, "reference": row.payment_entry or row.name}
+
+
+@frappe.whitelist(methods=["GET"])
+def dashboard():
+    authorized(MANAGER, ACCOUNTS, STOCK)
+    roles = set(frappe.get_roles())
+    manager = bool(roles.intersection({MANAGER, "System Manager"}))
+    finance_access = manager or ACCOUNTS in roles
+    warehouse_access = manager or STOCK in roles
+    settings = configuration()
+    vehicles = [w for w in [settings.vehicle_one, settings.vehicle_two] if w]
+    result = dict(
+        asOf=catalog.iso(frappe.utils.now_datetime()),
+        transactions=[],
+        devices=[],
+        sessions=[],
+        visits=[],
+        settlements=[],
+        collections=[],
+        stock=[],
+        routes=[],
+        receivables=[],
+    )
+    if manager:
+        for d in frappe.get_all(
+            "Registered Mobile Device", fields=["name", "agent", "state"]
+        ):
+            result["devices"].append(
+                dict(deviceId=d.name, user=d.agent, status=d.state)
+            )
+        for d in frappe.get_all(
+            "Field Sales Session",
+            fields=[
+                "name",
+                "agent",
+                "route",
+                "warehouse",
+                "started_at",
+                "ended_at",
+                "state",
+            ],
+        ):
+            result["sessions"].append(
+                dict(
+                    id=d.name,
+                    user=d.agent,
+                    route=d.route,
+                    warehouse=d.warehouse,
+                    startedAt=d.started_at,
+                    endedAt=d.ended_at,
+                    status=d.state,
+                )
+            )
+        for d in frappe.get_all(
+            "Customer Visit",
+            fields=[
+                "agent",
+                "customer",
+                "outcome",
+                "arrival",
+                "lat",
+                "lng",
+                "distance",
+                "exception",
+            ],
+        ):
+            result["visits"].append(
+                dict(
+                    user=d.agent,
+                    customerId=d.customer,
+                    outcome=d.outcome,
+                    arrival=d.arrival,
+                    latitude=d.lat,
+                    longitude=d.lng,
+                    distance=d.distance,
+                    exception=bool(d.exception),
+                )
+            )
+        mappings = {
+            d.agent: d.warehouse
+            for d in frappe.get_all(
+                "Vehicle Assignment",
+                filters={"enabled": 1},
+                fields=["agent", "warehouse"],
+            )
+        }
+        from collections import Counter
+
+        counts = Counter(frappe.get_all("Field Route Stop", pluck="route"))
+        for d in frappe.get_all(
+            "Route Assignment",
+            filters={"enabled": 1},
+            fields=["agent", "route", "target"],
+        ):
+            result["routes"].append(
+                dict(
+                    user=d.agent,
+                    route=d.route,
+                    warehouse=mappings.get(d.agent),
+                    target=cents(d.target),
+                    customerCount=counts[d.route],
+                )
+            )
+    if finance_access:
+        for d in frappe.get_all(
+            "Mobile Sync Transaction",
+            fields=[
+                "name",
+                "agent",
+                "warehouse",
+                "session_id",
+                "kind",
+                "occurred",
+                "amount",
+                "customer",
+                "reference",
+                "state",
+            ],
+        ):
+            result["transactions"].append(
+                dict(
+                    id=d.name,
+                    user=d.agent,
+                    warehouse=d.warehouse,
+                    sessionId=d.session_id,
+                    type=d.kind,
+                    createdAt=d.occurred,
+                    amount=cents(d.amount),
+                    customerId=d.customer,
+                    reference=d.reference,
+                    status=d.state,
+                )
+            )
+        for d in frappe.get_all(
+            "Field Sales Settlement",
+            fields=[
+                "agent",
+                "workday",
+                "declared",
+                "expected",
+                "difference",
+                "variance",
+                "creation",
+                "state",
+                "reconciliation",
+                "reason",
+            ],
+        ):
+            result["settlements"].append(
+                dict(
+                    user=d.agent,
+                    sessionId=d.workday,
+                    cash=cents(d.declared),
+                    expected=cents(d.expected),
+                    difference=cents(d.difference),
+                    variance=json.loads(d.variance),
+                    adjustment=d.reconciliation,
+                    reason=d.reason,
+                    createdAt=catalog.iso(d.creation),
+                    status=d.state,
+                )
+            )
+        for d in frappe.get_all(
+            "Cheque Register",
+            fields=["name", "agent", "method", "amount", "payment_entry", "state"],
+        ):
+            result["collections"].append(
+                dict(
+                    id=d.name,
+                    user=d.agent,
+                    method=d.method,
+                    amount=cents(d.amount),
+                    reference=d.payment_entry or d.name,
+                    status=d.state,
+                )
+            )
+        balances = catalog.balances(
+            settings.company, frappe.get_all("Field Route Stop", pluck="customer")
+        )
+        result["receivables"] = [
+            dict(customerId=k, outstanding=v) for k, v in balances.items()
+        ]
+    if warehouse_access:
+        for warehouse in vehicles:
+            result["stock"].extend(
+                dict(warehouse=warehouse, sku=k, stock=v)
+                for k, v in catalog.inventory(warehouse).items()
+            )
+    return result
+
+
+@frappe.whitelist(methods=["POST"])
+def transfer(transferId: str, warehouse: str, direction: str, quantities: dict):
+    from ..stock import transfer as transfer_goods
+
+    return {
+        "reference": transfer_goods(
+            authorized(STOCK), transferId, warehouse, direction, quantities
+        )
+    }
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_adjustment(sessionId: str, reason: str):
+    from ..stock import correct
+
+    return {"reference": correct(authorized(MANAGER), sessionId, reason)}
+
+
+@frappe.whitelist(methods=["POST"])
+def issue_invoice(invoiceId: str, days: int):
+    from ..invoices import issue
+
+    authorized(MANAGER, ACCOUNTS)
+    return issue(invoiceId, days)
+
+
+@frappe.whitelist(methods=["POST"])
+def revoke_invoice(linkId: str):
+    from ..invoices import revoke
+
+    authorized(MANAGER, ACCOUNTS)
+    return revoke(linkId)
+
+
+@frappe.whitelist(methods=["POST"])
+def invoice_pdf(token: str):
+    from ..invoices import download
+
+    authorized(MANAGER, ACCOUNTS)
+    download(token)

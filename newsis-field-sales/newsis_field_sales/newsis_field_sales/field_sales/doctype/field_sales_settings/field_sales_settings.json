@@ -1,0 +1,118 @@
+{
+ "doctype": "DocType",
+ "name": "Field Sales Settings",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "vehicle_one",
+   "label": "Vehicle One",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "vehicle_two",
+   "label": "Vehicle Two",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "finished",
+   "label": "Finished",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "damaged",
+   "label": "Damaged",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "price_list",
+   "label": "Price List",
+   "fieldtype": "Link",
+   "options": "Price List"
+  },
+  {
+   "fieldname": "cash_account",
+   "label": "Cash Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "bank_account",
+   "label": "Bank Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "customer_group",
+   "label": "Customer Group",
+   "fieldtype": "Link",
+   "options": "Customer Group"
+  },
+  {
+   "fieldname": "territory",
+   "label": "Territory",
+   "fieldtype": "Link",
+   "options": "Territory"
+  },
+  {
+   "fieldname": "tolerance",
+   "label": "Tolerance",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "retention_days",
+   "label": "Retention Days",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "sms_enabled",
+   "label": "Sms Enabled",
+   "fieldtype": "Check"
+  }
+ ],
+ "field_order": [
+  "company",
+  "vehicle_one",
+  "vehicle_two",
+  "finished",
+  "damaged",
+  "price_list",
+  "cash_account",
+  "bank_account",
+  "customer_group",
+  "territory",
+  "tolerance",
+  "retention_days",
+  "enabled",
+  "sms_enabled"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-20 00:00:00.000000",
+ "issingle": 1
+}

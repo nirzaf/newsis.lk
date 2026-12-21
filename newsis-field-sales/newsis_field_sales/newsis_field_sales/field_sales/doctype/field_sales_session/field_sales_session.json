@@ -1,0 +1,105 @@
+{
+ "doctype": "DocType",
+ "name": "Field Sales Session",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "session_id",
+   "label": "Session Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "agent",
+   "label": "Agent",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "device",
+   "label": "Device",
+   "fieldtype": "Link",
+   "options": "Registered Mobile Device",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "route",
+   "label": "Route",
+   "fieldtype": "Link",
+   "options": "Field Sales Route",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "started_at",
+   "label": "Started At",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ended_at",
+   "label": "Ended At",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "active_vehicle",
+   "label": "Active Vehicle",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "active_agent",
+   "label": "Active Agent",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "opening",
+   "label": "Opening",
+   "fieldtype": "Long Text"
+  }
+ ],
+ "field_order": [
+  "session_id",
+  "agent",
+  "device",
+  "route",
+  "warehouse",
+  "started_at",
+  "ended_at",
+  "state",
+  "active_vehicle",
+  "active_agent",
+  "opening"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-20 00:00:00.000000",
+ "autoname": "field:session_id"
+}

@@ -1,0 +1,102 @@
+{
+ "doctype": "DocType",
+ "name": "Customer Visit",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "agent",
+   "label": "Agent",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "customer",
+   "label": "Customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "workday",
+   "label": "Workday",
+   "fieldtype": "Link",
+   "options": "Field Sales Session",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "arrival",
+   "label": "Arrival",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "departure",
+   "label": "Departure",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "outcome",
+   "label": "Outcome",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "remark",
+   "label": "Remark",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "lat",
+   "label": "Lat",
+   "fieldtype": "Float",
+   "precision": "7"
+  },
+  {
+   "fieldname": "lng",
+   "label": "Lng",
+   "fieldtype": "Float",
+   "precision": "7"
+  },
+  {
+   "fieldname": "distance",
+   "label": "Distance",
+   "fieldtype": "Float",
+   "precision": "7"
+  },
+  {
+   "fieldname": "exception",
+   "label": "Exception",
+   "fieldtype": "Check"
+  }
+ ],
+ "field_order": [
+  "agent",
+  "customer",
+  "workday",
+  "arrival",
+  "departure",
+  "outcome",
+  "remark",
+  "lat",
+  "lng",
+  "distance",
+  "exception"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-20 00:00:00.000000",
+ "autoname": "hash"
+}

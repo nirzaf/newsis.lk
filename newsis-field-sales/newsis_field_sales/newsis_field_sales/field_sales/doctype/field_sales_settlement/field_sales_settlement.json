@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "name": "Field Sales Settlement",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "agent",
+   "label": "Agent",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "workday",
+   "label": "Workday",
+   "fieldtype": "Link",
+   "options": "Field Sales Session",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "declared",
+   "label": "Declared",
+   "fieldtype": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "expected",
+   "label": "Expected",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "difference",
+   "label": "Difference",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "variance",
+   "label": "Variance",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "remark",
+   "label": "Remark",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "expected_stock",
+   "label": "Expected Stock",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "reconciliation",
+   "label": "Stock Reconciliation",
+   "fieldtype": "Link",
+   "options": "Stock Reconciliation"
+  },
+  {
+   "fieldname": "approved_by",
+   "label": "Approved By",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "reason",
+   "label": "Adjustment Reason",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "field_order": [
+  "agent",
+  "workday",
+  "declared",
+  "expected",
+  "difference",
+  "variance",
+  "state",
+  "remark",
+  "expected_stock",
+  "reconciliation",
+  "approved_by",
+  "reason"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-21 00:00:00.000000",
+ "autoname": "hash"
+}

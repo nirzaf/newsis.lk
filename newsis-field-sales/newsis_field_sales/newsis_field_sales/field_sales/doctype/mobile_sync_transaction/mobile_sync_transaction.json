@@ -1,0 +1,136 @@
+{
+ "doctype": "DocType",
+ "name": "Mobile Sync Transaction",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "event_id",
+   "label": "Event Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "agent",
+   "label": "Agent",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "device",
+   "label": "Device",
+   "fieldtype": "Link",
+   "options": "Registered Mobile Device",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "session_id",
+   "label": "Session Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "occurred",
+   "label": "Occurred",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Kind",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "digest",
+   "label": "Digest",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "Reference",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "mobile_reference",
+   "label": "Mobile Reference",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "amount",
+   "label": "Amount",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "cash",
+   "label": "Cash",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "customer",
+   "label": "Customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "search_index": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "details",
+   "label": "Details",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "field_order": [
+  "event_id",
+  "agent",
+  "device",
+  "session_id",
+  "occurred",
+  "kind",
+  "digest",
+  "warehouse",
+  "reference",
+  "mobile_reference",
+  "amount",
+  "cash",
+  "customer",
+  "state",
+  "details",
+  "reason"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-20 00:00:00.000000",
+ "autoname": "field:event_id"
+}

@@ -1,0 +1,15 @@
+[project]
+name = "newsis_field_sales"
+version = "0.1.0"
+description = "NEWSIS route operations for ERPNext 16"
+authors = [{name="NEWSIS"}]
+requires-python = ">=3.14"
+dependencies = []
+
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.67.1,<17"
+erpnext = ">=16.64.0,<17"

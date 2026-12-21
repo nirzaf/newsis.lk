@@ -1,0 +1,61 @@
+{
+ "doctype": "DocType",
+ "name": "Vehicle Loading Sheet",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "transfer_id",
+   "label": "Transfer Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "warehouse",
+   "label": "Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stock_entry",
+   "label": "Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "direction",
+   "label": "Direction",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "officer",
+   "label": "Officer",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "transfer_id",
+  "warehouse",
+  "stock_entry",
+  "direction",
+  "officer"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-20 00:00:00.000000",
+ "autoname": "field:transfer_id"
+}
