@@ -1,6 +1,6 @@
 # NEWSIS Sales Android pilot
 
-Package `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://sales.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Pilot 1.1 (version code 2) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://sales.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Build and install
 
@@ -39,19 +39,31 @@ Schema version 1 contains the login, per-user/device state and outbox. A single 
 
 Never clear app data or remove the app with unsynced records. Preserve the original handset, user, app ID, signing key and Android Keystore. Unknown schema versions, missing envelopes and unreadable keys fail closed. Future migrations must run in a transaction, preserve outbox IDs and test recovery against a copy of synthetic old data. For rollback ship a higher-version compatible build with the same signing identity. If the keystore key is lost, unsynced data may be unrecoverable. No automatic purge policy has been configured. Retention, storage growth for a route full of photos and recovery procedures need approval and a real-device trial before rollout.
 
+## Paid items, discounts and free issues
+
+The Android route download requests `pricingVersion=2`. A missing `maxDiscountBps` sets the discount cap to zero. A missing `freeIssueAllowed` blocks free issues. Finish outstanding transactions and refresh the route online to receive new approvals. The encrypted schema stays at version 1. Existing queued events keep their IDs and payloads.
+
+One invoice can contain one paid row and one free row for the same SKU. Both use the same stock balance. For each paid unit, percentage discounts round half up to the nearest cent. A fixed discount is in cents per unit and cannot exceed the exact percentage cap. A paid unit must retain a positive price. A free row keeps its list price, has zero payable value and cannot also carry a discount. A free-only invoice has zero cash. The transaction rolls back the invoice and queue together on a conflict or oversell.
+
 ## Verification and hardware compatibility
 
-The final build included all 18 files from the SPA, verified byte for byte in both the debug and unsigned release APKs. The debug APK passed Android signature verification. Android lint reported zero errors and four warnings about two available dependency updates, Capacitor-generated XML and a Kotlin style suggestion.
+The 1.1 debug APK included all 18 files from the SPA, including `routes-CNc44r7N.js`, verified byte for byte. The 31,179,577-byte debug APK passed Android signature verification. Its SHA-256 digest is `f20400ab9be9c3fc2ca9473059db40e853314dd1372792ce736d369cff053285`. Android lint reported zero errors and four warnings about two available dependency updates, Capacitor-generated XML and a Kotlin style suggestion.
 
-An isolated Android 15 API 35 arm64 emulator exercised eight instrumentation tests. They cover loading the packaged login and native plugins, encrypted close/reopen with a 2.2 MB payload, account isolation and expiry, optimistic conflicts, duplicate rollback, atomic sale and overselling, ordered leases, a simulated lost server response and revocation, representative English, Sinhala and Tamil glyph support, and decoding QR pixels from both widths of raster commands. An additional two-phase reboot check restored the same synthetic pending event after reboot. Run on a dedicated emulator and wait for a completed boot between commands.
+An isolated Android 15 API 35 arm64 emulator exercised 13 instrumentation tests. They cover loading the packaged login and native plugins, encrypted close/reopen with a 2.2 MB payload, account isolation and expiry, optimistic conflicts, duplicate rollback, atomic sale and overselling, ordered leases, a simulated lost server response and revocation, representative English, Sinhala and Tamil glyph support, and decoding QR pixels from both widths of raster commands. Five pricing tests exercise the native bootstrap request through a local HTTP interceptor, combined stock in both row orders, rounding and discount caps, free-only billing and rejection of zero-net paid lines. A separate reboot test wrote one synthetic invoice with two paid pieces and one free piece of N045, consuming all three units. After a verified emulator reboot, the encrypted ledger still held the identical invoice, zero stock and exactly one pending event with the original body. Use a dedicated emulator for the two-phase reboot test.
 
 ```sh
 ./verify-reboot.sh
 ```
 
-An in-place update test installed an earlier debug build containing `routes-CRHNEA6l.js`, wrote a synthetic pending event with the recovery test, installed the final APK containing `routes-B9Vk4Uba.js` and its test APK with `adb install -r`, and read the same state and pending event ID. The emulator kept its app data. Both packages used the same debug signing identity, version code and schema version 1. A real version increase, database schema change, signing or encryption key rotation and physical handset upgrade remain untested.
+An in-place update on the same isolated emulator installed the archived 1.0 debug APK (code 1) with its test APK. The original recovery test wrote a synthetic pending event in an isolated encrypted ledger. Installing 1.1 (code 2) and its test APK using `adb install -r` preserved the previous state and exactly one pending event with the same ID and body. Both APKs use the same verified debug signing identity and schema version 1. Schema migration, signing or encryption key rotation and physical handset upgrade remain untested.
 
-In airplane mode the bundled pilot opened to sign-in. In the sample route, Sell was blocked before simulated attendance. After sample check-in a one-item LKR 450 cash sale yielded a provisional invoice and two pending records.
+For that update test, point `PILOT_V1_APKS` at the archived 1.0 Gradle APK output directory containing `debug/app-debug.apk` and `androidTest/debug/app-debug-androidTest.apk`. Use a dedicated emulator in airplane mode with version 1.0 or no installation. The script checks both version codes and refuses a physical device.
+
+```sh
+./verify-update.sh
+```
+
+The original pilot opened to sign-in in airplane mode. In the sample route, Sell was blocked before simulated attendance. After sample check-in a one-item LKR 450 cash sale yielded a provisional invoice and two pending records.
 
 | Area | Remaining verification |
 | --- | --- |

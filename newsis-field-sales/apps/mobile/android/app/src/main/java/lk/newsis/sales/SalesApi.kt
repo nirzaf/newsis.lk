@@ -28,12 +28,13 @@ internal object SalesApi : Delivery {
         .retryOnConnectionFailure(false).build()
 
     private fun call(path: String, sid: String? = null, csrf: String? = null,
-                     body: JSONObject? = null, receiveCookie: ((String) -> Unit)? = null): JSONObject {
+                     body: JSONObject? = null, http: OkHttpClient = client,
+                     receiveCookie: ((String) -> Unit)? = null): JSONObject {
         val request = Request.Builder().url(host+path).header("Accept","application/json")
         if (sid != null) request.header("Cookie","sid=$sid")
         if (csrf != null) request.header("X-Frappe-CSRF-Token",csrf)
         if (body != null) request.post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-        client.newCall(request.build()).execute().use { response ->
+        http.newCall(request.build()).execute().use { response ->
             if (!response.isSuccessful) throw ApiFailure(response.code)
             if (receiveCookie != null) {
                 val cookie = Cookie.parseAll(response.request.url,response.headers)
@@ -66,7 +67,10 @@ internal object SalesApi : Delivery {
     }
 
     fun logout(s: Session) { call("logout", s.sid,s.csrf,JSONObject()) }
-    fun bootstrap(s: Session): String = call(api+"bootstrap?deviceId="+s.device,s.sid).getJSONObject("message").toString()
+    fun bootstrap(s: Session, http: OkHttpClient = client): String {
+        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2"
+        return call(path, s.sid, http = http).getJSONObject("message").toString()
+    }
     override fun push(s: Session, payload: String): String {
         val receipt = call(api+"push",s.sid,s.csrf,JSONObject().put("event",JSONObject(payload))).getJSONObject("message")
         return receipt.getString("reference").takeIf { it.isNotBlank() && it != "null" } ?: throw IOException()

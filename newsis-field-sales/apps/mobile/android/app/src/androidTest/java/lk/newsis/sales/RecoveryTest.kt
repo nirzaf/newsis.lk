@@ -21,27 +21,39 @@ class RecoveryTest {
             private val folder = File(app.noBackupFilesDir, "instrumentation-reboot").apply { mkdirs() }
             override fun getNoBackupFilesDir() = folder
         }
-        val id = "reboot-scenario"
-        val owner = Session("reboot@example.invalid","reboot-test",UUID.randomUUID().toString(),
-            UUID.randomUUID().toString(),System.currentTimeMillis()+600000,JSONArray())
-        val state = JSONObject().put("user", owner.user).put("deviceId", owner.device)
-            .put("products",JSONArray().put(JSONObject().put("sku","N045").put("stock",2))).toString()
+        require(mode in setOf("write", "read", "readLegacy", "both"))
+        val owner = Session("reboot@example.invalid", "reboot-test", UUID.randomUUID().toString(),
+            UUID.randomUUID().toString(), System.currentTimeMillis()+600000, JSONArray())
+        val sale = MixedSale(owner)
         if (mode == "write" || mode == "both") {
             Ledger(sandbox).use { db ->
                 db.activate(owner)
-                val payload = JSONObject().put("deviceId",owner.device).put("id",id).toString()
-                db.commit(0,state,JSONArray().put(JSONObject().put("id",id).put("payload",payload)))
+                db.commit(0, sale.snapshot(3), JSONArray())
+                db.commit(1, sale.snapshot(0, true), sale.rows())
             }
         }
-        if (mode == "read" || mode == "both") {
+        if (mode != "write") {
             Ledger(sandbox).use { db ->
                 val snapshot = db.load()
-                assertEquals(state,snapshot.getString("state"))
                 val queue = snapshot.getJSONArray("queue")
-                assertEquals(1,queue.length())
-                assertEquals(id,queue.getJSONObject(0).getString("id"))
-                assertEquals("Pending",queue.getJSONObject(0).getString("status"))
-                assertEquals(id,db.claim(db.session())?.id)
+                assertEquals(1, queue.length())
+                assertEquals("Pending", queue.getJSONObject(0).getString("status"))
+                val claim = requireNotNull(db.claim(db.session()))
+                assertEquals(claim.id, queue.getJSONObject(0).getString("id"))
+                if (mode == "readLegacy") {
+                    // Written by the original pilot's versionCode 1 recovery test.
+                    val expected = JSONObject().put("user", owner.user).put("deviceId", owner.device)
+                        .put("products", JSONArray().put(JSONObject().put("sku", "N045").put("stock", 2)))
+                    assertEquals(1, snapshot.getInt("version"))
+                    assertEquals(expected.toString(), snapshot.getString("state"))
+                    assertEquals("reboot-scenario", claim.id)
+                    assertEquals(JSONObject().put("deviceId", owner.device).put("id", claim.id).toString(), claim.body)
+                } else {
+                    assertEquals(2, snapshot.getInt("version"))
+                    assertEquals(sale.snapshot(0, true), snapshot.getString("state"))
+                    assertEquals(sale.id, claim.id)
+                    assertEquals(sale.payload(), claim.body)
+                }
             }
             // Only the synthetic recovery fixture, after verification.
             sandbox.noBackupFilesDir.deleteRecursively()

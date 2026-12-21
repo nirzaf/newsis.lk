@@ -146,12 +146,51 @@ internal class Ledger(context: Context) : AutoCloseable {
         version + 1
     }
 
+    private fun JSONObject.units(key: String, max: Long = 1_000_000_000L, default: Long? = null): Long {
+        if (!has(key) && default != null) return default
+        val n = get(key)
+        require(n is Int || n is Long)
+        return (n as Number).toLong().also { require(it in 0..max) }
+    }
+
+    private fun JSONObject.flag(key: String): Boolean {
+        if (!has(key)) return false
+        val value = get(key)
+        require(value is Boolean)
+        return value
+    }
+
+    // All money is integer cents. Round the unit discount before extending the line.
+    private fun lineTotal(product: JSONObject, line: JSONObject, qty: Long): Long {
+        val price = product.units("price")
+        val tax = product.units("taxBps", 10000, 0)
+        require(!product.flag("catalogOnly") && !line.has("amount"))
+        require(line.opt("batch") == product.opt("batch"))
+        require(price > 0 && line.units("price") == price && line.units("taxBps") == tax)
+        val fixed = line.units("discountAmount", default = 0)
+        val rate = line.units("discountBps", 9999)
+        if (line.flag("freeIssue")) {
+            require(product.flag("freeIssueAllowed") && fixed == 0L && rate == 0L)
+            return 0
+        }
+        val cap = product.units("maxDiscountBps", 10000, 0)
+        require(rate <= cap && fixed * 10000 <= price * cap && (fixed == 0L || rate == 0L))
+        val discount = if (fixed > 0) fixed else (price * rate + 5000) / 10000
+        require(discount < price)
+        val net = (price - discount) * qty
+        return net + (net * tax + 5000) / 10000
+    }
+
     private fun verifySales(before: JSONObject, after: JSONObject, sales: List<JSONObject>) {
         fun objects(rows: JSONArray) = (0 until rows.length()).map { rows.getJSONObject(it) }
-        fun stock(data: JSONObject) = objects(data.getJSONArray("products")).associate {
-            it.getString("sku") to it.getLong("stock")
+        fun catalogue(data: JSONObject): Map<String, JSONObject> {
+            val products = objects(data.getJSONArray("products"))
+            val bySku = products.associateBy { it.getString("sku") }
+            require(bySku.size == products.size)
+            return bySku
         }
-        val available = stock(before).toMutableMap()
+        val products = catalogue(before)
+        val available = products.mapValues { it.value.units("stock") }.toMutableMap()
         val invoices = objects(after.getJSONArray("invoices"))
         for (event in sales) {
             require(before.getString("sessionId") == event.getString("sessionId") && !before.isNull("sessionId"))
@@ -159,20 +198,26 @@ internal class Ledger(context: Context) : AutoCloseable {
             val invoice = invoices.single { it.getString("id") == event.getString("id") }
             require(invoice.getString("reference") == sale.getString("reference"))
             require(invoice.getString("customerId") == sale.getString("customerId"))
-            require(invoice.getLong("paid") == sale.getLong("cash") && invoice.getLong("total") == sale.getLong("total"))
             require(invoice.getJSONArray("lines").toString() == sale.getJSONArray("lines").toString())
             val lines = objects(sale.getJSONArray("lines"))
-            require(lines.isNotEmpty())
+            require(lines.size in 1..200)
+            val seen = mutableSetOf<Pair<String, Boolean>>()
+            var total = 0L
             for (line in lines) {
                 val sku = line.getString("sku")
-                val qty = line.getLong("qty")
+                require(seen.add(sku to line.flag("freeIssue")))
+                val qty = line.units("qty", 100000)
                 val old = available.getValue(sku)
-                if (qty !in 1..old || qty.toDouble() != line.getDouble("qty"))
-                    throw FieldError("Insufficient vehicle stock or invalid quantity.")
+                if (qty !in 1..old) throw FieldError("Insufficient vehicle stock or invalid quantity.")
+                // Paid and free issues consume the same physical allocation.
                 available[sku] = old - qty
+                total += lineTotal(products.getValue(sku), line, qty)
             }
+            val cash = sale.units("cash")
+            require(cash <= total && invoice.units("paid") == cash)
+            require(total == sale.units("total") && total == invoice.units("total"))
         }
-        require(available == stock(after))
+        require(available == catalogue(after).mapValues { it.value.units("stock") })
     }
 
     data class Claim(val id: String, val body: String, val attempt: Int)

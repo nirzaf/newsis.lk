@@ -25,7 +25,7 @@ class FieldSalesTest {
     private val user = Session("test@example.invalid","test-device",UUID.randomUUID().toString(),
         UUID.randomUUID().toString(),System.currentTimeMillis()+600000,JSONArray())
     private fun state(qty: Int) = JSONObject().put("user",user.user).put("deviceId",user.device)
-        .put("products",JSONArray().put(JSONObject().put("sku","N045").put("stock",qty))).toString()
+        .put("products",JSONArray().put(JSONObject().put("sku","N045").put("price",45000).put("stock",qty))).toString()
     private fun event(id: String, evidence: String = ""): JSONObject = JSONObject().put("id",id)
         .put("payload", JSONObject().put("deviceId",user.device).put("id",id).put("testPhoto",evidence).toString())
 
@@ -72,7 +72,8 @@ class FieldSalesTest {
     }
 
     @Test fun atomicSaleChecksLocalStockAndInvoice() {
-        val lines = JSONArray().put(JSONObject().put("sku","N045").put("qty",2))
+        val lines = JSONArray().put(JSONObject().put("sku","N045").put("qty",2)
+            .put("price",45000).put("discountBps",0).put("taxBps",0))
         val invoice = JSONObject().put("reference","TEMP-1").put("customerId","SHOP-1")
             .put("total",90000).put("paid",20000).put("lines",lines).put("id","one")
         val payload = JSONObject(invoice.toString()).put("cash",20000)
