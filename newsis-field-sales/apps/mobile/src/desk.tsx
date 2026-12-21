@@ -1,0 +1,312 @@
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { ArrowLeft, ChevronRight, Search, type LucideIcon } from "lucide-react";
+import type {
+	Customer,
+	MobileProps,
+	Payloads,
+	State,
+} from "../../../packages/contracts";
+
+export type Page =
+	| "Home"
+	| "Customers"
+	| "Sell"
+	| "Collections"
+	| "More"
+	| "Attendance"
+	| "Stock"
+	| "Register"
+	| "Customer"
+	| "Visit"
+	| "Checkout"
+	| "History"
+	| "Receipt"
+	| "Return"
+	| "Sync"
+	| "Printer";
+export type Cart = NonNullable<State["draft"]>;
+export type Desk = MobileProps & {
+	go: (page: Page, id?: string) => void;
+	back: () => void;
+	done: (message: string, page: Page, id?: string, fresh?: boolean) => void;
+	cart: Cart;
+	update: (draft: Cart) => void;
+	busy: boolean;
+	run: (fn: () => Promise<void>) => void;
+};
+export const Context = createContext<Desk | null>(null);
+export function useDesk() {
+	const desk = useContext(Context);
+	if (!desk) throw new Error("Field sales is unavailable.");
+	return desk;
+}
+
+const currency = new Intl.NumberFormat("en-LK", {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+export const money = (cents: number) => `LKR ${currency.format(cents / 100)}`;
+export function cents(value: string) {
+	if (!/^\d+(\.\d{1,2})?$/.test(value.trim())) return null;
+	const [rupees, fraction = ""] = value.trim().split(".");
+	const n = Number(rupees) * 100 + Number(fraction.padEnd(2, "0"));
+	return Number.isSafeInteger(n) ? n : null;
+}
+const timezone = "Asia/Colombo";
+export const day = (d: string | number = Date.now()) =>
+	new Date(d).toLocaleDateString("en-CA", { timeZone: timezone });
+export const when = (d: string | number) =>
+	new Date(d).toLocaleString("en-GB", {
+		timeZone: timezone,
+		day: "numeric",
+		month: "short",
+		hour: "numeric",
+		minute: "2-digit",
+		hour12: true,
+	});
+export const labels: Record<
+	Payloads["visit"]["outcome"] | "unvisited",
+	string
+> = {
+	sale: "Successful sale",
+	no_sale: "No purchase",
+	no_stock: "Stock unavailable",
+	closed: "Shop closed",
+	collection: "Collection only",
+	return: "Return only",
+	unvisited: "Not visited",
+};
+export function sessionTotals(state: State) {
+	const totals = {
+		sales: 0,
+		cash: 0,
+		other: 0,
+		count: 0,
+		returns: 0,
+		visited: new Map<string, Payloads["visit"]["outcome"]>(),
+	};
+	for (const e of state.events) {
+		if (!state.sessionId || e.sessionId !== state.sessionId) continue;
+		if (e.type === "sale") {
+			totals.sales += e.payload.total;
+			totals.count++;
+			totals.cash += e.payload.cash;
+		}
+		if (e.type === "payment") {
+			if (e.payload.method === "Cash") totals.cash += e.payload.amount;
+			else totals.other += e.payload.amount;
+		}
+		if (e.type === "return") totals.returns += e.payload.qty;
+		if (e.type === "visit")
+			totals.visited.set(e.payload.customerId, e.payload.outcome);
+	}
+	return totals;
+}
+
+export function Title({
+	children,
+	sub,
+	action,
+	back = false,
+}: {
+	children: ReactNode;
+	sub?: ReactNode;
+	action?: ReactNode;
+	back?: boolean;
+}) {
+	const { back: previous } = useDesk();
+	return (
+		<div className="nf-row nf-title">
+			{back && (
+				<button
+					type="button"
+					className="nf-square"
+					onClick={previous}
+					aria-label="Back"
+				>
+					<ArrowLeft />
+				</button>
+			)}
+			<div className="nf-grow">
+				<h1 tabIndex={-1}>{children}</h1>
+				{sub && <p>{sub}</p>}
+			</div>
+			{action}
+		</div>
+	);
+}
+export function Row({
+	icon: Icon,
+	tone = "",
+	label,
+	detail,
+	onClick,
+	side,
+}: {
+	icon?: LucideIcon;
+	tone?: string;
+	label: string;
+	detail?: ReactNode;
+	side?: ReactNode;
+	onClick?: () => void;
+}) {
+	const content = (
+		<>
+			{Icon && (
+				<span className={`nf-icon ${tone}`}>
+					<Icon size={21} />
+				</span>
+			)}
+			<span className="nf-grow">
+				<strong>{label}</strong>
+				{detail && <small>{detail}</small>}
+			</span>
+			{side}
+			{onClick && <ChevronRight size={17} />}
+		</>
+	);
+	return onClick ? (
+		<button type="button" className="nf-row nf-item" onClick={onClick}>
+			{content}
+		</button>
+	) : (
+		<div className="nf-row nf-item">{content}</div>
+	);
+}
+export function Find({
+	value,
+	change,
+	label,
+}: {
+	value: string;
+	change: (v: string) => void;
+	label: string;
+}) {
+	return (
+		<label className="nf-search nf-grow">
+			<Search size={18} />
+			<input
+				type="search"
+				aria-label={label}
+				value={value}
+				placeholder={label}
+				onChange={(e) => change(e.target.value)}
+			/>
+		</label>
+	);
+}
+export function Empty({ children }: { children: ReactNode }) {
+	return <p className="nf-empty">{children}</p>;
+}
+export function Lock() {
+	const { go } = useDesk();
+	return (
+		<div className="nf-card nf-stack">
+			<h2>Check in first</h2>
+			<p>
+				Confirm your vehicle stock, location and selfie to start recording
+				transactions.
+			</p>
+			<button
+				type="button"
+				className="nf-primary"
+				onClick={() => go("Attendance")}
+			>
+				Start check-in
+			</button>
+		</div>
+	);
+}
+export function CustomerSelect({
+	selected,
+	change,
+}: {
+	selected: string;
+	change: (v: string) => void;
+}) {
+	const { state, go } = useDesk();
+	const [query, setQuery] = useState("");
+	const selectedCustomer = state.customers.find((c) => c.id === selected);
+	if (selectedCustomer)
+		return (
+			<div className="nf-row nf-card">
+				<div className="nf-grow">
+					<strong>{selectedCustomer.name}</strong>
+					<small>Outstanding {money(selectedCustomer.outstanding)}</small>
+				</div>
+				<button
+					className="nf-link"
+					onClick={() => {
+						setQuery("");
+						change("");
+					}}
+					type="button"
+				>
+					Change
+				</button>
+			</div>
+		);
+	return (
+		<div className="nf-stack">
+			<Find label="Find a customer" value={query} change={setQuery} />
+			<section className="nf-list">
+				{matching(state.customers, query).map((c) => (
+					<Row
+						key={c.id}
+						label={c.name}
+						detail={c.address || c.phone}
+						onClick={() => change(c.id)}
+					/>
+				))}
+				{!matching(state.customers, query).length && (
+					<Empty>No matching customers.</Empty>
+				)}
+			</section>
+			<button
+				type="button"
+				className="nf-secondary"
+				onClick={() => go("Register")}
+			>
+				Register customer
+			</button>
+		</div>
+	);
+}
+export function matching(customers: Customer[], search: string) {
+	return customers.filter((c) =>
+		[c.name, c.phone, c.address, c.id]
+			.join(" ")
+			.toLowerCase()
+			.includes(search.toLowerCase().trim()),
+	);
+}
+export function Amount({
+	label,
+	value,
+	change,
+	required = true,
+}: {
+	label: string;
+	value: string;
+	change: (v: string) => void;
+	required?: boolean;
+}) {
+	return (
+		<label>
+			{label} (LKR)
+			<input
+				required={required}
+				inputMode="decimal"
+				placeholder="0.00"
+				value={value}
+				onChange={(e) => change(e.target.value)}
+				maxLength={15}
+			/>
+			{value && cents(value) === null && (
+				<small role="alert">
+					Use a positive amount with up to two decimals.
+				</small>
+			)}
+		</label>
+	);
+}

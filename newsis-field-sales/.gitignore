@@ -15,3 +15,11 @@ __pycache__/
 playwright-report/
 test-results/
 .coverage
+/node_modules
+
+.env
+.env.*
+!.env.example
+deploy/private/
+deploy/tunnel.yml
+deploy/site/

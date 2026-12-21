@@ -1,0 +1,144 @@
+import type { Bootstrap, FieldEvent } from './contracts'
+import { Native, isAndroid, type NativeSession } from '../plugins/native'
+export class ApiError extends Error {
+  constructor(
+    public code: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+export const device = () => localStorage.getItem('newsis-device') || issueDevice()
+function issueDevice() {
+  const id = crypto.randomUUID()
+  localStorage.setItem('newsis-device', id)
+  return id
+}
+export type Session = NativeSession & { csrfToken?: string; demo?: boolean }
+const base = '/api/method/'
+async function request<T>(path: string, post?: object, csrf?: string): Promise<T> {
+  const res = await fetch(base + path, {
+    method: post ? 'POST' : 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: {
+      Accept: 'application/json',
+      ...(post ? { 'Content-Type': 'application/json' } : {}),
+      ...(csrf ? { 'X-Frappe-CSRF-Token': csrf } : {}),
+    },
+    body: post ? JSON.stringify(post) : undefined,
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!res.ok)
+    throw new ApiError(
+      res.status,
+      res.status === 401
+        ? 'Sign in again to continue.'
+        : res.status === 403
+          ? 'Access denied. Check device approval and assignment.'
+          : res.status === 429
+            ? 'Too many attempts. Try again later.'
+            : res.status >= 500
+              ? 'Service unavailable. Changes are queued.'
+              : 'Request rejected. Review the record before retrying.',
+    )
+  const response = await res.json()
+  if (!('message' in response)) throw new Error('Missing server response')
+  return response.message as T
+}
+export function rpc<T>(name: string, s: Session, body?: object) {
+  if (s.demo || !s.csrfToken || Date.now() >= s.expiresAt) throw new ApiError(401, 'Please sign in again.')
+  return request<T>('newsis_field_sales.api.v1.' + name, body, s.csrfToken)
+}
+export function logout(s: Session) {
+  if (s.demo) return Promise.resolve()
+  return isAndroid ? Native.logout() : request('logout', {}, s.csrfToken)
+}
+export const management = (s: Session) =>
+  s.roles.some((r) =>
+    ['Field Sales Manager', 'Field Accounts Officer', 'Field Warehouse Officer', 'System Manager'].includes(
+      r,
+    ),
+  )
+export async function login(username: string, password: string): Promise<Session> {
+  const deviceId = device()
+  if (isAndroid) return Native.login({ username, password, deviceId })
+  await request('login', { usr: username, pwd: password })
+  const session = {
+    ...(await request<Pick<Session, 'user' | 'roles' | 'csrfToken'>>('newsis_field_sales.api.v1.session')),
+    deviceId,
+    expiresAt: Date.now() + 8 * 3600000,
+  }
+  if (!management(session)) {
+    const result = await rpc<{ status: string }>('register', session, { deviceId })
+    if (result.status !== 'Active') {
+      await logout(session)
+      throw Error(
+        result.status === 'Pending'
+          ? 'Device approval requested. Ask your manager to approve this device and sign in again.'
+          : 'Device revoked. Contact your manager.',
+      )
+    }
+  }
+  return session
+}
+export async function download(s: Session): Promise<Bootstrap> {
+  if (s.demo) return sample()
+  if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId })).data)
+  return rpc<Bootstrap>('bootstrap?deviceId=' + encodeURIComponent(s.deviceId), s)
+}
+export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }>('push', s, { event })
+export function sample(): Bootstrap {
+  return {
+    user: 'training',
+    salesperson: 'Training rep',
+    warehouse: 'LORRY 1 DAG - NCH',
+    route: 'Kandy North',
+    products: [
+      {
+        sku: 'N045',
+        name: 'Safe Hair Oil · 100 ml',
+        price: 45000,
+        unit: 'Pcs',
+        stock: 18,
+        group: 'Hair care',
+        image: '/oil.jpg',
+        barcode: '100045',
+      },
+      {
+        sku: 'N066',
+        name: 'Styling Powder · 5 g',
+        price: 35000,
+        unit: 'Pcs',
+        stock: 12,
+        group: 'Hair care',
+        image: '/powder.jpg',
+        barcode: '100066',
+      },
+      {
+        sku: 'N061',
+        name: 'After Shave · 350 ml',
+        price: 68000,
+        unit: 'Pcs',
+        stock: 24,
+        group: 'Shaving',
+        image: '/shave.jpg',
+        barcode: '100061',
+      },
+    ],
+    customers: ['Hilltop Salon', 'Lakeview Stores', 'Greenleaf Pharmacy', 'Rose Studio'].map(
+      (name, index) => ({
+        id: 'training-' + index,
+        name,
+        phone: '000000000' + index,
+        address: ['Katugastota', 'Kandy', 'Batugoda', 'Akurana'][index],
+        creditLimit: 2000000,
+        outstanding: 0,
+        latitude: 7.3 + index / 50,
+        longitude: 80.632,
+      }),
+    ),
+    invoices: [],
+  }
+}

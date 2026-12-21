@@ -1,0 +1,770 @@
+import { useState } from "react";
+import { useForm } from "@tanstack/react-form";
+import {
+	Banknote,
+	ChevronRight,
+	ClipboardCheck,
+	MapPin,
+	Navigation,
+	Package,
+	Phone,
+	Plus,
+	ShoppingBag,
+	Store,
+	Truck,
+	UserRoundPlus,
+} from "lucide-react";
+import type { Customer, Payloads } from "../../../packages/contracts";
+import {
+	Amount,
+	cents,
+	Empty,
+	Find,
+	labels,
+	Lock,
+	matching,
+	money,
+	Row,
+	sessionTotals,
+	Title,
+	useDesk,
+	when,
+} from "./desk";
+import { Location, Photo, type Fix } from "./Capture";
+
+export function Home() {
+	const { state, go } = useDesk();
+	const totals = sessionTotals(state);
+	const active = !!state.sessionId;
+	const remaining = state.customers.filter((c) => !totals.visited.has(c.id));
+	return (
+		<>
+			<Title
+				sub={new Date().toLocaleDateString("en-GB", {
+					weekday: "long",
+					day: "numeric",
+					month: "long",
+					timeZone: "Asia/Colombo",
+				})}
+			>
+				Hello, {state.salesperson.split(" ")[0]}
+			</Title>
+			<div className="nf-columns">
+				<div className="nf-stack">
+					<section className="nf-route">
+						<svg
+							aria-hidden="true"
+							className="nf-path"
+							viewBox="0 0 180 158"
+							fill="none"
+						>
+							<g stroke="currentColor" opacity=".18" strokeWidth="2">
+								<path d="M39 0 0 94M95 0 29 158M154 0 88 158M20 11 180 79M10 101 160 158M33 42 180 104M115 127 179 26" />
+								<path
+									d="M65 0 19 112 59 129M131 0 90 99 145 119 180 132M0 29 180 105M92 9 180 48M141 65 164 6"
+									strokeWidth="9"
+								/>
+							</g>
+							<path
+								stroke="currentColor"
+								strokeWidth="3"
+								strokeDasharray="4 7"
+								strokeLinecap="round"
+								d="M0 118 Q26 136 54 98 T100 89 Q127 108 134 63"
+							/>
+							<circle
+								cx="54"
+								cy="98"
+								r="6"
+								fill="currentColor"
+								stroke="#114d44"
+								strokeWidth="3"
+							/>
+							<path d="M135 65 Q103 33 135 26 Q167 33 135 65" fill="#f9ce70" />
+							<circle cx="135" cy="40" r="5" fill="#114d44" />
+						</svg>
+						<div className="nf-kicker">Today's route</div>
+						<h2>{state.route || "No route assigned"}</h2>
+						<p>
+							<Truck size={18} />
+							{state.warehouse || "No vehicle assigned"}
+						</p>
+						<div className="nf-row">
+							<span>
+								{totals.visited.size} of {state.customers.length} stops visited
+							</span>
+							<strong>{active ? "On duty" : "Off duty"}</strong>
+						</div>
+						<progress
+							max={state.customers.length || 1}
+							value={totals.visited.size}
+							aria-label="Route completion"
+						/>
+						<button
+							type="button"
+							onClick={() => go(active ? "Customers" : "Attendance")}
+						>
+							{active ? "View route" : "Check in"}
+							<ChevronRight size={20} />
+						</button>
+					</section>
+					<div className="nf-card nf-summary">
+						<div>
+							<small>
+								Sales · {totals.count}{" "}
+								{totals.count === 1 ? "invoice" : "invoices"}
+							</small>
+							<strong>{money(totals.sales)}</strong>
+						</div>
+						<div>
+							<small>Cash collected</small>
+							<strong>{money(totals.cash)}</strong>
+						</div>
+					</div>
+					<div className="nf-actions">
+						<button type="button" onClick={() => go("Register")}>
+							<UserRoundPlus />
+							Add customer
+						</button>
+						<button type="button" onClick={() => go("Stock")}>
+							<Package />
+							Vehicle stock
+						</button>
+						<button type="button" onClick={() => go("History")}>
+							<ClipboardCheck />
+							Invoices
+						</button>
+					</div>
+				</div>
+				<div className="nf-stack">
+					<div className="nf-row">
+						<h2>Next stops</h2>
+						<button
+							className="nf-link"
+							type="button"
+							onClick={() => go("Customers")}
+						>
+							View all
+						</button>
+					</div>
+					<div className="nf-list">
+						{remaining.slice(0, 5).map((c) => (
+							<Row
+								key={c.id}
+								icon={Store}
+								label={c.name}
+								detail={c.address || c.phone}
+								onClick={() => go("Customer", c.id)}
+							/>
+						))}
+						{!remaining.length && (
+							<Empty>
+								{state.customers.length
+									? "All stops have a visit outcome."
+									: "No stops assigned to this route."}
+							</Empty>
+						)}
+					</div>
+					{active && (
+						<button
+							type="button"
+							className="nf-secondary"
+							onClick={() => go("Attendance")}
+						>
+							Reconcile & check out
+						</button>
+					)}
+				</div>
+			</div>
+		</>
+	);
+}
+
+export function Attendance() {
+	const { state, queue, dispatch, done, busy, run } = useDesk();
+	const closing = !!state.sessionId;
+	const [fix, setFix] = useState<Fix>();
+	const [photo, setPhoto] = useState("");
+	const [stock, setStock] = useState<Record<string, string>>({});
+	const [confirmed, setConfirmed] = useState(false);
+	const [cash, setCash] = useState("");
+	const [remark, setRemark] = useState("");
+	const totals = sessionTotals(state);
+	const products = state.products.filter(
+		(p) =>
+			p.stock > 0 ||
+			state.events.some(
+				(e) =>
+					e.type === "sale" &&
+					e.sessionId === state.sessionId &&
+					e.payload.lines.some((l) => l.sku === p.sku),
+			),
+	);
+	const countOk = products.every(
+		(p) =>
+			stock[p.sku]?.trim() &&
+			/^\d+$/.test(stock[p.sku]) &&
+			Number.isSafeInteger(Number(stock[p.sku])),
+	);
+	const variance = products.some(
+		(p) => stock[p.sku] && Number(stock[p.sku]) !== p.stock,
+	);
+	const handover = cents(cash);
+	const difference = handover === null ? null : handover - totals.cash;
+	const needRemark = closing && (variance || !!difference);
+	const canSubmit =
+		state.route &&
+		state.warehouse &&
+		confirmed &&
+		fix &&
+		photo &&
+		(!closing ||
+			(countOk && handover !== null && (!needRemark || remark.trim())));
+	return (
+		<>
+			<Title back sub={`${state.route} · ${state.warehouse}`}>
+				{closing ? "Close your day" : "Morning check-in"}
+			</Title>
+			<form
+				className="nf-stack"
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (!canSubmit || !fix) return;
+					run(async () => {
+						if (closing && handover !== null) {
+							await dispatch("checkout", {
+								...fix,
+								photo,
+								stock: Object.fromEntries(
+									state.products.map((p) => [p.sku, Number(stock[p.sku] || 0)]),
+								),
+								cash: handover,
+								remark: remark.trim(),
+							});
+						} else
+							await dispatch("checkin", {
+								...fix,
+								photo,
+								stock: Object.fromEntries(
+									state.products.map((p) => [p.sku, p.stock]),
+								),
+							});
+						done(
+							closing ? "Check-out saved." : "Check-in saved. Billing is open.",
+							"Home",
+						);
+					});
+				}}
+			>
+				{closing && (
+					<div className="nf-card nf-stack">
+						<h2>Session summary</h2>
+						<div className="nf-row">
+							Sales · {totals.count}{" "}
+							{totals.count === 1 ? "invoice" : "invoices"}
+							<strong>{money(totals.sales)}</strong>
+						</div>
+						<div className="nf-row">
+							Cash collected<strong>{money(totals.cash)}</strong>
+						</div>
+						<div className="nf-row">
+							Bank & cheque records<strong>{money(totals.other)}</strong>
+						</div>
+						<div className="nf-row">
+							Items returned<strong>{totals.returns}</strong>
+						</div>
+						<div className="nf-row">
+							Awaiting sync
+							<strong>
+								{queue.filter((q) => q.status !== "Synced").length}
+							</strong>
+						</div>
+						<Amount label="Cash handed over" value={cash} change={setCash} />
+						{difference !== null && difference !== 0 && (
+							<p className="nf-warn">
+								Cash {difference > 0 ? "excess" : "shortage"} of{" "}
+								{money(Math.abs(difference))}
+							</p>
+						)}
+					</div>
+				)}
+				<div className="nf-card nf-stack">
+					<h2>{closing ? "Count remaining stock" : "Opening stock"}</h2>
+					{!products.length && (
+						<p>No products loaded. Check your vehicle assignment.</p>
+					)}
+					{products.map((p) => (
+						<div key={p.sku} className="nf-row">
+							<div className="nf-grow">
+								<strong>{p.name}</strong>
+								<small>
+									{p.sku} · {p.stock} {p.unit}
+									{closing ? " expected" : ""}
+								</small>
+								{closing &&
+									stock[p.sku] &&
+									Number(stock[p.sku]) !== p.stock && (
+										<small className="nf-warn">
+											Difference {Number(stock[p.sku]) - p.stock}
+										</small>
+									)}
+							</div>
+							{closing && (
+								<input
+									required
+									className="nf-count"
+									aria-label={`Count ${p.sku}`}
+									inputMode="numeric"
+									pattern="[0-9]+"
+									maxLength={7}
+									value={stock[p.sku] ?? ""}
+									onChange={(e) =>
+										setStock({ ...stock, [p.sku]: e.target.value })
+									}
+								/>
+							)}
+						</div>
+					))}
+					<label className="nf-check">
+						<input
+							type="checkbox"
+							required
+							checked={confirmed}
+							onChange={(e) => setConfirmed(e.target.checked)}
+						/>
+						I confirm the{" "}
+						{closing ? "physical count and handover" : "opening vehicle stock"}.
+					</label>
+					{closing && (
+						<label>
+							{needRemark
+								? "Explain the difference for review"
+								: "Closing notes (optional)"}
+							<textarea
+								maxLength={500}
+								required={needRemark}
+								value={remark}
+								onChange={(e) => setRemark(e.target.value)}
+							/>
+						</label>
+					)}
+				</div>
+				<div className="nf-card nf-stack">
+					<h2>Attendance</h2>
+					<p>
+						Your photo, location and time will be attached to this attendance
+						record.
+					</p>
+					<Photo
+						label="Take a selfie"
+						value={photo}
+						onChange={setPhoto}
+						selfie
+					/>
+					<Location value={fix} onChange={setFix} />
+				</div>
+				<button
+					type="submit"
+					className="nf-primary"
+					disabled={!canSubmit || busy}
+				>
+					{closing ? "Confirm check-out" : "Confirm check-in"}
+				</button>
+			</form>
+		</>
+	);
+}
+
+export function Directory() {
+	const { state, go } = useDesk();
+	const [search, setSearch] = useState("");
+	const [filter, setFilter] = useState("Route order");
+	const { visited } = sessionTotals(state);
+	const matches = matching(state.customers, search).filter((c) =>
+		filter === "Not visited"
+			? !visited.has(c.id)
+			: filter === "Outstanding"
+				? c.outstanding > 0
+				: true,
+	);
+	if (filter === "A–Z") matches.sort((a, b) => a.name.localeCompare(b.name));
+	return (
+		<>
+			<Title
+				sub={state.route}
+				action={
+					<button
+						type="button"
+						className="nf-primary"
+						onClick={() => go("Register")}
+					>
+						<Plus size={18} />
+						Add
+					</button>
+				}
+			>
+				Customers
+			</Title>
+			<div className="nf-stack">
+				<Find
+					label="Search name, phone or address"
+					value={search}
+					change={setSearch}
+				/>
+				<div className="nf-row">
+					<strong>{matches.length} customers</strong>
+					<select
+						aria-label="Filter customers"
+						value={filter}
+						onChange={(e) => setFilter(e.target.value)}
+					>
+						{["Route order", "A–Z", "Not visited", "Outstanding"].map(
+							(option) => (
+								<option key={option}>{option}</option>
+							),
+						)}
+					</select>
+				</div>
+				<section className="nf-list">
+					{matches.map((c) => {
+						const outcome = visited.get(c.id) || "unvisited";
+						return (
+							<Row
+								key={c.id}
+								icon={Store}
+								label={c.name}
+								detail={
+									<>
+										{c.address || c.phone}
+										<span className={`nf-outcome ${outcome}`}>
+											{labels[outcome]}
+										</span>
+									</>
+								}
+								onClick={() => go("Customer", c.id)}
+								side={
+									c.outstanding > 0 ? (
+										<small>{money(c.outstanding)}</small>
+									) : undefined
+								}
+							/>
+						);
+					})}
+					{!matches.length && <Empty>No customers match this view.</Empty>}
+				</section>
+			</div>
+		</>
+	);
+}
+
+export function Register() {
+	const { dispatch, busy, run, done, state } = useDesk();
+	const [photo, setPhoto] = useState("");
+	const [fix, setFix] = useState<Fix>();
+	const form = useForm({
+		defaultValues: { name: "", address: "", phone: "" },
+		onSubmit: ({ value }) => {
+			if (!fix || !photo) return;
+			run(async () => {
+				const { name, address, phone } = value;
+				const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-9);
+				if (!name.trim() || !address.trim() || phoneKey(phone).length !== 9)
+					throw new Error(
+						"Enter a business name, address and valid phone number.",
+					);
+				if (
+					state.customers.some(
+						(c) =>
+							phoneKey(c.phone) === phoneKey(phone) ||
+							c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+					)
+				)
+					throw new Error(
+						"A customer with this phone number or business name already exists.",
+					);
+				const event = await dispatch("customer", {
+					name: name.trim(),
+					phone: phone.trim(),
+					address: address.trim(),
+					latitude: fix.latitude,
+					longitude: fix.longitude,
+					photo,
+					id: "",
+					creditLimit: 0,
+					outstanding: 0,
+				});
+				done("Customer registered.", "Customer", event.payload.id || event.id);
+			});
+		},
+	});
+	if (!state.sessionId)
+		return (
+			<>
+				<Title back>Add customer</Title>
+				<Lock />
+			</>
+		);
+	return (
+		<>
+			<Title back sub={state.route}>
+				Add customer
+			</Title>
+			<form
+				className="nf-card nf-stack"
+				onSubmit={(e) => {
+					e.preventDefault();
+					void form.handleSubmit();
+				}}
+			>
+				{(["name", "phone", "address"] as const).map((name) => (
+					<form.Field key={name} name={name}>
+						{(f) => (
+							<label>
+								{
+									{
+										name: "Business name",
+										phone: "Contact phone",
+										address: "Street address",
+									}[name]
+								}
+								<input
+									required
+									type={name === "phone" ? "tel" : "text"}
+									pattern={name === "phone" ? "[+0-9 ]{9,18}" : undefined}
+									maxLength={name === "phone" ? 18 : 140}
+									value={f.state.value}
+									onChange={(e) => f.handleChange(e.target.value)}
+								/>
+							</label>
+						)}
+					</form.Field>
+				))}
+				<p>With the shop's permission, add a photo and pin its location.</p>
+				<Photo label="Take shop photo" onChange={setPhoto} value={photo} />
+				<Location value={fix} onChange={setFix} />
+				<button
+					type="submit"
+					disabled={busy || !fix || !photo}
+					className="nf-primary"
+				>
+					Save customer
+				</button>
+			</form>
+		</>
+	);
+}
+
+export function CustomerPage({ customer: c }: { customer: Customer }) {
+	const { go, state, cart, update } = useDesk();
+	const coords =
+		c.latitude != null && c.longitude != null
+			? [c.latitude, c.longitude].join(",")
+			: c.address;
+	const invoices = state.invoices.filter((i) => i.customerId === c.id);
+	const history = state.events
+		.filter(
+			(e) =>
+				(e.type === "visit" || e.type === "payment") &&
+				e.payload.customerId === c.id,
+		)
+		.reverse();
+	return (
+		<>
+			<Title back sub={c.address}>
+				{c.name}
+			</Title>
+			<div className="nf-columns">
+				<div className="nf-stack">
+					<div className="nf-card nf-stack">
+						<div className="nf-row">
+							Outstanding<strong>{money(c.outstanding)}</strong>
+						</div>
+						<div className="nf-row">
+							Credit limit<strong>{money(c.creditLimit)}</strong>
+						</div>
+						{c.phone && (
+							<a
+								className="nf-secondary"
+								href={`tel:${c.phone.replace(/[^+0-9]/g, "")}`}
+							>
+								<Phone size={18} />
+								{c.phone}
+							</a>
+						)}
+						{coords && (
+							<a
+								className="nf-secondary"
+								href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`}
+								target="_blank"
+								rel="noreferrer"
+							>
+								<Navigation size={18} />
+								Directions
+							</a>
+						)}
+					</div>
+					<button
+						className="nf-primary"
+						type="button"
+						onClick={() => go("Visit", c.id)}
+					>
+						<MapPin />
+						Record visit
+					</button>
+					<button
+						className="nf-secondary"
+						type="button"
+						onClick={() => {
+							if (
+								cart.lines.length &&
+								cart.customerId !== c.id &&
+								!window.confirm(
+									"Discard the current cart and start a sale for this customer?",
+								)
+							)
+								return;
+							if (cart.customerId !== c.id)
+								update({ customerId: c.id, lines: [] });
+							go("Sell");
+						}}
+					>
+						<ShoppingBag />
+						New sale
+					</button>
+					<button
+						className="nf-secondary"
+						type="button"
+						onClick={() => go("Collections", c.id)}
+					>
+						<Banknote />
+						Collect payment
+					</button>
+				</div>
+				<div className="nf-stack">
+					<h2>Invoices</h2>
+					<div className="nf-list">
+						{invoices.map((i) => (
+							<Row
+								key={i.id}
+								label={i.reference}
+								detail={when(i.createdAt)}
+								side={money(i.total)}
+								onClick={() => go("Receipt", i.id)}
+							/>
+						))}
+						{!invoices.length && <Empty>No invoices on this device.</Empty>}
+					</div>
+					<h2>Visits & collections</h2>
+					<div className="nf-list">
+						{history.map((e) =>
+							e.type === "visit" ? (
+								<Row
+									key={e.id}
+									label={labels[e.payload.outcome]}
+									detail={`${when(e.createdAt)} ${e.payload.remark}`}
+								/>
+							) : e.type === "payment" ? (
+								<Row
+									key={e.id}
+									label={`${e.payload.method} · ${money(e.payload.amount)}`}
+									detail={when(e.createdAt)}
+									onClick={() => go("Receipt", e.id)}
+								/>
+							) : null,
+						)}
+						{!history.length && (
+							<Empty>No recent activity on this device.</Empty>
+						)}
+					</div>
+				</div>
+			</div>
+		</>
+	);
+}
+
+export function distance(c: Customer, f: Fix) {
+	if (c.latitude == null || c.longitude == null) return null;
+	const rad = Math.PI / 180;
+	const h =
+		Math.sin(((f.latitude - c.latitude) * rad) / 2) ** 2 +
+		Math.cos(c.latitude * rad) *
+			Math.cos(f.latitude * rad) *
+			Math.sin(((f.longitude - c.longitude) * rad) / 2) ** 2;
+	return Math.round(12742000 * Math.asin(Math.sqrt(Math.min(1, h))));
+}
+export function Visit({ customer }: { customer: Customer }) {
+	const { state, dispatch, run, busy, done } = useDesk();
+	const [arrival] = useState(() => new Date().toISOString());
+	const [outcome, setOutcome] = useState<Payloads["visit"]["outcome"]>();
+	const [remark, setRemark] = useState("");
+	const [photo, setPhoto] = useState("");
+	const [fix, setFix] = useState<Fix>();
+	const meters = fix ? distance(customer, fix) : null;
+	return (
+		<>
+			<Title sub={customer.name} back>
+				Record visit
+			</Title>
+			{!state.sessionId ? (
+				<Lock />
+			) : (
+				<form
+					className="nf-card nf-stack"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (!fix || !outcome || !photo) return;
+						run(async () => {
+							await dispatch("visit", {
+								customerId: customer.id,
+								arrival,
+								outcome,
+								remark,
+								photo,
+								...fix,
+							});
+							done("Visit saved.", "Customer", customer.id);
+						});
+					}}
+				>
+					<p>Arrival · {when(arrival)}. Saving records your departure.</p>
+					<fieldset>
+						<legend>Visit outcome</legend>
+						{(Object.keys(labels) as (keyof typeof labels)[]).map(
+							(key) =>
+								key !== "unvisited" && (
+									<label className="nf-check" key={key}>
+										<input
+											type="radio"
+											name="outcome"
+											required
+											checked={outcome === key}
+											onChange={() => setOutcome(key)}
+										/>
+										<span className={`nf-outcome ${key}`}>{labels[key]}</span>
+									</label>
+								),
+						)}
+					</fieldset>
+					<label>
+						Remarks
+						<textarea
+							maxLength={500}
+							value={remark}
+							onChange={(e) => setRemark(e.target.value)}
+						/>
+					</label>
+					<Photo label="Take visit photo" value={photo} onChange={setPhoto} />
+					<Location value={fix} onChange={setFix} />
+					{meters !== null && <p>{meters} m from the registered location</p>}
+					<button
+						type="submit"
+						className="nf-primary"
+						disabled={busy || !outcome || !photo || !fix}
+					>
+						Complete visit
+					</button>
+				</form>
+			)}
+		</>
+	);
+}

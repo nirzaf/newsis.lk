@@ -1,0 +1,41 @@
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+export interface NativeSession {
+  user: string
+  deviceId: string
+  expiresAt: number
+  roles: string[]
+}
+
+export interface NativeSnapshot {
+  version: number
+  state: string | null
+  queue: {
+    id: string
+    status: 'Pending' | 'Syncing' | 'Synced' | 'Failed'
+    error?: string
+    reference?: string
+  }[]
+  lastSync?: number
+}
+
+export interface FieldSalesNative {
+  login(options: {username: string; password: string; deviceId: string}): Promise<NativeSession>
+  resume(): Promise<NativeSession>
+  biometric(options: {enabled?: boolean}): Promise<{enabled: boolean}>
+  logout(): Promise<void>
+  bootstrap(options: {deviceId: string}): Promise<{data: string}>
+  load(): Promise<NativeSnapshot>
+  commit(options: {
+    version: number
+    state: string
+    events: {id: string; payload: string; dependsOn?: string}[]
+  }): Promise<{version: number}>
+  sync(options?: {retry?: boolean}): Promise<void>
+  printers(): Promise<{printers: {name: string; address: string}[]}>
+  pair(): Promise<void>
+  print(options: {address: string; width: 58 | 80; text: string; qr?: string; duplicate?: boolean}): Promise<void>
+}
+
+export const isAndroid = Capacitor.getPlatform() === 'android'
+export const Native = registerPlugin<FieldSalesNative>('FieldSales')

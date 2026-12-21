@@ -1,0 +1,16 @@
+{
+  "name": "@newsis/mobile",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/camera": "9.0.1",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/geolocation": "9.0.1"
+  },
+  "scripts": {
+    "sync": "cap sync android && bun android/normalize-paths.mjs",
+    "apk": "bun run sync && cd android && ./gradlew :app:assembleDebug"
+  }
+}
