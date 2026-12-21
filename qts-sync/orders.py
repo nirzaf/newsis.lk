@@ -1,0 +1,189 @@
+"""Single private consumer. A wake-up is only a hint, never a business payload."""
+
+import json
+import os
+import sys
+import time
+from collections import defaultdict, Counter
+from pathlib import Path
+
+import frappe
+import redis
+import requests
+from newsis_sidebar.commerce import (
+    WAREHOUSE,
+    customer,
+    payment_events,
+    lookup,
+    record,
+    sync_order,
+    qty,
+)
+
+FIELDS = "+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
+API = "http://medusa-app-1:9000/admin/"
+CACHE = "qts:projection"
+WAKE = "qts:wake"
+
+
+def pages(session, resource, fields):
+    offset = 0
+    seen = set()
+    while True:
+        response = session.get(
+            API + resource,
+            params=dict(limit=50, offset=offset, fields=fields, order="created_at"),
+            timeout=30,
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+        for row in data[resource]:
+            if row["id"] in seen:
+                raise ValueError("Unstable source page")
+            seen.add(row["id"])
+            yield row
+        offset += len(data[resource])
+        if offset >= data["count"]:
+            break
+        if not data[resource]:
+            raise ValueError("Incomplete page")
+
+
+def process(kind, obj, action):
+    key = "failure-" + kind + "-" + obj["id"]
+    try:
+        action()
+        if lookup(key):
+            record(key, kind + " error", obj["id"], "Resolved")
+        frappe.db.commit()
+        return True
+    except Exception as exc:
+        frappe.db.rollback()
+        reason = type(exc).__name__
+        if type(exc) is ValueError and exc.__traceback__:
+            import traceback
+
+            if traceback.extract_tb(exc.__traceback__)[-1].filename.endswith(
+                "commerce.py"
+            ):
+                reason = str(exc)[:100]
+        record(
+            key, kind + " error", obj["id"], "Needs review", details={"error": reason}
+        )
+        frappe.db.commit()
+        print(kind, obj["id"], reason, flush=True)
+        return False
+
+
+def reconcile(session):
+    errors = 0
+    orders = 0
+    pending = defaultdict(Counter)
+    blocked = set()
+    reservations = defaultdict(list)
+    for reservation in pages(
+        session,
+        "reservations",
+        "id,line_item_id,quantity,location_id,inventory_item_id",
+    ):
+        reservations[reservation.get("line_item_id")].append(reservation)
+    returned = Counter()
+    returns = defaultdict(list)
+    for c in pages(session, "customers", "id,email,first_name,last_name,phone"):
+        errors += not process("Customer", c, lambda: customer(c))
+    for r in pages(session, "returns", "+order_id,*items"):
+        returns[r["order_id"]].append(r)
+    for row in pages(session, "orders", "id,status"):
+        resp = session.get(
+            API + "orders/" + row["id"],
+            params={"fields": FIELDS},
+            timeout=30,
+            allow_redirects=False,
+        )
+        resp.raise_for_status()
+        order = resp.json()["order"]
+        related = returns.pop(row["id"], [])
+        errors += not process("Settlement", order, lambda: payment_events(order))
+        if not process("Order", order, lambda: sync_order(order, related)):
+            errors += 1
+            for item in order["items"]:
+                if item.get("variant_sku"):
+                    blocked.add(item["variant_sku"])
+            continue
+        orders += 1
+        if order["status"] == "canceled" or order.get("is_draft_order"):
+            continue
+        link = lookup("order-" + row["id"])
+        so = link.target
+        lines = {value: key for key, value in json.loads(link.details)["lines"].items()}
+        doc = frappe.get_doc("Sales Order", so)
+        if doc.status in ("Closed", "On Hold"):
+            continue
+        for i in doc.items:
+            if i.warehouse == WAREHOUSE:
+                open_units = qty(max(0, i.qty - i.delivered_qty))
+                accepted = min(open_units, qty(i.returned_qty or 0))
+                returned[i.item_code] += accepted
+                units = open_units - accepted
+                for res in reservations[lines[i.name]]:
+                    overlap = min(units, qty(res["quantity"]))
+                    pending[res["inventory_item_id"]][res["location_id"]] += overlap
+                    units -= overlap
+        frappe.db.rollback()
+    if returns:
+        raise ValueError("Unlinked returns")
+    print("Reconciled", orders, "orders,", errors, "exceptions", flush=True)
+    return dict(
+        pending=pending,
+        returned=returned,
+        blocked=sorted(blocked),
+        errors=errors,
+        orders=orders,
+    )
+
+
+def run():
+    queue = redis.Redis(host="queue", socket_timeout=135)
+    session = requests.Session()
+    session.trust_env = False
+    session.auth = (Path("/run/qts/qts").read_text().strip(), "")
+    failures = 0
+    while True:
+        delay = 60
+        try:
+            frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+            if frappe.conf.maintenance_mode:
+                raise RuntimeError("Maintenance")
+            frappe.connect()
+            if not frappe.db.sql("select get_lock('newsis_projection',0)")[0][0]:
+                raise RuntimeError("Another worker is running")
+            result = reconcile(session)
+
+            def publish(pipe):
+                if not pipe.llen(WAKE):
+                    pipe.multi()
+                    pipe.set(CACHE, json.dumps(result), ex=180)
+                else:
+                    pipe.multi()
+                    pipe.delete(CACHE)
+
+            queue.transaction(publish, WAKE)
+            if result["errors"]:
+                failures += 1
+                delay = min(120, 5 * 2 ** min(failures, 5))
+            else:
+                failures = 0
+        except Exception as exc:
+            print("Sync retry", type(exc).__name__, flush=True)
+            queue.delete(CACHE)
+            failures += 1
+            delay = min(120, 5 * 2 ** min(failures, 5))
+        finally:
+            frappe.destroy()
+        if queue.blpop(WAKE, timeout=delay):
+            time.sleep(2)
+
+
+if __name__ == "__main__":
+    run()

@@ -10,7 +10,7 @@ const one=(xs,what)=>{if(xs.length!==1)throw Error('Expected one '+what+', got '
 const unique=(rows,key)=>{const ids=new Set(rows.map(r=>r[key]));if(ids.size!==rows.length)throw Error('Duplicate '+key)}
 const slug=x=>x.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
 const activePrice=p=>p.currency_code==='lkr'&&!p.min_quantity&&!p.max_quantity&&!Object.keys(p.rules||{}).length
-export async function reconcile(db,runId){
+export async function reconcile(db,runId,projection=null,checkStock=async()=>{}){
  const stats={templates:0,variants:0,writes:0,stock:0,issues:[] as string[]}
  const write=async(path,data)=>{
    const out=await admin(path,data)
@@ -40,19 +40,26 @@ export async function reconcile(db,runId){
  if(!loc)loc=(await write('stock-locations',{name:warehouse})).stock_location
  if(!loc.sales_channels?.some(c=>c.id===channel))await write('stock-locations/'+loc.id+'/sales-channels',{add:[channel]})
  if(!store.default_location_id)await write('stores/'+store.id,{default_location_id:loc.id})
- const stock=async(v,qty)=>{
+ const stock=async(v,qty,active=false)=>{
    const link=one(v.inventory_items,v.sku+' inventory link')
    if(+link.required_quantity!==1)throw Error('Unexpected inventory multiplier')
    let inv=inventory.find(x=>x.id===link.inventory_item_id)
    if(!inv)inv=(await admin('inventory-items/'+link.inventory_item_id+'?fields=id,sku,*location_levels')).inventory_item
    if(inv.sku!==v.sku)throw Error('Stock SKU mismatch '+v.sku)
    const level=inv.location_levels.find(l=>l.location_id===loc.id)
+   if(projection?.blocked?.includes(v.sku))throw Error('Order exception for '+v.sku)
+   if(active&&projection){
+     const matched=projection.pending[inv.id]?.[loc.id]??0
+     const overlap=Math.min(matched,Number(level?.reserved_quantity??0))
+     qty=available(bins.find(x=>x.item_code===v.sku),overlap,projection.returned[v.sku]??0)
+   }
    if(!level||+level.stocked_quantity!==qty){
+     await checkStock()
      if(level&&qty<+level.reserved_quantity)throw Error(v.sku+' ERP availability below QTS reservations')
      await write('inventory-items/'+inv.id+'/location-levels'+(level?'/'+loc.id:''),level?{stocked_quantity:qty}:{location_id:loc.id,stocked_quantity:qty})
      stats.stock++
    }
-   return inv.id
+   return {id:inv.id,qty}
  }
  for(const t of templates){
   try{
@@ -134,10 +141,10 @@ export async function reconcile(db,runId){
     if(Object.keys(update).length)await write(path,update)
     const img=p.images.find(i=>i.url===v.url)
     if(img&&!x.images.some(i=>i.id===img.id))await write(path+'/images/batch',{add:[img.id],remove:x.images.filter(i=>p.images.some(pi=>pi.id===i.id)).map(i=>i.id)})
-    const inv=await stock(x,v.qty)
+    const {id:inv,qty}=await stock(x,v.qty,v.enabled&&v.price!==null)
     await db.query(`insert into mappings(sku,template,product_id,variant_id,inventory_id,qty,price,last_seen)
      values($1,$2,$3,$4,$5,$6,$7,now()) on conflict(sku) do update set template=excluded.template,product_id=excluded.product_id,variant_id=excluded.variant_id,inventory_id=excluded.inventory_id,qty=excluded.qty,price=excluded.price,last_seen=now()`,
-      [v.sku,t.name,p.id,x.id,inv,v.qty,v.price])
+      [v.sku,t.name,p.id,x.id,inv,qty,v.price])
     stats.variants++
    }
    if(good.length&&p.status!=='published')await write(route,{status:'published'})

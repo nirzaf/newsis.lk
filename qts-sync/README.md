@@ -1,4 +1,4 @@
-# QTS Commerce catalog sync
+# QTS Commerce and ERPNext sync
 
 ERPNext owns the catalog. The running service in /opt/qts-sync reads ERPNext via a dedicated role and writes QTS Commerce through the internal Admin API. No Docker socket is mounted. The one-time import is complete. Never run bootstrap.py on an existing catalog.
 
@@ -14,7 +14,22 @@ ERPNext owns the catalog. The running service in /opt/qts-sync reads ERPNext via
 
 A missing Bin is zero. The bridge sends a non-negative whole-unit balance after subtracting the larger of ERPNext reserved_stock and the sum of sales, production, production-plan and subcontract reservations. This treats explicit reservations as overlapping ERP commitments. Validate this policy if independent reservation types are introduced. It does not include projected purchases. QTS maintains its own reservation quantity. A balance below existing QTS reservations raises an issue for manual investigation.
 
-Order, fulfillment, return and payment synchronization are outside this phase. Do not rely on this phase alone for automatic stock deductions across both systems. QTS fulfillment can be overwritten by the next ERP snapshot unless the dispatch is recorded in ERPNext. Avoid manually reserving one order in both systems. Review outstanding reservations before enabling online sales.
+The order worker matches Medusa reservations by source order line, inventory ID and location. Only overlapping sales commitments are deducted once. ERPNext reopens the returned quantity on a linked Sales Order. The online calculation excludes these returned units from outstanding demand. Never dispatch or reserve a synced order a second time by hand. A missing or expired order snapshot suspends reconciliation. An unresolved order blocks its affected SKUs.
+
+## Order processing
+
+The Medusa subscriber signals the private bridge. Only a wake-up is queued in Redis. The worker reads the Medusa Admin API, reconciles on startup and every minute, and retries exceptions with increasing delays. A database lock serializes consumers. Each customer, settlement group and order is transactional. QTS Sync Record keys retain source IDs across retries. A full scan recovers missed signals. Monitor scan duration as order volume grows. The snapshot expires after three minutes.
+
+- Customers link to ERPNext Customers and Contacts. Submitted Sales Orders reference the source order ID and shipping address. Ambiguous identities require review.
+- Fulfilments create Delivery Notes. Confirmed return quantities create linked return Delivery Notes. A return request alone does not restock goods. Cancellation uses native ERPNext document cancellation. Dependent documents, damaged items, unsupported taxes, credits and inconsistent amendments can require manual review.
+- Open **QTS Sync Record** in ERPNext as System Manager, Accounts Manager or Sales Manager. Filter by **Pending review** for captures and refunds. Match the source event ID to a provider settlement before creating any financial voucher. The sync never creates Payment Entries, invoices or credit notes. It does not issue refunds. Filter by **Needs review** for failed projections. Correct source data and check the next run for **Resolved**. Never delete keys to force a retry.
+- New standalone workbook items remain internal. Confirm the template, size, handle, media, RETAIL price and stock before enabling commerce. Use the reviewed plan and `rename.ts` only during coordinated maintenance, with the bridge paused and recoverable backups. Update the mapping by the original variant and inventory IDs before resuming.
+
+## Deployment and tests
+
+Use the matching ERPNext image and site volume in compose.yaml. Deploy the custom application's commerce.py under /opt/erpnext/newsis_sidebar/newsis_sidebar and orders.py under /opt/qts-sync. Before starting the worker, call newsis_sidebar.commerce.install() once in a connected bench Python context for the intended site. This creates the custom audit DocType. The private orders service runs trusted server-side ERP code and has access to the site volume and QTS admin key. Keep these mounts private. Rebuild the backend subscriber, rebuild the bridge and recreate the orders container after updating its mounted files.
+
+Run `test_order_projection.py` only on the isolated preview.local fixture with mail muted. The test expects ten units of NEWSIS-037, an order for two units with one fulfilled and returned, a 200 LKR capture and 100 LKR refund, a second canceled order and a third order for two units at 175 LKR. The first two share a customer. It checks duplicate replay and rollback on an unknown SKU. For the stock follow-up, receive two more units in ERPNext and check that QTS shows twelve stocked, three reserved and nine available. Repeating the run must produce zero writes.
 
 ## Operations
 

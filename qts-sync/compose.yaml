@@ -15,6 +15,26 @@ services:
     command: redis-server --appendonly yes
     restart: unless-stopped
     volumes: [queue:/data]
+  orders:
+    image: newsis/erpnext:v16.64.0-hrms3
+    restart: unless-stopped
+    depends_on: [queue]
+    entrypoint: ["env/bin/python", "-u", "/opt/orders.py", "srv2293778.hstgr.cloud"]
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ./orders.py:/opt/orders.py:ro
+      - ../erpnext/newsis_sidebar/newsis_sidebar/commerce.py:/home/frappe/frappe-bench/apps/newsis_sidebar/newsis_sidebar/commerce.py:ro
+      - ./secrets/qts:/run/qts/qts:ro
+    networks: [default, erp, qts]
+    group_add: ["1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "env/bin/python", "-c", "import redis; assert redis.Redis(host='queue').exists('qts:projection')"]
+      interval: 30s
+      timeout: 8s
+    logging:
+      options: {max-size: "10m", max-file: "4"}
   bridge:
     build: .
     restart: unless-stopped
@@ -46,5 +66,6 @@ networks:
   erp: {external: true, name: erpnext_default}
   qts: {external: true, name: medusa_default}
 volumes:
+  sites: {external: true, name: erpnext_sites}
   data:
   queue:

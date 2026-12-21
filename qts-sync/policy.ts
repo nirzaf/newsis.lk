@@ -8,12 +8,14 @@ export function rate(item,prices,day){
  const n=Number(rows[0].price_list_rate)
  return Number.isFinite(n)&&n>0?n:null
 }
-export function available(bin){
+export function available(bin, overlap=0, returned=0){
  if(!bin)return 0
  if(bin.warehouse!==warehouse)throw Error('Unexpected warehouse')
  const n=k=>Math.max(0,Number(bin[k]??0))
  // Explicit stock reservations can already be included in ERP commitments.
- const committed=n('reserved_qty')+n('reserved_qty_for_production')+n('reserved_qty_for_production_plan')+n('reserved_qty_for_sub_contract')
+ if(![overlap,returned].every(x=>Number.isSafeInteger(x)&&x>=0))throw Error('Invalid reservation projection')
+ // Medusa subtracts its own reservations. ERP also reopens returned units on a linked SO.
+ const committed=Math.max(0,n('reserved_qty')-overlap-returned)+n('reserved_qty_for_production')+n('reserved_qty_for_production_plan')+n('reserved_qty_for_sub_contract')
  const result=Math.max(0,Math.floor(n('actual_qty')-Math.max(committed,n('reserved_stock'))))
  if(!Number.isSafeInteger(result))throw Error('Invalid inventory balance')
  return result

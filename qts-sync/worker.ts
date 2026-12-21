@@ -17,7 +17,15 @@ const worker=new Worker('catalog',async job=>{
   await client.query('select pg_advisory_lock(810017)')
   const {rows:[{id}]}=await client.query('insert into runs(reason) values($1) returning id',[job.name])
   let report
-  try{report=await reconcile(client,id)}
+  try{
+    const snapshot=await (await queue.client).get('qts:projection')
+    if(!snapshot)throw Error('Order reconciliation missing or stale')
+    const projection=JSON.parse(snapshot)
+    report=await reconcile(client,id,projection,async()=>{
+      if(await (await queue.client).get('qts:projection')!==snapshot)throw Error('Order state changed, retry')
+    })
+    if(projection.errors)report.issues.push('Review QTS Sync Record exceptions: '+projection.errors)
+  }
   catch(e){report={issues:[e.message]}}
   const ok=report.issues.length===0
   await client.query('update runs set finished=now(),ok=$2,report=$3 where id=$1',[id,ok,report])
@@ -32,6 +40,12 @@ const api=Fastify({bodyLimit:8192})
 api.removeAllContentTypeParsers()
 api.addContentTypeParser('*',{parseAs:'buffer'},(_,body,done)=>done(null,body))
 const hook=secret('hook')
+// Private wake-up only. No payload or request parameter can select a document.
+api.post('/orders-changed',async(_,reply)=>{
+ const redis=await queue.client
+ await redis.multi().del('qts:projection').lpush('qts:wake','1').ltrim('qts:wake',0,0).exec()
+ return reply.code(202).send()
+})
 api.post('/events',async(req,reply)=>{
  const sig=Buffer.from(String(req.headers['x-frappe-webhook-signature']||''),'base64')
  const expected=createHmac('sha256',hook).update(req.body as Buffer).digest()
