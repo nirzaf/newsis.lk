@@ -1,9 +1,14 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { Button, Container, Input, Text } from "@medusajs/ui"
-import { ArrowUpRightMini, BookOpen, CheckCircle, ChevronRight, LightBulb, MagnifyingGlass } from "@medusajs/icons"
+import { ArrowUpRightMini, CheckCircle, ChevronRight, MagnifyingGlass } from "@medusajs/icons"
 import { filterLessons, lessons, sections, type Area, type Lesson } from "./catalog"
 import "./guide.css"
+import "./icons.css"
+
+function Tile({ path }: { path: string }) {
+  return <span aria-hidden className="qt-tile" data-to={path}/>
+}
 
 const storageKey = "qts.guide.read.v1"
 function readProgress(): string[] {
@@ -45,18 +50,19 @@ function Parcel() {
 }
 
 function Diagram({ item, step }: { item: Lesson; step: number }) {
-  return <div className="qt-demo" aria-hidden>
+  return <div className="qt-demo">
     <div className="qt-window">
-      <div className="qt-chrome"><i/><i/><i/><b>Example</b></div>
+      <div className="qt-chrome"><i/><i/><i/><b>Example · {item.area.name}</b></div>
       <div className="qt-canvas">
         <div className="qt-rail"><i/><i/><i/><i/></div>
         <div className="qt-sheet">
-          <div className={step === 0 ? "qt-focus" : ""}>{item.area.name}</div>
-          <div className={step === 1 ? "qt-focus" : ""}>{item.control}</div>
-          <div className={step === 2 ? "qt-focus qt-confirm" : ""}><CheckCircle/> Check the result</div>
+          {item.example.map((value,i) => <div key={i} aria-current={i===step?"step":undefined}
+            className={step===i ? i===2 ? "qt-focus qt-confirm" : "qt-focus" : ""}>
+            {i===2 && <CheckCircle aria-hidden/>}{value}
+          </div>)}
         </div>
       </div>
-      <svg className="qt-pointer" style={{ top: 42 + 37 * step }} width="27" height="30" viewBox="0 0 27 30">
+      <svg aria-hidden className="qt-pointer" style={{ top: 42 + 37 * step }} width="27" height="30" viewBox="0 0 27 30">
         <path d="M2 2 24 15l-10 2-5 10Z" fill="currentColor" stroke="white" strokeWidth="2" strokeLinejoin="round"/>
       </svg>
     </div>
@@ -74,10 +80,15 @@ function Walkthrough({ item, progress, inline }: { item: Lesson; progress: Progr
   const labels = ["Find it", "What to do", "Check"]
   return <section className="qt-lesson" aria-label={item.title}>
     <div className="qt-row">
-      <Text size="small" leading="compact" className="qt-eyebrow">{erp ? "ERPNext" : item.area.name}</Text>
+      <div className="qt-topic">
+        <Tile path={item.area.path}/>
+        <div>
+          <Text size="small" leading="compact" className="qt-eyebrow">{erp ? "ERPNext" : item.area.name}</Text>
+          <Text size="small" leading="compact" weight="plus" className="qt-title">{item.title}</Text>
+        </div>
+      </div>
       {read && <small className="qt-read"><CheckCircle/> Read</small>}
     </div>
-    <Text size="small" leading="compact" weight="plus" className="qt-title">{item.title}</Text>
     <div className="qt-steps">
       {labels.map((label, i) => <button type="button" key={label} aria-current={step === i ? "step" : undefined}
         onClick={() => setStep(i)}><b>{i+1}</b>{label}</button>)}
@@ -103,7 +114,15 @@ function Walkthrough({ item, progress, inline }: { item: Lesson; progress: Progr
 function LessonList({ items, current, select, read }: {
   items: Lesson[]; current: Lesson; select: (l: Lesson) => void; read: string[]
 }) {
-  return <div className="qt-list" aria-label="Tasks">
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const parent = list.current
+    const selected = parent?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    if (!parent || !selected) return
+    const y = selected.getBoundingClientRect().top - parent.getBoundingClientRect().top
+    if (y < 0 || y + selected.offsetHeight > parent.clientHeight) parent.scrollTop += y - 8
+  }, [current])
+  return <div ref={list} className="qt-list" aria-label="Tasks">
     {items.map(i => <button key={i.key} type="button" aria-pressed={current === i} onClick={() => select(i)}>
       <div><small>{i.area.name}</small><Text size="small" leading="compact" weight="plus">{i.title}</Text></div>
       {read.includes(i.key) ? <CheckCircle aria-label="Read" className="qt-read"/> : <ChevronRight/>}
@@ -116,13 +135,17 @@ export function ContextGuide({ area }: { area: Area }) {
   const items = filterLessons("", undefined, area.path)
   const [item,setItem] = useState(items[0])
   const progress = useProgress()
+  const shortcuts = items.filter(i => /^(Fulfil an order|Refund a payment|Request a return|Set a selling price|Manage variants|Read stock|Create a discount|Manage addresses)/.test(i.title))
   return <Container className="qt-guides qt-widget">
     <div className="qt-bar">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="qt-bulb"><LightBulb/></span>
+        <Tile path={area.path}/>
         <Text size="small" leading="compact" weight="plus">{area.name} guide</Text>
         <ChevronRight className={open ? "qt-turn" : ""}/>
       </button>
+      {!open && shortcuts.length>0 && <div className="qt-quick">
+        {shortcuts.map(i => <button type="button" key={i.key} onClick={() => { setItem(i); setOpen(true) }}>{i.title}</button>)}
+      </div>}
       <Link to={"/guides?task="+item.key}>All guides <ArrowUpRightMini/></Link>
     </div>
     {open && <div className="qt-grid">
@@ -147,7 +170,7 @@ export function GuideLibrary() {
   return <Container className="qt-guides qt-library">
     <div className="qt-hero">
       <div>
-        <div className="qt-brand"><BookOpen/> QTS Commerce</div>
+        <div className="qt-brand"><Tile path="/guides"/> QTS Commerce</div>
         <h1>How can we help?</h1>
         <Text size="small" leading="compact">Explore {lessons.length} walkthroughs at your own pace.</Text>
         <div className="qt-progress"><progress value={progress.read.length} max={lessons.length} aria-label="Reading progress"/>{progress.read.length} read on this device</div>
@@ -159,7 +182,9 @@ export function GuideLibrary() {
         value={query} onChange={e => setQuery(e.target.value)}/>
       <div className="qt-filters" aria-label="Guide topics">
         {["",...sections].map(s => <button key={s} type="button" aria-pressed={section===s}
-          onClick={() => setSection(s)}>{s || "All guides"}</button>)}
+          onClick={() => setSection(s)}>
+          <Tile path={lessons.find(l => l.area.section === s)?.area.path || "/guides"}/>
+          {s || "All guides"}</button>)}
       </div>
     </div>
     {item ? <div className="qt-grid">

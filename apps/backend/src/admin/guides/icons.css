@@ -1,0 +1,215 @@
+/* One route-to-symbol map for the native navigation, guide filters and task headings. */
+/* orders */
+:is(a:is([href="/app/orders"],[href^="/app/orders?"]),
+    nav div:has(> .w-full > a:is([href="/app/orders"],[href^="/app/orders?"])) > [data-state] > button,
+    a:is([href="/app/draft-orders"],[href^="/app/draft-orders?"]),
+    .qt-tile[data-to="/draft-orders"],
+    .qt-tile[data-to="/orders"],
+    a:is([href="/app/settings/return-reasons"],[href^="/app/settings/return-reasons?"]),
+    .qt-tile[data-to="/settings/return-reasons"],
+    a:is([href="/app/settings/refund-reasons"],[href^="/app/settings/refund-reasons?"]),
+    .qt-tile[data-to="/settings/refund-reasons"]) {
+  --qt-hue: #2072da;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M2 4h2l3 12h12l3-9H5 M7 11h13M10 7l1 9M16 7l-1 9M10 20a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 1 1 2.4 0M19 20a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 1 1 2.4 0'/%3E%3C/svg%3E");
+}
+/* products */
+:is(a:is([href="/app/products"],[href^="/app/products?"]),
+    .qt-tile[data-to="/products"],
+    a:is([href="/app/categories"],[href^="/app/categories?"]),
+    .qt-tile[data-to="/categories"],
+    a:is([href="/app/collections"],[href^="/app/collections?"]),
+    .qt-tile[data-to="/collections"],
+    a:is([href="/app/product-options"],[href^="/app/product-options?"]),
+    .qt-tile[data-to="/product-options"],
+    a:is([href="/app/settings/product-tags"],[href^="/app/settings/product-tags?"]),
+    .qt-tile[data-to="/settings/product-tags"],
+    a:is([href="/app/settings/product-types"],[href^="/app/settings/product-types?"]),
+    .qt-tile[data-to="/settings/product-types"],
+    nav div:has(> .w-full > a:is([href="/app/products"],[href^="/app/products?"])) > [data-state] > button) {
+  --qt-hue: #df5c0b;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13'/%3E%3C/svg%3E");
+}
+/* inventory */
+:is(a:is([href="/app/inventory"],[href^="/app/inventory?"]),
+    .qt-tile[data-to="/inventory"],
+    a:is([href="/app/reservations"],[href^="/app/reservations?"]),
+    .qt-tile[data-to="/reservations"],
+    a:is([href="/app/settings/locations"],[href^="/app/settings/locations?"]),
+    .qt-tile[data-to="/settings/locations"],
+    a:is([href="/app/settings/locations/shipping-profiles"],[href^="/app/settings/locations/shipping-profiles?"]),
+    .qt-tile[data-to="/settings/locations/shipping-profiles"],
+    a:is([href="/app/settings/locations/shipping-option-types"],[href^="/app/settings/locations/shipping-option-types?"]),
+    .qt-tile[data-to="/settings/locations/shipping-option-types"],
+    nav div:has(> .w-full > a:is([href="/app/inventory"],[href^="/app/inventory?"])) > [data-state] > button) {
+  --qt-hue: #9c42c6;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 3v18M21 3v18M3 10h18M3 19h18M6 10V4h7v6M13 4h5v6M7 19v-6h10v6M11 13v2'/%3E%3C/svg%3E");
+}
+/* customers */
+:is(a:is([href="/app/customers"],[href^="/app/customers?"]),
+    .qt-tile[data-to="/customers"],
+    a:is([href="/app/customer-groups"],[href^="/app/customer-groups?"]),
+    .qt-tile[data-to="/customer-groups"],
+    nav div:has(> .w-full > a:is([href="/app/customers"],[href^="/app/customers?"])) > [data-state] > button) {
+  --qt-hue: #007e72;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6M18 14q4 1 4 6'/%3E%3C/svg%3E");
+}
+/* promotions */
+:is(a:is([href="/app/promotions"],[href^="/app/promotions?"]),
+    .qt-tile[data-to="/promotions"],
+    a:is([href="/app/campaigns"],[href^="/app/campaigns?"]),
+    .qt-tile[data-to="/campaigns"],
+    nav div:has(> .w-full > a:is([href="/app/promotions"],[href^="/app/promotions?"])) > [data-state] > button) {
+  --qt-hue: #c33568;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 10V4h7l11 10-7 7L3 10zM8 8h.1M13 15l3-3'/%3E%3C/svg%3E");
+}
+/* prices */
+:is(a:is([href="/app/price-lists"],[href^="/app/price-lists?"]),
+    .qt-tile[data-to="/price-lists"],
+    a:is([href="/app/settings/tax-regions"],[href^="/app/settings/tax-regions?"]),
+    .qt-tile[data-to="/settings/tax-regions"]) {
+  --qt-hue: #008762;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 3h14v18l-3-2-4 2-4-2-3 2zM9 7h6M9 11h6M9 15h3'/%3E%3C/svg%3E");
+}
+/* guides */
+:is(a:is([href="/app/guides"],[href^="/app/guides?"]),
+    .qt-tile[data-to="/guides"]) {
+  --qt-hue: #6245da;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 6q-4-3-10-1v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M6 9h2m8 0h2M6 13h2m8 0h2'/%3E%3C/svg%3E");
+}
+/* store */
+:is(a:is([href="/app/settings/store"],[href^="/app/settings/store?"]),
+    .qt-tile[data-to="/settings/store"],
+    a:is([href="/app/settings/regions"],[href^="/app/settings/regions?"]),
+    .qt-tile[data-to="/settings/regions"],
+    a:is([href="/app/settings/sales-channels"],[href^="/app/settings/sales-channels?"]),
+    .qt-tile[data-to="/settings/sales-channels"],
+    a:is([href="/app/settings/property-labels"],[href^="/app/settings/property-labels?"]),
+    .qt-tile[data-to="/settings/property-labels"],
+    a:is([href="/app/settings/translations"],[href^="/app/settings/translations?"]),
+    .qt-tile[data-to="/settings/translations"]) {
+  --qt-hue: #146d89;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 9l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0M5 13v8h14v-8M10 21v-6h4v6'/%3E%3C/svg%3E");
+}
+/* team */
+:is(a:is([href="/app/settings/users"],[href^="/app/settings/users?"]),
+    .qt-tile[data-to="/settings/users"],
+    a:is([href="/app/settings/roles"],[href^="/app/settings/roles?"]),
+    .qt-tile[data-to="/settings/roles"],
+    a:is([href="/app/settings/profile"],[href^="/app/settings/profile?"]),
+    .qt-tile[data-to="/settings/profile"],
+    a:is([href="/app/settings/policies"],[href^="/app/settings/policies?"]),
+    .qt-tile[data-to="/settings/policies"],
+    a:is([href="/app/settings/audit-logs"],[href^="/app/settings/audit-logs?"]),
+    .qt-tile[data-to="/settings/audit-logs"]) {
+  --qt-hue: #4365aa;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M12 2l8 4v5q0 7-8 11-8-4-8-11V6zM8 12l3 3 5-6'/%3E%3C/svg%3E");
+}
+/* connect */
+:is(a:is([href="/app/settings/workflows"],[href^="/app/settings/workflows?"]),
+    .qt-tile[data-to="/settings/workflows"],
+    a:is([href="/app/settings/search"],[href^="/app/settings/search?"]),
+    .qt-tile[data-to="/settings/search"],
+    a:is([href="/app/settings/publishable-api-keys"],[href^="/app/settings/publishable-api-keys?"]),
+    .qt-tile[data-to="/settings/publishable-api-keys"],
+    a:is([href="/app/settings/secret-api-keys"],[href^="/app/settings/secret-api-keys?"]),
+    .qt-tile[data-to="/settings/secret-api-keys"]) {
+  --qt-hue: #087caa;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 14l6-6M7 9l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3'/%3E%3C/svg%3E");
+}
+/* settings */
+:is(a:is([href="/app/settings"],[href^="/app/settings?"]),
+    .qt-tile[data-to="/settings"]) {
+  --qt-hue: #505b71;
+  --qt-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 6h4m4 0h10M3 18h10m4 0h4M7 3h4v6H7zM13 15h4v6h-4zM3 12h18'/%3E%3C/svg%3E");
+}
+
+/* Only decorate named navigation links. Preserve native labels, handlers and disclosure controls. */
+:is(nav a, .w-full > a[data-discover], a:is([href="/app/settings"],[href^="/app/settings?"]):has(> .size-6)):is(:is([href="/app/orders"],[href^="/app/orders?"]),
+    :is([href="/app/draft-orders"],[href^="/app/draft-orders?"]),
+    :is([href="/app/settings/return-reasons"],[href^="/app/settings/return-reasons?"]),
+    :is([href="/app/settings/refund-reasons"],[href^="/app/settings/refund-reasons?"]),
+    :is([href="/app/products"],[href^="/app/products?"]),
+    :is([href="/app/categories"],[href^="/app/categories?"]),
+    :is([href="/app/collections"],[href^="/app/collections?"]),
+    :is([href="/app/product-options"],[href^="/app/product-options?"]),
+    :is([href="/app/settings/product-tags"],[href^="/app/settings/product-tags?"]),
+    :is([href="/app/settings/product-types"],[href^="/app/settings/product-types?"]),
+    :is([href="/app/inventory"],[href^="/app/inventory?"]),
+    :is([href="/app/reservations"],[href^="/app/reservations?"]),
+    :is([href="/app/settings/locations"],[href^="/app/settings/locations?"]),
+    :is([href="/app/settings/locations/shipping-profiles"],[href^="/app/settings/locations/shipping-profiles?"]),
+    :is([href="/app/settings/locations/shipping-option-types"],[href^="/app/settings/locations/shipping-option-types?"]),
+    :is([href="/app/customers"],[href^="/app/customers?"]),
+    :is([href="/app/customer-groups"],[href^="/app/customer-groups?"]),
+    :is([href="/app/promotions"],[href^="/app/promotions?"]),
+    :is([href="/app/campaigns"],[href^="/app/campaigns?"]),
+    :is([href="/app/price-lists"],[href^="/app/price-lists?"]),
+    :is([href="/app/settings/tax-regions"],[href^="/app/settings/tax-regions?"]),
+    :is([href="/app/guides"],[href^="/app/guides?"]),
+    :is([href="/app/settings/store"],[href^="/app/settings/store?"]),
+    :is([href="/app/settings/regions"],[href^="/app/settings/regions?"]),
+    :is([href="/app/settings/sales-channels"],[href^="/app/settings/sales-channels?"]),
+    :is([href="/app/settings/property-labels"],[href^="/app/settings/property-labels?"]),
+    :is([href="/app/settings/translations"],[href^="/app/settings/translations?"]),
+    :is([href="/app/settings/users"],[href^="/app/settings/users?"]),
+    :is([href="/app/settings/roles"],[href^="/app/settings/roles?"]),
+    :is([href="/app/settings/profile"],[href^="/app/settings/profile?"]),
+    :is([href="/app/settings/policies"],[href^="/app/settings/policies?"]),
+    :is([href="/app/settings/audit-logs"],[href^="/app/settings/audit-logs?"]),
+    :is([href="/app/settings/workflows"],[href^="/app/settings/workflows?"]),
+    :is([href="/app/settings/search"],[href^="/app/settings/search?"]),
+    :is([href="/app/settings/publishable-api-keys"],[href^="/app/settings/publishable-api-keys?"]),
+    :is([href="/app/settings/secret-api-keys"],[href^="/app/settings/secret-api-keys?"]),
+    :is([href="/app/settings"],[href^="/app/settings?"])),
+nav div:has(> .w-full > a:is([href="/app/orders"],[href^="/app/orders?"],:is([href="/app/products"],[href^="/app/products?"]),:is([href="/app/inventory"],[href^="/app/inventory?"]),:is([href="/app/customers"],[href^="/app/customers?"]),:is([href="/app/promotions"],[href^="/app/promotions?"]))) > [data-state] > button {
+  min-height:46px;
+  border-radius:11px;
+  padding-inline-start:5px;
+  gap:10px;
+  & > .size-6:has(svg) {display:none}
+  & > p {font-size:14px}
+  &::before {
+    content:"";
+    flex:none;
+    width:36px;
+    height:36px;
+    border-radius:11px;
+    background:var(--qt-symbol) center / 24px 24px no-repeat,
+      linear-gradient(145deg,color-mix(in srgb,var(--qt-hue) 76%,white),var(--qt-hue) 75%);
+    box-shadow:inset 0 1px 1px #fff4,0 2px 3px #0002;
+  }
+  &:is([href^="/app/settings/"],li a) {
+    min-height:40px;
+    &::before {width:29px;height:29px;background-size:20px 20px,cover;border-radius:8px}
+    & > p {font-size:13px}
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    &::before {transition:transform .18s ease}
+    &:hover::before {transform:translateY(-1px)}
+  }
+}
+nav li:has(>a[data-discover], >.w-full > a[data-discover]) {height:auto}
+.qt-tile {
+  display:inline-block;
+  flex:none;
+  width:32px;
+  height:32px;
+  border-radius:10px;
+  background:var(--qt-symbol) center / 68% no-repeat,
+    linear-gradient(145deg,color-mix(in srgb,var(--qt-hue) 76%,white),var(--qt-hue) 75%);
+  box-shadow:inset 0 1px 1px #fff4,0 2px 3px #0002
+}
+.qt-guides .qt-filters button,.qt-guides .qt-topic {display:flex;align-items:center;gap:7px}
+.qt-filters .qt-tile {width:26px;height:26px;border-radius:8px}
+.qt-guides .qt-filters button {padding:5px 7px}
+.qt-guides .qt-bar .qt-tile {width:36px;height:36px}
+.qt-guides .qt-bar button:hover .qt-tile {animation:qt-rise .5s ease}
+.qt-guides .qt-topic {gap:11px}
+.qt-guides .qt-topic .qt-tile {width:40px;height:40px;border-radius:12px}
+.qt-guides .qt-topic .qt-title {margin:1px 0 0}
+.qt-guides .qt-steps {margin-top:16px}
+.qt-guides .qt-filters {gap:3px}
+@media (prefers-reduced-motion:reduce){.qt-guides .qt-bar button:hover .qt-tile{animation:none}}
+@container (min-width:701px) and (max-width:1140px) {
+  .qt-guides .qt-filters {display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+}

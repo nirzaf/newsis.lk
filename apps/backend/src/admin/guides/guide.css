@@ -92,10 +92,12 @@
 .qt-bar {padding:8px 16px;flex-wrap:wrap}
 .qt-bar button {min-height:32px;color:var(--qt-ink);text-align:left}
 .qt-bar button:hover {color:var(--qt-accent)}
+.qt-quick {display:flex;flex-wrap:wrap;gap:6px;margin-right:auto;padding-left:8px}
+.qt-quick button {background:var(--qt-soft);color:var(--qt-accent);border-radius:7px;font-size:12px;padding:3px 10px;min-height:26px}
+.qt-quick button:hover {box-shadow:inset 0 0 0 1px var(--qt-accent)}
+@container (max-width:800px){.qt-quick {display:none}}
 .qt-bar button>svg {transition:transform .2s}
 .qt-turn {transform:rotate(90deg)}
-.qt-bulb {display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--qt-soft);color:var(--qt-accent)}
-.qt-bar button:hover .qt-bulb {animation:qt-rise .5s ease}
 .qt-widget .qt-grid {border-top:1px solid var(--qt-border);animation:qt-enter .22s ease}
 .qt-widget .qt-lesson {max-width:720px;width:100%;justify-self:center}
 @keyframes qt-rise {50%{transform:translateY(-4px)}}

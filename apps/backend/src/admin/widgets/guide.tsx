@@ -29,6 +29,8 @@ export const config = defineWidgetConfig({
     "customer_group.list",
     "customer.details",
     "customer.list",
+    "draft_order.details",
+    "draft_order.list",
     "inventory_item.details",
     "inventory_item.list",
     "location.details",
