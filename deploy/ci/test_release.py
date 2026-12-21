@@ -1,6 +1,3 @@
-import hashlib
-import io
-import zipfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,35 +7,32 @@ import release
 
 
 class Delivery(unittest.TestCase):
-    def test_locked_command(self):
-        commit = "a" * 40
-        cmd = "release " + commit + (" sha256:" + "b" * 64) * 3
-        self.assertEqual(release.parse(cmd)[0], commit)
-        for bad in ("", "bash", cmd + ";", cmd.replace(commit, "HEAD"), cmd[:-1]):
-            with self.assertRaises(ValueError):
-                release.parse(bad)
-
-    def test_bundle(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for bad in (False, True):
-                data = io.BytesIO()
-                with zipfile.ZipFile(data, "w") as z:
-                    z.writestr("live/index.html", "live")
-                    z.writestr("training/index.html", "training")
-                    if bad:
-                        z.writestr("live/../../invalid", "blocked")
-                digest = "sha256:" + hashlib.sha256(data.getvalue()).hexdigest()
-                data.seek(0)
-                if bad:
-                    with self.assertRaises(ValueError):
-                        release.field_bundle(data, digest, root)
-                else:
-                    release.field_bundle(data, digest, root)
-                    self.assertEqual((root / "live/index.html").read_text(), "live")
-                    data.seek(0)
-                    with self.assertRaises(ValueError):
-                        release.field_bundle(data, digest + "f", root)
+    def test_only_live_main_push(self):
+        sha = "a" * 40
+        info = dict(
+            head_sha=sha,
+            event="push",
+            head_branch="main",
+            status="in_progress",
+            path=".github/workflows/newsis.yml",
+            head_repository={"full_name": "nirzaf/newsis.lk"},
+        )
+        jobs = [dict(name=n, conclusion="success") for n in release.REQUIRED]
+        jobs.append(dict(name="production", status="in_progress"))
+        self.assertTrue(release.eligible(sha, info, jobs))
+        for field, bad in (
+            ("event", "pull_request"),
+            ("head_sha", "b" * 40),
+            ("head_branch", "test"),
+            ("status", "completed"),
+            ("head_repository", {}),
+            ("path", "other"),
+        ):
+            self.assertFalse(release.eligible(sha, {**info, field: bad}, jobs))
+        self.assertFalse(release.eligible(sha, info, jobs[:-1]))
+        self.assertFalse(release.eligible(sha, info, jobs[1:]))
+        jobs[0]["conclusion"] = "failure"
+        self.assertFalse(release.eligible(sha, info, jobs))
 
     def test_scope(self):
         self.assertEqual(

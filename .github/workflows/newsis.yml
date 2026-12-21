@@ -80,33 +80,25 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      packages: read
-      actions: read
     steps:
-      - name: Verify main is current and release the tested digests
+      - name: Wait for the VPS to stage and verify this exact main revision
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_KEY: ${{ secrets.NEWSIS_DEPLOY_KEY }}
-          KNOWN_HOST: ${{ vars.NEWSIS_KNOWN_HOST }}
-          BACKEND: ${{ needs.commerce.outputs.backend }}
-          BRIDGE: ${{ needs.commerce.outputs.bridge }}
-          ARTIFACT: ${{ needs.field.outputs.artifact }}
         run: |
           set -euo pipefail
-          test "$(gh api repos/nirzaf/newsis.lk/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
-          [[ $ARTIFACT =~ ^[0-9]+$ ]]
-          endpoint="repos/nirzaf/newsis.lk/actions/artifacts/$ARTIFACT"
-          FIELD=$(gh api "$endpoint" --jq 'select(.name=="newsis-field-web" and .expired==false) | .digest')
-          test "$(gh api "$endpoint" --jq .workflow_run.id)" = "$GITHUB_RUN_ID"
-          gh api "$endpoint/zip" > "$RUNNER_TEMP/field.zip"
-          test "sha256:$(sha256sum "$RUNNER_TEMP/field.zip" | cut -d' ' -f1)" = "$FIELD"
-          for digest in "$BACKEND" "$BRIDGE" "$FIELD"; do [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]; done
-          umask 077
-          key=$(mktemp)
-          trap 'rm -f "$key" "$key.hosts"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$key"
-          printf '%s\n' "$KNOWN_HOST" > "$key.hosts"
-          { printf '%s\n' "$GH_TOKEN"; cat "$RUNNER_TEMP/field.zip"; } | ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$key.hosts" -o ServerAliveInterval=30 \
-            root@srv2293778.hstgr.cloud "release $GITHUB_SHA $BACKEND $BRIDGE $FIELD"
-          echo "Released $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          receipt="https://newsis.lk/assets/newsis-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.txt"
+          for attempt in $(seq 1 100); do
+            test "$(gh api repos/nirzaf/newsis.lk/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+            result=$(curl --max-time 8 -fsL "$receipt?check=$attempt" || true)
+            if [[ "$result" == "$GITHUB_SHA" ]]; then
+              echo "VPS verified $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [[ "$result" == "failed-$GITHUB_SHA" ]]; then
+              echo "::error::The VPS rejected this release. Check the private release log."
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "::error::Timed out waiting for the matching VPS receipt"
+          exit 1

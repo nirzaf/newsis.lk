@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify and deliver the approved NEWSIS main revision
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/newsis-delivery
+ExecStart=/usr/bin/python3 -I /opt/newsis-delivery/bin/release.py
+TimeoutStartSec=30min

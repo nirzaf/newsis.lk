@@ -1,16 +1,12 @@
-"""Root-owned, forced SSH command. No shell, checkout scripts or client-supplied paths."""
+"""Root-owned pull worker. Accept only an active, verified main push from NEWSIS."""
 
 import fcntl
-import hashlib
-import io
-import zipfile
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -24,17 +20,54 @@ SHOP = Path("/opt/newsis/apps/storefront")
 MEDUSA = Path("/opt/medusa")
 DEMO = Path("/opt/newsis-field")
 SHA = r"[0-9a-f]{40}"
-DIGEST = r"sha256:[0-9a-f]{64}"
-ORDER = ("backend", "bridge", "field")
+API = "https://api.github.com/repos/nirzaf/newsis.lk"
+REQUIRED = {"storefront", "commerce", "field / verify", "policies"}
 
 
-def parse(command):
-    if not re.fullmatch(rf"release {SHA}(?: {DIGEST}){{3}}", command):
-        raise ValueError(
-            "Only a release of an exact commit and three digests is allowed"
+def github(path):
+    return json.loads(read("curl", "-fsS", "--max-time", "25", API + path))
+
+
+def eligible(sha, info, jobs):
+    if not (
+        info.get("head_sha") == sha
+        and info.get("event") == "push"
+        and info.get("head_branch") == "main"
+        and info.get("status") == "in_progress"
+        and info.get("path") == ".github/workflows/newsis.yml"
+        and info.get("head_repository", {}).get("full_name") == "nirzaf/newsis.lk"
+    ):
+        return False
+    states = {job["name"]: job.get("conclusion") or job["status"] for job in jobs}
+    return (
+        len(jobs) == len(states)
+        and states.get("production") == "in_progress"
+        and all(states.get(name) == "success" for name in REQUIRED)
+    )
+
+
+def active(sha, number, attempt):
+    info = github(f"/actions/runs/{number}")
+    jobs = github(f"/actions/runs/{number}/jobs")["jobs"]
+    return info["run_attempt"] == attempt and eligible(sha, info, jobs)
+
+
+def receipt(number, attempt, result):
+    location = Path(
+        read(
+            "docker",
+            "inspect",
+            "--format",
+            '{{range .Mounts}}{{if eq .Destination "/app/legacy-public"}}{{.Source}}{{end}}{{end}}',
+            "newsis-shop-storefront-1",
         )
-    _, sha, *digests = command.split()
-    return sha, dict(zip(ORDER, digests))
+    ).resolve()
+    if location != Path("/opt/newsis/public") and not location.is_relative_to(ROOT):
+        raise RuntimeError("Unexpected storefront asset mount")
+    assets = location / "assets"
+    if assets.is_symlink() or not assets.is_dir():
+        raise RuntimeError("Missing public assets")
+    atomic(assets / f"newsis-release-{number}-{attempt}.txt", (result + "\n").encode())
 
 
 def components(files):
@@ -193,35 +226,16 @@ def verify():
         )
 
 
-def pull(name, sha, digest, token):
-    image = "ghcr.io/nirzaf/newsis-" + name
-    with tempfile.TemporaryDirectory() as config:
-        cli = ("docker", "--config", config)
-        run(
-            *cli,
-            "login",
-            "ghcr.io",
-            "--username",
-            "nirzaf",
-            "--password-stdin",
-            input=token,
-            stdout=subprocess.DEVNULL,
-        )
-        run(*cli, "pull", image + ":" + sha, stdout=subprocess.DEVNULL)
-        ref = image + "@" + digest
-        available = json.loads(
-            read(
-                *cli,
-                "image",
-                "inspect",
-                image + ":" + sha,
-                "--format",
-                "{{json .RepoDigests}}",
-            )
-        )
-        if ref not in available:
-            raise RuntimeError("Image digest differs from CI")
-        return ref
+def build(name, sha, src):
+    context = {
+        "backend": "apps/backend",
+        "bridge": "qts-sync",
+        "field": "newsis-field-sales",
+    }[name]
+    image = f"newsis-{name}:ci-{sha}"
+    extra = ["-f", HERE / "field.Dockerfile"] if name == "field" else []
+    run("docker", "build", "-q", "-t", image, *extra, src / context)
+    return image
 
 
 def extract(image, folder, dest):
@@ -331,6 +345,7 @@ def prepare(src, sha, selected, images, work):
     erp = []
     sync = {}
     if "field" in selected:
+        extract(images["field"], "/field", work / "field")
         for variant in ("live", "training"):
             if not (work / "field" / variant / "index.html").is_file():
                 raise RuntimeError("Missing Field Sales build")
@@ -474,26 +489,8 @@ def prepare(src, sha, selected, images, work):
     return files, projects
 
 
-def field_bundle(stream, expected, target):
-    limit = 64 * 1024 * 1024
-    data = stream.read(limit + 1)
-    if len(data) > limit or "sha256:" + hashlib.sha256(data).hexdigest() != expected:
-        raise ValueError("Field Sales archive checksum mismatch")
-    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-        if sum(file.file_size for file in bundle.infolist()) > limit:
-            raise ValueError("Oversized Field Sales build")
-        for name in bundle.namelist():
-            if not name.startswith(("live/", "training/")) or ".." in Path(name).parts:
-                raise ValueError("Unexpected Field Sales path")
-        bundle.extractall(target)
-    for variant in ("training", "live"):
-        if not (target / variant / "index.html").is_file():
-            raise ValueError("Incomplete Field Sales bundle")
-
-
-def release(sha, digests, token):
+def release(sha, number, attempt):
     work = Path(tempfile.mkdtemp(prefix=sha + "-", dir=ROOT))
-    field_bundle(sys.stdin.buffer, digests["field"], work / "field")
     current(sha)
     last = (ROOT / "last").read_text().strip()
     if not re.fullmatch(SHA, last):
@@ -522,8 +519,8 @@ def release(sha, digests, token):
     if any(p.is_symlink() for p in src.rglob("*")):
         raise ValueError("Symlinks require review")
     images = {
-        name: pull(name, sha, digests[name], token)
-        for name in ("backend", "bridge")
+        name: build(name, sha, src)
+        for name in ("backend", "bridge", "field")
         if name in selected or name == "backend"
     }
     images["erp"] = (
@@ -553,6 +550,8 @@ def release(sha, digests, token):
         backup(archive, bool(selected.intersection({"erp", "field"})))
         changes, projects = prepare(src, sha, selected, images, work)
         current(sha)
+        if not active(sha, number, attempt):
+            raise RuntimeError("Production job no longer active")
         activate(changes, projects, archive)
     else:
         current(sha)
@@ -562,7 +561,8 @@ def release(sha, digests, token):
         "previous": last,
         "components": sorted(selected),
         "images": images,
-        "field_digest": digests["field"],
+        "run": number,
+        "attempt": attempt,
         "completed": int(time.time()),
     }
     atomic(work / "receipt.json", json.dumps(receipt).encode())
@@ -570,8 +570,32 @@ def release(sha, digests, token):
     print("Healthy", sha, flush=True)
 
 
+def poll():
+    sha = read("git", "ls-remote", REPO, "refs/heads/main").split()[0]
+    if not re.fullmatch(SHA, sha):
+        raise RuntimeError("Invalid main revision")
+    info = github(
+        "/actions/workflows/newsis.yml/runs?branch=main&event=push&per_page=1"
+    )["workflow_runs"]
+    if not info or info[0]["status"] != "in_progress" or info[0]["head_sha"] != sha:
+        return
+    number, attempt = int(info[0]["id"]), int(info[0]["run_attempt"])
+    marker = ROOT / "attempt"
+    key = f"{number}-{attempt}"
+    if marker.exists() and marker.read_text().strip() == key:
+        return
+    if not active(sha, number, attempt):
+        return
+    atomic(marker, key.encode())
+    try:
+        release(sha, number, attempt)
+    except Exception:
+        receipt(number, attempt, "failed-" + sha)
+        raise
+    receipt(number, attempt, sha)
+
+
 if __name__ == "__main__":
-    target, refs = parse(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
     with (ROOT / "release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        release(target, refs, sys.stdin.buffer.readline(4096))
+        poll()
