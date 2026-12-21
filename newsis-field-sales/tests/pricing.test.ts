@@ -103,3 +103,23 @@ describe('Offline invoice pricing', () => {
     expect(() => setup(data, 'device')).toThrow('outside')
   })
 })
+
+it('displays previous credits and fractional returns without making them collectible or returnable', () => {
+  const data = sample(true)
+  const prior = data.invoices[0]
+  prior.outstanding = -3000
+  prior.returnEligible = false
+  prior.returned = { N045: 0.25 }
+  const state = setup(data, 'offline')
+  state.sessionId = 'active'
+  expect(state.invoices[0].returned?.N045).toBe(0.25)
+  expect(balance(state.invoices[0])).toBe(0)
+  const action = newEvent(state, 'return', {
+    invoiceId: prior.id,
+    qty: 1,
+    sku: 'N045',
+    reason: 'Old invoice',
+    damaged: false,
+  })
+  expect(() => apply(state, action)).toThrow('ERPNext review')
+})

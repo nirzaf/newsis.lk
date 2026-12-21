@@ -51,6 +51,7 @@ export interface Invoice {
   total: number
   paid: number
   outstanding?: number
+  returnEligible?: boolean
   lines: Line[]
   returned?: Record<string, number>
 }

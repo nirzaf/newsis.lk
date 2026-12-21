@@ -519,6 +519,7 @@ export function History() {
 }
 
 function eligibleReturn(invoice: Invoice, l: Line, products: Product[]) {
+	if (invoice.returnEligible === false) return 0;
 	const item = products.find((p) => p.sku === l.sku);
 	if (
 		!item ||
@@ -580,7 +581,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 							</div>
 							{invoice.lines.map((l) =>
 								invoice.returned?.[lineKey(l)] &&
-								Number.isSafeInteger(invoice.returned[lineKey(l)]) ? (
+								Number.isFinite(invoice.returned[lineKey(l)]) ? (
 									<div key={lineKey(l)} className="nf-row">
 										<span>
 											Returned · {l.sku} {l.freeIssue ? "(Free issue) " : ""}×{" "}
@@ -600,7 +601,16 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 								) : null,
 							)}
 							<div className="nf-row">
-								Outstanding<strong>{money(balance(invoice))}</strong>
+								{(invoice.outstanding ?? 0) < 0 ? (
+									<>
+										Credit balance
+										<strong>{money(-(invoice.outstanding ?? 0))}</strong>
+									</>
+								) : (
+									<>
+										Outstanding<strong>{money(balance(invoice))}</strong>
+									</>
+								)}
 							</div>
 						</div>
 					</>

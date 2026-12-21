@@ -75,14 +75,15 @@ export const bootstrapSchema = z.object({
       createdAt: z.string(),
       total: integer,
       paid: integer,
-      outstanding: integer.optional(),
+      outstanding: z.number().int().optional(),
+      returnEligible: z.boolean().optional(),
       lines: z.array(
         line.extend({
           qty: z.number().nonnegative(),
           amount: z.number().int().optional(),
         }),
       ),
-      returned: z.record(z.string(), integer).optional(),
+      returned: z.record(z.string(), z.number().nonnegative()).optional(),
     }),
   ),
 })
@@ -379,7 +380,8 @@ export function apply(s: State, e: FieldEvent): State {
       const originals = inv.lines.filter((x) => x.sku === p.sku && !!x.freeIssue === !!p.freeIssue)
       const l = lookup(originals[0], 'Not sold on this invoice')
       requireRule(
-        originals.length === 1 &&
+        inv.returnEligible !== false &&
+          originals.length === 1 &&
           !item.catalogOnly &&
           Number.isSafeInteger(l.qty) &&
           (!l.unit || l.unit === item.unit),
@@ -390,7 +392,7 @@ export function apply(s: State, e: FieldEvent): State {
       const returned = inv.returned,
         old = Object.hasOwn(returned, key) ? returned[key] : 0
       requireRule(
-        qty.safeParse(p.qty).success && old + p.qty <= l.qty && p.reason.trim(),
+        qty.safeParse(p.qty).success && Number.isSafeInteger(old) && old + p.qty <= l.qty && p.reason.trim(),
         'Check eligible quantity and reason',
       )
       requireRule(!p.damaged || evidence.safeParse(p.photo).success, 'Photograph damaged goods')
@@ -408,7 +410,7 @@ export function apply(s: State, e: FieldEvent): State {
 }
 export function balance(i: Invoice) {
   // The server balance already includes all earlier ERP credit notes.
-  if (i.outstanding != null) return i.outstanding
+  if (i.outstanding != null) return Math.max(0, i.outstanding)
   const refunds = i.lines.reduce(
     (sum, l) => sum + calculate([{ ...l, qty: i.returned?.[lineKey(l)] ?? 0 }]).total,
     0,
