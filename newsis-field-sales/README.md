@@ -10,6 +10,10 @@ Open [the training site](https://sales.newsis.lk). **Try a sample route** works 
 - [ERP installation, permissions and API](newsis_field_sales/README.md)
 - [Release and rollback](docs/DEPLOYMENT.md)
 
+## Pilot 1.1
+
+[Download and sell offline](docs/OPERATIONS.md#download-and-sell-offline) explains the expanded catalogue, customer and invoice history, per-item discounts and free issues. Use the updated APK for these controls and complete a fresh sync before going offline. Version 1 clients retain the legacy download.
+
 ## Local web checks
 
 Use Bun 1.5.0 and Node 24 or a compatible later release. Run from this directory.

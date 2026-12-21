@@ -2,7 +2,15 @@
 
 ## Choose a workspace
 
-**Try a sample route** opens Kandy North with four fictional shops and simulated evidence. Changes stay in this browser or WebView. **Sign in** uses the isolated ERP training site with two customers, three products and a single vehicle. Do not enter live customer information. Do not use an existing ERPNext administrator password here.
+**Try a sample route** opens Kandy North with four fictional shops and simulated evidence. Changes stay in this browser or WebView. **Sign in** uses the isolated ERP training site with two customers, a five-item training catalogue and one vehicle. Do not enter live customer information. Do not use an existing ERPNext administrator password here.
+
+## Download and sell offline
+
+- Sign in online on an approved device. Wait for the first download before leaving coverage. Open **Customers** to find assigned shops by name, phone or email. Each profile includes the available contact details and prior invoices, including fully paid ones. The app retains the original quantities, discounts, free issues and ERP balances. Credit balances do not appear as money to collect.
+- The catalogue includes enabled ERP sales items beyond the van allocation. Use the product search even when a price or quantity is missing. Only supported, priced goods in the assigned van can be sold or issued free. Refresh after the warehouse finishes loading. During a shift, sync pending records first, finish or clear any draft, then tap sync again to request a fresh download. If vehicle stock differs, stop and reconcile it with the warehouse.
+- To discount one item, add the paid quantity in **Sell**, select **Add discount** and choose **Percent** or **LKR per piece**. Enter up to two decimal places. Switching modes replaces the earlier discount. A paid piece must still cost at least one cent. The company setting limits both modes.
+- To give stock away, tick **Free issue** and set the free quantity separately. Leave the paid quantity at zero for a giveaway. Paid and free pieces share the available stock. A free-only invoice requires no payment. On return, choose the correct paid or free row. Only the paid row can create a monetary credit.
+- For practice, open **Try a sample route**, check in, choose Hilltop Salon and add two N045 pieces at LKR 450 each. A 10% discount produces LKR 810. Switching to LKR 12.50 per piece produces LKR 875. Add one free N045. The total stays LKR 875 and the van quantity drops by three on confirmation. For earlier sales, open Rose Studio and select TRAINING-INV-001.
 
 ## Salesperson
 

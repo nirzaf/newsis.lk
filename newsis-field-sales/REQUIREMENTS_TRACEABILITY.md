@@ -28,7 +28,7 @@ The primary matrix uses the 30 acceptance checks from section 20 of the supplied
 | 22 | Recover conflicts | Partial | Failed dependency stops FIFO. A corrected server condition permits retry of the same event. Arbitrary permanent conflicts still require operator investigation. |
 | 23 | Vehicle close | Pass | Counted closing stock and a variance were exercised in Frappe and the client. |
 | 24 | Adjustment authorization | Pass | Integration denied unauthorized requests and verified a single authorized Stock Reconciliation on replay. |
-| 25 | App upgrade | Partial | In-place APK update retained a pending transaction with the same version code, signing key and schema. Cross-schema upgrade remains open. |
+| 25 | App upgrade | Partial | The 1.0 to 1.1 in-place APK upgrade retained the pending transaction and body with the same signing identity and schema. Cross-schema migration and physical-device upgrade remain open. |
 | 26 | Settlement | Pass | A declared cash mismatch and a stock variance triggered review. |
 | 27 | Device revocation | Pass | HTTPS bootstrap returned 403 pending, 200 after manager approval, then 403 after revocation. The UI lock was tested with a simulated reconnect. |
 | 28 | Expired links | Pass | Frappe tests denied expired and revoked token redemption and rejected a 91-day lifetime. External delivery remains disabled. |
@@ -55,9 +55,16 @@ The attached developer workbook has 40 functional rows, 13 acceptance scenarios 
 
 OD-001 is verified on the recorded versions. OD-005 uses visited without purchase for yellow. OD-009 blocks overselling. OD-010 supports multiple allocations per the newer specification. Printer choice, financial rules, customer messaging, link access, privacy and retention decisions in OD-002–004 and OD-006–008 remain rollout gates.
 
+## Offline pricing and download regression checks
+
+- The server tests cover both bootstrap versions, unallocated and unpriced products, original contact fields, authorized sales history, restricted return eligibility and unassigned customer isolation.
+- An ERP sale of two LKR 450 pieces discounted 3.33% and one free piece produced LKR 870.02. The free return credited zero. Returning one paid piece left LKR 435.01 due. The suite also covers per-piece fixed discounts, a zero-value invoice, approved limits and replay.
+- Browser checks include offline contact registration, quantity limits across free and paid rows, switching modes, a draft reload, returns and searching a paid historical invoice. The emulator independently checks the versioned URL and shared ledger.
+- See `tests/pricing.test.ts`, `tests/sync.test.ts`, `tests/mobile.spec.ts`, Android `PricingTest.kt` and Frappe `test_route.py`.
+
 ## Evidence in the repository
 
 - `tests/engine.test.ts`, `tests/sync.test.ts`, `tests/reconnect.test.tsx`, `tests/management.test.tsx` and `apps/mobile/src/Mobile.test.tsx` cover client behavior.
 - `tests/mobile.spec.ts` exercises 320, 393 and 1024 pixel layouts and checks isolation from real APIs.
-- `newsis_field_sales/newsis_field_sales/tests/test_route.py` contains six isolated controller and ledger tests.
+- `newsis_field_sales/newsis_field_sales/tests/test_route.py` contains eleven isolated controller and ledger tests.
 - `apps/mobile/android/app/src/androidTest` and `apps/mobile/android/verify-reboot.sh` cover Android recovery and raster output.
