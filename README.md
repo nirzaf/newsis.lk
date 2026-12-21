@@ -1,5 +1,7 @@
 # Newsis commerce
 
+**[Release Notes](docs/release-notes/README.md) · [User Guide](docs/release-notes/user-guide/README.md) · [Find a task](docs/release-notes/user-guide/feature-index.md)**
+
 The storefront at https://newsis.lk reads the QTS Commerce Store API at https://api.newsis.lk. Manage commerce at https://admin.newsis.lk. ERPNext owns products, RETAIL prices and inventory. Update those records in ERPNext to avoid the sync overwriting changes.
 
 | Directory | Purpose |
@@ -10,7 +12,7 @@ The storefront at https://newsis.lk reads the QTS Commerce Store API at https://
 | newsis_sidebar | ERPNext sidebar extension |
 | src and public | Legacy Pages site and shared public assets |
 
-The proposed [NEWSIS Android field sales pilot](docs/field-sales.md) is deferred. The plan records the route sales workflow, pilot checks and open business decisions.
+[Field Sales](docs/release-notes/user-guide/15-field-sales/README.md) has a separate training site and a restricted production dashboard. See the [deployment boundaries](newsis-field-sales/docs/DEPLOYMENT.md) before using the [original proposal](docs/field-sales.md) as historical background.
 
 ## Development
 

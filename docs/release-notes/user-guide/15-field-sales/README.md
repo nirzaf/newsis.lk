@@ -1,0 +1,95 @@
+# Field Sales from check-in to settlement
+
+[Release Notes](../../README.md) › [User Guide](../README.md) › Field Sales from check-in to settlement
+
+Use [training](https://saledemo.newsis.lk) to learn. **Try a sample route** keeps fictional work on the device. **Sign in** connects to the training site. [Production](https://sales.newsis.lk) uses real ERPNext records and currently restricts access to Administrator. The following seller and reviewer procedures apply to training and to specifically authorised future assignments. Never share an administrator account.
+
+![Training sign-in with the local sample route highlighted](../../assets/field/training.png)
+
+## Prepare a route and approve a device
+
+1. A System Manager checks [Field Sales Settings](../17-system-configuration/README.md). Link the seller's user to an active Employee and a non-group Sales Person in the same company. Assign **Field Salesperson** and review native document permissions.
+2. In Desk search for **Field Sales Route**, add the enabled shops as **Field Route Stop** records and check one enabled **Route Assignment** and **Vehicle Assignment** for that seller. Make changes between settled shifts.
+3. Sign in online on the intended device. When approval is requested, give the device identifier to the **Field Sales Manager** through a trusted channel.
+4. The manager opens **Devices**, searches for the seller, opens the pending request and compares the identifier directly with the operator. Choose **Approve** and review the confirmation. Verify **Active** before the seller signs in again.
+5. If there is already an active registration, keep it and use that browser. For an authorised replacement, reconcile pending work first. Verify the old ID, choose **Revoke** on that active registration and review the confirmation. Check **Revoked** before approving the new pending ID. Revocation is permanent for that device ID. Report lost devices immediately for revocation and reconcile from the last acknowledgement.
+
+![A manager sees why a second device cannot be approved in the test dashboard](../../assets/field/device.png)
+
+## Load a vehicle and start a shift
+
+1. The **Field Warehouse Officer** checks that all affected devices are online, synchronised and out of shift. In **Van stock** review the vehicle, SKU, direction and whole quantity. Check the source before confirming. Verify the Stock Entry and both balances. If interrupted, retry the same operation after checking ERP history.
+2. On the approved device finish the online download. Confirm route, vehicle, prices and physical quantities. Report differences before accepting them. A searchable product may have no vehicle stock or price.
+3. Choose **Home → Check in**, confirm the count, permit location access and capture GPS. A selfie is optional. Confirm check-in once. The demo simulates GPS. Real attendance requires a valid position.
+4. Before travelling offline, open **Customers** and check an assigned shop and its invoice history. A different browser, cleared site storage or a different host will not have the same queue.
+
+![Check in on the sample route](../../assets/field/home.png)
+
+![GPS control after confirming the opening count](../../assets/field/attendance.png)
+
+## Visit or register a shop
+
+1. In **Customers** search by name, telephone or email. Check the existing profile, directions, paid history and outstanding invoices. Search before adding a shop.
+2. For a new shop enter its name, unique phone and address. Capture the required shop picture and GPS pin at the entrance. Open the Google Maps link when online to confirm the entrance. If the pin is wrong, recapture on site. A new shop has no credit allowance.
+3. Record the visit with time, position, photo and outcome, even if the visit produces no sale. The optional attendance selfie rule does not remove shop evidence requirements.
+
+## Sell, discount and issue free packs
+
+1. Choose **Sell → Hilltop Salon** on the sample route. Search for N045 or use the available scan and filter controls. Check price and van quantity.
+2. Add two Safe Hair Oil packs at LKR 450. Choose **Add discount**. Select **Percent** and enter 10 for a total of LKR 810. Switch to **LKR per piece** and enter 12.50. The new total is LKR 875. Only one discount mode applies per line.
+3. Tick **Free issue** where enabled and enter one additional pack. Check three packs leave the van for LKR 875. For a giveaway use zero paid pieces and a positive free quantity. Free-only invoices require no payment.
+4. Choose **Review sale**. Check the shop, pack counts, reductions and balance. Use cash, permitted credit or mixed payment. Enter the amount actually received. Confirm once and check the saved reference.
+5. Use **Print receipt** on the saved invoice. For a paper or pairing fault, reprint that receipt. Retain the provisional number until the ERP number arrives.
+
+**Limits.** Enter whole pieces. Paid and free quantities share available stock. A priced, supported item is required even for a giveaway. Discounts allow two decimal places within the company cap and must leave at least one cent per paid unit. If blocked, reduce the quantity or seek approval. Never change the base price.
+
+![Sample customer selection](../../assets/field/customer.png)
+
+![Discount control for N045](../../assets/field/sale.png)
+
+**Separate mixed example.** The following sale has one full-price pack. LKR 175 in cash plus LKR 275 on credit must equal LKR 450.
+
+![Cash entered before confirming the mixed sale](../../assets/field/mixed.png)
+
+![Print the already saved receipt](../../assets/field/receipt.png)
+
+## Collect an outstanding balance
+
+1. In **Collections** or **Collect payment**, select the same shop. Choose the outstanding invoices. For the mixed example select LKR 275 due. Never collect a credit balance.
+2. Enter the received amount and allocate it to the correct invoices. Check the sum and keep any authorised advance separate. Add transfer evidence for bank payments. For cheques enter bank, branch, number and date and capture both faces.
+3. Review, choose **Record payment** once and retain the receipt. Check the invoice balance after sync. An image alone does not clear a transfer.
+4. A separate **Field Accounts Officer** uses **Collections** to check evidence against bank records. Cash follows the cash posting path. For transfers clear verified receipts or cancel an invalid pending record. For cheques track pending deposit, deposit and clearance or bounce. Cancel only while allowed before deposit. A pre-clearance bounce has no posted Payment Entry to reverse. Escalate disputes after clearance.
+
+![Record the outstanding amount against the selected invoice](../../assets/field/collection.png)
+
+## Return stock and close the day
+
+1. Open the original invoice in history. In the sample try **Rose Studio → TRAINING-INV-001**. Select the correct paid or free row, reason, unreturned quantity and condition. Photograph damage. Only paid lines can generate monetary credit. Separate damaged packs for inspection.
+2. Sync pending events before requesting a fresh download. Finish or clear only an unwanted draft, then sync again. Never discard a submitted sale. Resolve changed stock with the warehouse.
+3. At **Check out** count goods and cash, declare the actual handover, explain differences and capture closing GPS. A closing selfie is optional. Confirm and reconnect until pending records clear.
+4. Match ERP references and handover with the manager. In **Settlements** recount discrepancies before approving a genuine adjustment. Stock Reconciliation changes stock. Accounts must resolve cash differences independently.
+
+```mermaid
+flowchart LR
+  A[Approved device] --> B[Download and count]
+  B --> C[GPS check-in]
+  C --> D[Visits and sales]
+  D --> E[Local queue]
+  E --> F{Acknowledged?}
+  F -->|No| G[Resolve and retry same ID]
+  G --> E
+  F -->|Yes| H[Match ERP references]
+  H --> I[Close and reconcile]
+```
+
+[Manager reports](../16-reports-and-analytics/README.md) · [Sync recovery](../19-troubleshooting/README.md) · [Route stock and accounts](../06-inventory-management/README.md)
+
+## Use an Android training device
+
+Use only the assigned **Demo 1.2** build on a training handset. Earlier builds can point to the previous training address. Keep one installation, permit GPS, check device approval online and complete a sample check-in before visiting a shop. Use synthetic data only. Do not install a debug build over an active device to resolve a queue error. Refer pairing, paper width and upgrade questions to the [Android notes](../../../../newsis-field-sales/docs/ANDROID.md).
+
+---
+
+[← Previous · Manufacturing and finished goods](../14-manufacturing/README.md) | [Back to User Guide](../README.md) | [Next · Reports and analytics →](../16-reports-and-analytics/README.md)
+
+[Back to Release Notes](../../README.md) · [Feature index](../feature-index.md) · [Glossary](../glossary.md)
