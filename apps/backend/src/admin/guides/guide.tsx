@@ -155,6 +155,8 @@ export function ContextGuide({ area }: { area: Area }) {
   </Container>
 }
 
+const docs = "https://github.com/nirzaf/newsis.lk/blob/main/docs/release-notes"
+
 export function GuideLibrary() {
   const [params,setParams] = useSearchParams()
   const [query,setQuery] = useState("")
@@ -187,6 +189,12 @@ export function GuideLibrary() {
       </div>
       <Parcel/>
     </div>
+    <nav className="qt-release" aria-label="Release Notes">
+      <a href={docs + "/README.md"} target="_blank" rel="noopener noreferrer">Release Notes <ArrowUpRightMini/></a>
+      <a className="qt-manual" href={docs + "/user-guide/README.md"} target="_blank" rel="noopener noreferrer">User Guide <ArrowUpRightMini/></a>
+      <a href={docs + "/user-guide/feature-index.md"} target="_blank" rel="noopener noreferrer">Feature index <ArrowUpRightMini/></a>
+      <a href={docs + "/CHANGELOG.md"} target="_blank" rel="noopener noreferrer">Changelog <ArrowUpRightMini/></a>
+    </nav>
     <div className="qt-search">
       <div className="qt-tools">
         <Input ref={search} type="search" placeholder="Search guides by task or keyword" aria-label="Search guides"
