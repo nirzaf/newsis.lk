@@ -17,7 +17,7 @@ Verified over SSH on 21 December 2026. Capacity figures are rounded as reported 
 | Server time zone | `Etc/UTC` (ERPNext uses `Asia/Colombo`) |
 | Administration | SSH on TCP 22 with an authorized key |
 | Docker | Active and enabled at boot |
-| Container images | `newsis/erpnext:v16.64.0-portal1`, `mariadb:11.8`, `redis:8.6-alpine` |
+| Container images | `newsis/erpnext:v16.64.0-portal3`, `mariadb:11.8`, `redis:8.6-alpine` |
 | Network controls | UFW inactive. Provider firewall rules were not verified. |
 
 ERPNext publishes only the loopback frontend port. MariaDB and Redis have no published host ports. The Compose files are under `/opt/erpnext`, including the local override `private.yaml`. The Cloudflare Tunnel configuration is at `/etc/cloudflared/newsis.yml`. Keep SSH keys, tunnel credentials, environment files and site configuration out of Git.
@@ -39,6 +39,25 @@ At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long
 The same database, roles and permissions apply to both hosts. The login and authentication hooks in `newsis_sidebar` check the authenticated identity. Named System Managers use the portal. Public sign-in pages, password recovery and product files remain accessible to guests. The private catalog bridge uses its Docker service address.
 
 Use `https://portal.newsis.lk` as the site's default `host_name` for generated links. The User extension selects the correct host for password reset and welcome links. Deploy [the nginx template](deploy/erpnext/newsis-nginx.template) as `/opt/erpnext/newsis-nginx.template`, mounted by private.yaml. It normalizes forwarded host headers and checks realtime requests. Keep both explicit hostname entries pointing to `http://127.0.0.1:8080` before the tunnel's final 404 rule. Avoid overriding the incoming Host header.
+
+### Newsis role dashboards
+
+The default portal landing page is [My dashboard](https://portal.newsis.lk/newsis). The Administrator continues to use the original ERPNext Desk on the admin host. Assign roles in ERPNext under User and review the applicable Role Permission Manager and User Permission restrictions. The dashboard chooses the first available area in the [area definitions](newsis_sidebar/newsis_sidebar/www/newsis.py) and exposes other allowed areas as tabs. A requested area outside that set falls back to the first permitted area.
+
+| Assigned roles | Dashboard |
+| --- | --- |
+| System Manager or Analytics | Management |
+| Sales User or Manager, Sales Master Manager, Marketing Manager | Sales and/or Customer relations |
+| Stock roles, Item Manager, QTS Catalog Reader | Inventory and/or Catalogue |
+| Accounts roles, Auditor, Purchase roles | Accounts and/or Purchasing |
+| Manufacturing, Quality, Delivery, Fleet or Fulfillment roles | Manufacturing, Quality and/or Delivery |
+| HR, Projects, Support, Maintenance or Website roles | People, Projects, Support and/or Website |
+| Desk User or Employee with Desk access | My work |
+| Customer or Supplier | Enabled role-specific links from Portal Settings |
+
+Desk links require read access. Counts reflect the first three visible document types. Recent records come from the first nonempty one. My open tasks counts open assignments to the current user. Website accounts never receive Desk links. The fallback is My account. Native ERPNext permissions remain authoritative in Desk and on document routes. No role is granted automatically by this customization.
+
+### Private administration
 
 To establish private access, replace the SSH destination below with an authorized SSH alias and keep the terminal open.
 

@@ -33,6 +33,35 @@ def on_login(login_manager):
 def check_request():
     # Also cover resumed sessions, OAuth and API authentication.
     check_user(frappe.session.user)
+    if (is_portal() and frappe.session.user != "Guest"
+            and frappe.local.response.get("message") in ("Logged In", "No App")):
+        frappe.local.response["home_page"] = "/newsis"
+
+
+def is_portal():
+    request = getattr(frappe.local, "request", None)
+    return bool(request and request.host.partition(":")[0].lower().rstrip(".") == PORTAL)
+
+
+def after_request(request, response):
+    if not is_portal():
+        return
+    if request.path.rstrip("/") == "/newsis":
+        response.headers["Cache-Control"] = "private, no-store"
+        return
+    if request.method != "GET" or frappe.session.user in (None, "", "Guest", "Administrator"):
+        return
+    home = request.path in ("/", "/login") and not request.query_string
+    # Email-link authentication uses a redirect instead of the password login JSON.
+    email_login = (
+        request.path == "/api/method/frappe.www.login.login_via_key"
+        and response.status_code in (301, 302, 303)
+        and urlsplit(response.headers.get("Location", "")).path in ("", "/", "/desk", "/apps", "/me", "/portal")
+    )
+    if (home and response.status_code in (200, 301, 302)) or email_login:
+        response.status_code = 302
+        response.headers["Location"] = "/newsis"
+        response.headers["Cache-Control"] = "private, no-store"
 
 
 class HostAwareUser:

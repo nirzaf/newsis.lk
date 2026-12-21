@@ -12,7 +12,7 @@ def reject(message, exception):
 
 
 def test_policy():
-    fake = Obj(local=Obj(conf=Obj()), PermissionError=Denied, throw=reject)
+    fake = Obj(local=Obj(conf=Obj(), response={}), PermissionError=Denied, throw=reject)
     with patch.object(access,"frappe",fake):
         for host, admin, staff in (
             ("erp.newsis.lk",True,False),

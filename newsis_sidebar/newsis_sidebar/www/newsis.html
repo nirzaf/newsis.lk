@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{ active.title | e }} · Newsis Portal</title>
+  <link rel="stylesheet" href="/assets/newsis_sidebar/css/portal.css?v=2">
+  <link rel="icon" href="/assets/newsis_sidebar/images/newsis.png">
+</head>
+<body class="newsis-dashboard">
+  <header>
+    <a href="/newsis"><img class="brand" src="/assets/newsis_sidebar/images/wordmark.png" alt="Newsis home"></a>
+    <nav aria-label="Account">
+      {% if desk %}<a href="/desk">Open Desk</a>{% endif %}
+      <a href="/me">Profile</a>
+      <form action="/api/method/frappe.handler.web_logout" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token | e }}">
+        <button type="submit">Sign out</button>
+      </form>
+    </nav>
+  </header>
+  <main>
+    <aside>
+      <small>Workspaces</small>
+      <nav aria-label="My workspaces">
+        {% for area in areas %}
+        <a href="/newsis?area={{ area.key }}" {% if area.key == active.key %}aria-current="page"{% endif %}>{{ area.title | e }}</a>
+        {% endfor %}
+      </nav>
+    </aside>
+    <section>
+      <div class="welcome">
+        <small>Newsis · {{ active.title | e }}</small>
+        <h1>Welcome, {{ first_name | e }}</h1>
+      </div>
+      {% if stats %}
+      <div class="stats">
+        {% for stat in stats %}
+        <a href="{{ stat.url | e }}">{{ stat.title | e }}<strong>{{ stat.count }}</strong></a>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="panels">
+        <article>
+          <h2>{{ active.title | e }} shortcuts</h2>
+          {% for link in active.links %}
+          <a href="{{ link.url | e }}">{{ link.title | e }} <span aria-hidden="true">↗</span></a>
+          {% endfor %}
+        </article>
+        {% if stats %}
+        <article>
+          <h2>Recently updated</h2>
+          {% for row in recent %}
+          <a href="{{ row.url | e }}"><div>{{ row.name | e }}<small>{{ row.dt | e }}</small></div><time>{{ row.when | e }}</time></a>
+          {% else %}
+          <p>No recent records in this workspace.</p>
+          {% endfor %}
+        </article>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+  <footer>Newsis Ceylon Herbal (Pvt) Ltd · Sri Lanka</footer>
+</body>
+</html>
