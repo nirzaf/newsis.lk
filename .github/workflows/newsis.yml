@@ -111,18 +111,18 @@ jobs:
     permissions:
       contents: write
     steps:
-        - name: Record verified production deployment
-          env:
-            GH_TOKEN: ${{ github.token }}
-          run: |
-            set -euo pipefail
-            tag="production-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-            api="repos/$GITHUB_REPOSITORY/git"
-            if ! gh api "$api/ref/tags/$tag" --silent 2>/dev/null; then
-              gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
-            fi
-            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-            echo "Verified [$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$tag) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record verified production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="production-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          api="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api "$api/ref/tags/$tag" --silent 2>/dev/null; then
+            gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          fi
+          test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          echo "Verified [$tag]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$tag) at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
