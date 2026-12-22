@@ -1,3 +1,5 @@
+import { SalesSetup } from './SalesSetup'
+import { spreadsheet } from './report'
 import { Attendance, hours, localTime } from './Attendance'
 import { production } from '../../packages/environment'
 import { DeviceActions } from './DeviceActions'
@@ -28,6 +30,7 @@ const sections = {
   receivables: 'Receivables',
   settlements: 'Settlements',
   devices: 'Devices',
+  incidents: 'Sync issues',
 }
 const finance = ['total', 'amount', 'outstanding', 'difference', 'cash', 'expected', 'target']
 function format(k: string, v: unknown) {
@@ -48,9 +51,12 @@ function exportRows(rows: RecordRow[], keys: string[]) {
     ],
     { type: 'text/csv;charset=utf-8' },
   )
+  save(blob, 'csv')
+}
+function save(blob: Blob, extension: string) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'newsis-report.csv'
+  a.download = 'newsis-report.' + extension
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
@@ -184,9 +190,10 @@ export default function Dashboard({ session, logout }: { session: Session; logou
           </p>
           {production && (
             <p className="device-notice">
-              Live ERPNext · Administrator access. Salesperson routes are not yet assigned.
+              Live ERPNext · Approve only verified devices assigned to a salesperson.
             </p>
           )}
+          {manager && production && <SalesSetup session={session} />}
           <section className="stats">
             {summary
               .filter((_, i) => manager || (accounts && i < 2))
@@ -235,11 +242,40 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                 <Download />
                 CSV
               </button>
+              <button
+                type="button"
+                disabled={!rows.length}
+                onClick={() => {
+                  const values = rows.map((row) =>
+                    fields.map((k) => {
+                      const v = row[k]
+                      return typeof v === 'number' ? (finance.includes(k) ? v / 100 : v) : format(k, v)
+                    }),
+                  )
+                  save(
+                    spreadsheet([
+                      fields.map((k) => (finance.includes(k) ? fmt(k) + ' (LKR)' : fmt(k))),
+                      ...values,
+                    ]),
+                    'ods',
+                  )
+                }}
+              >
+                Spreadsheet
+              </button>
               <button type="button" onClick={() => window.print()}>
                 <Printer />
                 Print
               </button>
             </div>
+            {key === 'visits' && <VisitMap rows={rows} />}
+            {key === 'incidents' && (
+              <p className="device-notice">
+                Latest validation failure per device in the last seven days. Check the assignment, price and
+                stock with the salesperson. Correct the cause and retry the original record on that device.
+                Offline failures appear only on the device.
+              </p>
+            )}
             {key === 'devices' && notice && (
               <p className="device-notice" role="status">
                 {notice}
@@ -416,5 +452,46 @@ export default function Dashboard({ session, logout }: { session: Session; logou
         </>
       )}
     </main>
+  )
+}
+
+function VisitMap({ rows }: { rows: RecordRow[] }) {
+  const points = rows.filter((r) => typeof r.latitude === 'number' && typeof r.longitude === 'number')
+  if (!points.length) return null
+  const xs = points.map((r) => Number(r.longitude))
+  const ys = points.map((r) => Number(r.latitude))
+  const x = Math.min(...xs),
+    y = Math.min(...ys)
+  const width = Math.max(...xs) - x,
+    height = Math.max(...ys) - y
+  const scale = Math.min(560 / (width || 1e-8), 240 / (height || 1e-8))
+  return (
+    <details>
+      <summary>Visit locations · {points.length} stops</summary>
+      <p>North is up. Select a pin to open its location in Google Maps.</p>
+      <svg viewBox="0 0 600 280" width="100%" aria-label="Visit locations">
+        <title>Visit locations</title>
+        <rect width="600" height="280" fill="#eef5f2" />
+        {points.map((r, i) => (
+          <a
+            key={String(r.user) + String(r.arrival) + String(r.customerId)}
+            href={`https://maps.google.com/?q=${ys[i]},${xs[i]}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <title>
+              {String(r.customerId)} · {String(r.user)} · {String(r.outcome)}
+            </title>
+            <circle
+              cx={300 + (xs[i] - x - width / 2) * scale}
+              cy={140 - (ys[i] - y - height / 2) * scale}
+              r="7"
+              fill={r.outcome === 'sale' ? '#00644a' : '#853d29'}
+              stroke="white"
+            />
+          </a>
+        ))}
+      </svg>
+    </details>
   )
 }

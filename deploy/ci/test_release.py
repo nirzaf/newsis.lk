@@ -61,6 +61,23 @@ class Delivery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.components([path])
 
+    def test_field_proxy_requires_manual_install(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ERP", Path(tmp)):
+            src = Path(tmp) / "src"
+            name = "newsis-field-sales/deploy/production.conf"
+            candidate = src / name
+            installed = Path(tmp) / "field-live/production.conf"
+            for path in (candidate, installed):
+                path.parent.mkdir(parents=True)
+                path.write_text("same")
+            self.assertEqual(release.components([name], src), set())
+            candidate.write_text("different")
+            with self.assertRaises(ValueError):
+                release.components([name], src)
+            installed.unlink()
+            with self.assertRaises(ValueError):
+                release.components([name], src)
+
     def test_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

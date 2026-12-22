@@ -1,6 +1,6 @@
 # NEWSIS Android field sales pilot
 
-**Status — Deferred.** This is a planning note for a future pilot. The requirements come from the NEWSIS Field Sales App Developer Requirements workbook (40 requirements, 13 acceptance tests and 10 open decisions). The workbook remains the detailed reference.
+**Status — Implemented in part.** See the [current rollout status](../newsis-field-sales/IMPLEMENTATION_STATUS.md), [manager and seller guide](../newsis-field-sales/docs/OPERATIONS.md) and [test matrix](../newsis-field-sales/REQUIREMENTS_TRACEABILITY.md). This page preserves the original requirements. Production browser access, device approval and financial posting are separate controls. The Android build remains for training. The requirements come from the NEWSIS Field Sales App Developer Requirements workbook (40 requirements, 13 acceptance tests and 10 open decisions). The workbook remains the detailed reference.
 
 ## Scope
 

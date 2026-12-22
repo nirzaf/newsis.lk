@@ -81,6 +81,78 @@ class TestRoute(IntegrationTestCase):
             ],
         )
 
+    def test_live_access_policy_on_disposable_site(self):
+        from unittest.mock import patch
+
+        with patch.dict(frappe.conf, field_sales_pilot=0, field_sales_posting=0):
+            self.assertEqual(v1.session()["user"], pilot.REP_USER)
+            self.assertEqual(v1.register(self.device)["status"], "Active")
+            self.assertRaises(frappe.PermissionError, v1.dashboard)
+            self.assertRaises(frappe.PermissionError, v1.bootstrap, self.device)
+            self.assertRaises(
+                frappe.PermissionError, v1.push, self.event("checkin", {})
+            )
+            frappe.conf.field_sales_posting = 1
+            self.assertEqual(v1.bootstrap(self.device)["user"], pilot.REP_USER)
+            missing = self.event("checkin", dict(stock=self.stock))
+            self.rejected(missing)
+            frappe.set_user("Administrator")
+            self.assertIn(
+                missing["id"], [i["event"] for i in v1.dashboard()["incidents"]]
+            )
+            self.assertRaises(frappe.PermissionError, v1.register, self.device)
+            frappe.set_user(pilot.MANAGER_USER)
+            self.assertEqual(v1.session()["roles"], ["Field Sales Manager"])
+            self.assertRaises(
+                frappe.PermissionError, v1.approve_adjustment, self.session_id, "Denied"
+            )
+            self.assertRaises(frappe.PermissionError, v1.issue_invoice, key(), 1)
+            self.assertRaises(frappe.PermissionError, v1.register, self.device)
+            frappe.set_user(pilot.REP_USER)
+            self.send("checkin", dict(stock=self.stock, **evidence()))
+
+    def test_manager_settings(self):
+        self.assertRaises(frappe.PermissionError, v1.setup_options)
+        frappe.set_user("Administrator")
+        options = v1.setup_options()
+        self.assertTrue(options["sellers"])
+        for key, value in options["values"].items():
+            self.assertIn(value, options["choices"][key])
+        invalid = dict(options["values"], damaged=pilot.WAREHOUSE)
+        self.assertRaises(
+            frappe.ValidationError, v1.save_setup, invalid, options["revision"], 0, 0
+        )
+        self.assertTrue(
+            v1.save_setup(options["values"], options["revision"], 125, 0)["saved"]
+        )
+        self.assertEqual(v1.setup_options()["discount"], 125)
+        self.assertRaises(
+            frappe.ValidationError,
+            v1.save_setup,
+            options["values"],
+            options["revision"],
+            0,
+            1,
+        )
+        seller = next(iter(options["sellers"]))
+        self.assertRaises(
+            frappe.ValidationError,
+            v1.assign_route,
+            seller,
+            pilot.WAREHOUSE,
+            "Duplicate",
+            [self.customer],
+            1,
+        )
+        frappe.delete_doc("Vehicle Assignment", pilot.REP_USER)
+        frappe.delete_doc("Route Assignment", pilot.REP_USER)
+        self.assertEqual(
+            v1.assign_route(seller, pilot.WAREHOUSE, "Fresh route", [self.customer], 1)[
+                "assigned"
+            ],
+            pilot.REP_USER,
+        )
+
     def test_attendance(self):
         point = dict(latitude=7.29, longitude=80.63, accuracy=5)
         self.send("checkin", dict(stock=self.stock, **point))
@@ -89,7 +161,9 @@ class TestRoute(IntegrationTestCase):
         frappe.set_user(pilot.MANAGER_USER)
         details = v1.attendance(self.session_id)
         self.assertIsNone(details["checkin"]["photo"])
-        self.assertTrue(details["checkout"]["photo"].startswith("data:image/jpeg;base64,"))
+        self.assertTrue(
+            details["checkout"]["photo"].startswith("data:image/jpeg;base64,")
+        )
         for entry in details.values():
             self.assertEqual(entry["location"], [7.29, 80.63])
 

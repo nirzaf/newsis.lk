@@ -12,7 +12,7 @@ import frappe
 from frappe import _
 from PIL import Image
 
-from .install import MANAGER, REP
+from .install import ACCOUNTS, MANAGER, REP, STOCK
 
 
 def require(condition, message="Invalid field sales request"):
@@ -20,14 +20,27 @@ def require(condition, message="Invalid field sales request"):
         raise frappe.ValidationError(_(message))
 
 
-def authorized(*roles):
+def authorized(*roles, restricted=False):
     user = frappe.session.user
-    if (
-        (not frappe.conf.field_sales_pilot and (user != "Administrator" or MANAGER not in roles))
-        or not user
-        or user == "Guest"
-        or not set(frappe.get_roles(user)).intersection((*roles, "System Manager"))
-    ):
+    if not user or user == "Guest":
+        raise frappe.PermissionError(_("Field sales access denied"))
+    assigned = set(frappe.get_roles(user))
+    if frappe.conf.field_sales_pilot:
+        allowed = assigned.intersection((*roles, "System Manager"))
+    elif user == "Administrator" or assigned.intersection({MANAGER, "Sales Manager"}):
+        allowed = MANAGER in roles and (not restricted or user == "Administrator")
+    else:
+        # Live sales identities must never inherit approval or finance privileges.
+        seller = REP in assigned or (
+            REP in roles
+            and frappe.db.exists("Route Assignment", dict(agent=user, enabled=1))
+        )
+        allowed = (
+            REP in roles
+            and seller
+            and assigned.isdisjoint({MANAGER, STOCK, ACCOUNTS, "System Manager"})
+        )
+    if not allowed:
         raise frappe.PermissionError(_("Field sales access denied"))
     return user
 

@@ -50,7 +50,7 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
           <h1>Welcome back</h1>
           <p>
             {production
-              ? 'Sign in with the ERPNext Administrator account.'
+              ? 'Use your assigned ERPNext sales account. New devices require approval.'
               : 'Use your training account or explore a sample route.'}
           </p>
           <form
