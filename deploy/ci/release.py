@@ -593,9 +593,14 @@ def poll():
         receipt(number, attempt, "failed-" + sha)
         raise
     receipt(number, attempt, sha)
+    return True
 
 
 if __name__ == "__main__":
     with (ROOT / "release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        poll()
+        deployed = poll()
+    cleanup = HERE / "retire_source.py"
+    if deployed and cleanup.is_file():
+        # Retention is independent of release health. Keep files on any uncertainty.
+        subprocess.run(["python3", "-I", cleanup, "--apply"], check=False)

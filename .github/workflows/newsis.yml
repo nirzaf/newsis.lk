@@ -102,3 +102,20 @@ jobs:
           done
           echo "::error::Timed out waiting for the matching VPS receipt"
           exit 1
+
+  archive-source:
+    needs: production
+    if: github.repository == 'nirzaf/newsis.lk' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.production.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish and verify the deployed source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/ci/archive-source.sh "$GITHUB_SHA"
