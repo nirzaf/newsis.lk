@@ -75,8 +75,7 @@ with sync_playwright() as w:
     p.get_by_text(size,exact=True).first.click()
     p.get_by_text(price,exact=False).first.wait_for()
     print(size,p.locator('a[href*="daraz.lk"]').first.get_attribute('href',timeout=3500)[:84])
-   p.get_by_text('Ingredients',exact=True).first.click()
-   p.get_by_text('Glycerin',exact=True).first.wait_for()
+   expect(p.get_by_text('Ingredients',exact=True)).to_have_count(0)
   if path=='/gallery':p.wait_for_timeout(1200)
  p.set_viewport_size({"width":390,"height":844})
  for path in ['/lk','/lk/store','/lk/products/shaving-gel-earth']:

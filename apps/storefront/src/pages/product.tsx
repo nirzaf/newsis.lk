@@ -173,7 +173,7 @@ const ProductDetails = () => {
 
               {/* Product Information Accordions */}
               <ProductAccordions items={[
-                ["benefits","Benefits"], ["howToUse","How to use"], ["ingredients","Ingredients"], ["marketingDetails","More about this product"]
+                ["benefits","Benefits"], ["howToUse","How to use"], ["marketingDetails","More about this product"]
               ].flatMap(([id,title])=>{
                 const value=product.metadata?.[id]
                 if(!value)return []
