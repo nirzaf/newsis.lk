@@ -538,6 +538,7 @@ function eligibleReturn(invoice: Invoice, l: Line, products: Product[]) {
 export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	const { state, queue, busy, run, go, print } = useDesk();
 	const [attempted, setAttempted] = useState(false);
+	const [invoiceAttempt, setInvoiceAttempt] = useState(false);
 	const [sent, setSent] = useState(false);
 	const source = queue.find((q) => q.id === id || q.reference === id)?.id ?? id;
 	const event = state.events.find((e) => e.id === source);
@@ -659,6 +660,22 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						{duplicate ? "Reprint copy" : "Print receipt"}
 					</button>
 				)}
+				{event?.type === "sale" && (
+					<button type="button" className="nf-secondary" disabled={busy}
+						onClick={() => {
+							const copy = !fresh || invoiceAttempt;
+							if (copy && !window.confirm("Print a duplicate invoice?")) return;
+							setInvoiceAttempt(true);
+							setSent(false);
+							run(async () => {
+								await print(source, copy, "invoice");
+								setSent(true);
+							});
+						}}>
+						<Printer size={20} />{(!fresh || invoiceAttempt) ? "Reprint invoice" : "Print invoice"}
+					</button>
+				)}
+				{event && <small>Receipt · CX80B 80 mm{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}</small>}
 				{sent && <p role="status">Print request sent.</p>}
 				{invoice && state.sessionId && balance(invoice) > 0 && (
 					<button

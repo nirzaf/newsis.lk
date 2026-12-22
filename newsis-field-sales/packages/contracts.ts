@@ -139,5 +139,5 @@ export interface MobileProps {
   saveDraft: (draft?: State['draft']) => Promise<void>
   sync: () => Promise<void>
   logout: () => Promise<void>
-  print: (eventId: string, duplicate?: boolean) => Promise<void>
+  print: (eventId: string, duplicate?: boolean, kind?: 'invoice' | 'receipt') => Promise<void>
 }

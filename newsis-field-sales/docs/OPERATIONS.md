@@ -16,7 +16,7 @@ Sign in with the built-in ERPNext Administrator identity. The portal combines ma
 
 ## Choose a workspace
 
-[Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.2 for training. Earlier builds target the retired training address.
+[Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.3 for the printer layouts. Earlier builds target the retired training address.
 
 Managers can open **Attendance → View attendance** to see Sri Lanka times, elapsed hours, optional photos and separate Google Maps links. Select a photo to enlarge it. Active time runs to the last dashboard refresh. Hours include breaks. Keep employee photos private. A missing photo does not invalidate attendance.
 
@@ -50,3 +50,11 @@ Use a desktop or tablet browser with the manager pilot account. Under **Devices*
 - **Collections** permits authorized verification of transfers and cheque transitions. A pre-clearance bounce has no Payment Entry to reverse. Escalate post-clearance disputes to accounts. Never mark an unverified receipt as cleared.
 - Review **Settlements** against counted goods and cash. Have a manager recount, explain and approve a genuine physical difference. The correction creates Stock Reconciliation. Resolve cash differences with accounts. Do not directly edit inventory balances.
 - A failed posting remains on the device. The management dashboard includes committed receipts only. Preserve the UUID and check ERPNext before manual correction. If a device is lost, revoke it immediately and reconcile with the last server acknowledgement.
+
+## Invoice and receipt printers
+
+For a saved field sale, use **Print receipt** for the CX80B or **Print invoice** for the Epson LQ-310. For a collection use **Print receipt**. Original and copy marks are tracked separately for each format. A provisional print includes the local reference. Keep it for reconciliation when the ERP reference arrives. Never repeat a sale to retry a print.
+
+- **CX80B** defaults to an 80 mm roll. In Android, pair the Classic Bluetooth printer, then open More → Printer. Grant Nearby devices access. A single matching CX80B is selected when no device is saved. If two are paired or a printer uses a different name, select the correct device manually and test it. The Android printer uses 576-dot ESC/POS raster output. The browser uses the system print dialog.
+- **Epson LQ-310** uses the complete invoice form on blank 5.5 × 11 inch continuous paper (139.7 × 279.4 mm, including tractor edges). Select this custom paper size in the driver. Use portrait, 100% scale, no added margins, and turn off browser headers and footers. Align the first perforation and check a second sheet for feed drift. Android requires an installed print service supporting this printer and paper. Alternatively use the system PDF destination and print from a connected computer.
+- The application selects the layout. The system print dialog controls the physical invoice destination and browser printer selection. Check the destination before confirming. The message that a request was sent does not confirm paper delivery. On training builds documents carry a training notice.

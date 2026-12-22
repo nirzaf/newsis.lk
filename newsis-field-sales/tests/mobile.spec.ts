@@ -61,6 +61,23 @@ test('phone rep checks in, bills offline, collects and reconciles the vehicle', 
     await click(/Confirm sale/)
     await expect(button(page, /Offline · 2 pending/)).toBeVisible()
     await expect(button(page, /Print receipt/)).toBeVisible()
+    await page.evaluate(() => {
+      const hook = new MutationObserver(() => {
+        for (const frame of document.querySelectorAll('iframe')) {
+          if (frame.contentWindow) frame.contentWindow.print = () => {}
+        }
+      })
+      hook.observe(document.body, { childList: true })
+    })
+    await click(/^Print invoice$/)
+    const invoice = page.frameLocator('iframe[title="NEWSIS print preview"]').first()
+    await expect(invoice.locator('h1')).toHaveText('Invoice')
+    await expect(invoice.locator('footer')).toContainText('275.00')
+    await expect(invoice.locator('footer')).toContainText('Customer Signature & Date')
+    await click(/^Print receipt$/)
+    await expect(
+      page.frameLocator('iframe[title="NEWSIS print preview"]').last().locator('pre'),
+    ).toContainText('Payment Summary')
     await click(/Collect payment/)
     await click(/275.00 due/)
     page.once('dialog', (dialog) => dialog.accept())
@@ -140,7 +157,10 @@ test('new customers need unique details, photo and GPS before billing', async ({
   await click(/Demo · Take shop photo/)
   await expect(button(page, /Save customer/)).toBeDisabled()
   await click(/Demo · Capture GPS/)
-  await expect(page.getByRole('link',{name:/View shop pin/})).toHaveAttribute('href',/google.com\/maps.*7.2906,80.6337/)
+  await expect(page.getByRole('link', { name: /View shop pin/ })).toHaveAttribute(
+    'href',
+    /google.com\/maps.*7.2906,80.6337/,
+  )
   await click(/Save customer/)
   await expect(page.getByRole('alert')).toContainText('already exists')
   await page.getByLabel('Business name').fill('Sample store')
