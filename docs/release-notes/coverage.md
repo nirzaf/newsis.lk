@@ -6,7 +6,7 @@
 
 The [A–Z index](user-guide/feature-index.md) maps **141 named tasks** to instructions. It comprises 91 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **150 of 150 source entries** in eight defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **148 of 148 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
@@ -14,10 +14,9 @@ The tables below map **150 of 150 source entries** in eight defined sets to a gu
 | [Commerce Admin destinations](#commerce-admin-destinations) | 36 | `apps/backend/src/admin/guides/catalog.ts and routes/guides` |
 | [Staff portal areas](#staff-portal-areas) | 18 | `newsis_sidebar/newsis_sidebar/www/newsis.py` |
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
-| [Dashboard tabs](#dashboard-tabs) | 9 | `apps/management/Dashboard.tsx in Field Sales` |
-| [Field Sales methods](#field-sales-methods) | 13 | `newsis_field_sales/api/v1.py` |
+| [Dashboard tabs](#dashboard-tabs) | 10 | `apps/management/Dashboard.tsx in Field Sales` |
+| [Field Sales methods](#field-sales-methods) | 16 | `newsis_field_sales/api/v1.py` |
 | [Field Sales document models](#field-sales-document-models) | 15 | `field_sales/doctype` |
-| [Legacy Pages routes](#legacy-pages-routes) | 6 | `src/App.tsx` |
 
 ## Evidence and limits
 
@@ -180,6 +179,7 @@ The tables below map **150 of 150 source entries** in eight defined sets to a gu
 | `Van stock` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Collections` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Receivables` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
+| `Sync issues` | Review failed synchronisation events | [Field Sales](user-guide/15-field-sales/README.md) |
 | `Settlements` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Devices` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 
@@ -188,15 +188,18 @@ The tables below map **150 of 150 source entries** in eight defined sets to a gu
 | Source entry | Purpose and boundary | Instructions |
 | --- | --- | --- |
 | `GET session` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-| `POST register` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `GET setup_options` | Production setup | [Field Sales](user-guide/15-field-sales/README.md) |
+| `POST save_setup` | Production setup | [Field Sales](user-guide/15-field-sales/README.md) |
+| `POST assign_route` | Production setup | [Field Sales](user-guide/15-field-sales/README.md) |
+| `POST register` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `POST device_status` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-| `GET bootstrap` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-| `POST push` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-| `POST verify_collection` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `GET bootstrap` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `POST push` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `POST verify_collection` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `POST attendance` | Production and training proxies | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `GET dashboard` | Production and training proxies | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
-| `POST transfer` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-| `POST approve_adjustment` | Training proxy only | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `POST transfer` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `POST approve_adjustment` | Production and training proxies | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `POST issue_invoice` | Server only on these deployments | [Technical documentation](user-guide/22-technical-documentation/README.md) |
 | `POST revoke_invoice` | Server only on these deployments | [Technical documentation](user-guide/22-technical-documentation/README.md) |
 | `POST invoice_pdf` | Server only on these deployments | [Technical documentation](user-guide/22-technical-documentation/README.md) |
@@ -220,17 +223,6 @@ The tables below map **150 of 150 source entries** in eight defined sets to a gu
 | `Sales Return Inspection` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Vehicle Assignment` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Vehicle Loading Sheet` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
-
-## Legacy Pages routes
-
-| Source entry | Purpose and boundary | Instructions |
-| --- | --- | --- |
-| `/` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
-| `/about` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
-| `/gallery` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
-| `/tips` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
-| `/product/:id` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
-| `*` | Historical fallback site only | [Frequently asked questions and availability](user-guide/20-frequently-asked-questions/README.md) |
 
 ---
 

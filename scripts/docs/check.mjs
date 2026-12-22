@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { JSDOM } from 'jsdom'
 import { marked } from 'marked'
 import { areas, lessons } from '../../apps/backend/src/admin/guides/catalog.ts'
@@ -50,7 +50,7 @@ for (const [file, document] of docs) {
     assert(href && !href.startsWith('/') && !href.includes(':'), file + ' invalid link ' + href)
     const [path, hash] = decodeURIComponent(href).split('#')
     const target = path ? resolve(dirname(file), path) : file
-    assert(target.startsWith(process.cwd() + '/') && statSync(target).isFile(), file + ' → ' + href)
+    assert(target.startsWith(process.cwd() + sep) && statSync(target).isFile(), file + ' → ' + href)
     if (hash) {
       assert(docs.get(target)?.getElementById(hash), file + ' missing anchor ' + href)
       anchors++
@@ -68,7 +68,7 @@ assert.deepEqual(images, new Set(files(join(root, 'assets'), /\.png$/)))
 
 // Compare the matrix to the actual source sets, including removed entries.
 const routes = dir => files(dir, /\.tsx?$/).map(file =>
-  file.endsWith('/__root.tsx') ? '__root' : read(file).match(/createFileRoute\(["']([^"']+)["']\)/)[1])
+  file.replaceAll('\\', '/').endsWith('/__root.tsx') ? '__root' : read(file).match(/createFileRoute\(["']([^"']+)["']\)/)[1])
 const field = 'newsis-field-sales'
 const app = field + '/newsis_field_sales/newsis_field_sales'
 const portal = read('newsis_sidebar/newsis_sidebar/www/newsis.py').split('AREAS = (')[1].split('\n)')[0]
@@ -78,7 +78,7 @@ const groups = {
   'storefront-route-modules': routes('apps/storefront/src/routes'),
   'commerce-admin-destinations': [
     ...files('apps/backend/src/admin/routes', /\/?page\.tsx$/).map(path =>
-      path.replace('apps/backend/src/admin/routes', '/app').replace('/page.tsx', '')),
+      path.replaceAll('\\', '/').replace('apps/backend/src/admin/routes', '/app').replace('/page.tsx', '')),
     ...areas.map(area => '/app' + area.path),
   ],
   'staff-portal-areas': matches(portal, /\("([^"]+)"/g),
@@ -87,7 +87,6 @@ const groups = {
   'field-sales-methods': Array.from(read(app + '/api/v1.py').matchAll(
     /@frappe\.whitelist\(methods=\["(\w+)"\]\)\s+def (\w+)\(/g), m => m[1] + ' ' + m[2]),
   'field-sales-document-models': files(app + '/field_sales/doctype', /\.json$/).map(p => JSON.parse(read(p)).name),
-  'legacy-pages-routes': matches(read('src/App.tsx'), /<Route path="([^"]+)"/g),
 }
 let entries = 0
 for (const [id, expected] of Object.entries(groups)) {

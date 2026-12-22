@@ -2,7 +2,9 @@
 
 [Release Notes](../../README.md) › [User Guide](../README.md) › Field Sales from check-in to settlement
 
-Use [training](https://saledemo.newsis.lk) to learn. **Try a sample route** keeps fictional work on the device. **Sign in** connects to the training site. [Production](https://sales.newsis.lk) uses real ERPNext records and currently restricts access to Administrator. The following seller and reviewer procedures apply to training and to specifically authorised future assignments. Never share an administrator account.
+Use [training](https://saledemo.newsis.lk) to learn. **Try a sample route** keeps fictional work on the device. **Sign in** connects to the training site. [Production](https://sales.newsis.lk) uses real ERPNext records and requires an authorised ERPNext login. Administrator has full management access. Salespeople need an assigned route and vehicle warehouse. Never share an administrator account.
+
+In production, use Sales Management setup to select ERPNext mappings and assign the salesperson, route, vehicle warehouse and customers. Financial posting stays locked until enabled. Review **Sync issues** before retrying failed work to avoid entering a sale twice.
 
 ![Training sign-in with the local sample route highlighted](../../assets/field/training.png)
 
