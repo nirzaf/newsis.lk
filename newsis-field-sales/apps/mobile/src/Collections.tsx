@@ -9,6 +9,8 @@ import {
 	Lock,
 	money,
 	Row,
+	shortRef,
+	Submit,
 	Title,
 	useDesk,
 	when,
@@ -35,7 +37,7 @@ export function allocate(
 }
 
 export function Collections({ initial }: { initial?: string }) {
-	const { state, busy, run, dispatch, done, go } = useDesk();
+	const { state, run, dispatch, done, go } = useDesk();
 	const [customerId, select] = useState(initial ?? "");
 	const [method, methodChange] =
 		useState<Payloads["payment"]["method"]>("Cash");
@@ -88,6 +90,7 @@ export function Collections({ initial }: { initial?: string }) {
 			) : (
 				<div className="nf-stack">
 					<CustomerSelect
+						owingFirst
 						selected={customerId}
 						change={(id) => {
 							select(id);
@@ -138,17 +141,17 @@ export function Collections({ initial }: { initial?: string }) {
 							<div className="nf-card nf-stack">
 								<h2>Allocate payment</h2>
 								<p>
-									Enter an amount for each invoice or tap the balance to pay it
-									in full.
+									Enter an amount for each invoice, or tap a balance to fill in
+									the full amount.
 								</p>
 								{invoices.map((i) => (
 									<div key={i.id} className="nf-row">
 										<div className="nf-grow">
-											<strong>{i.reference}</strong>
+											<strong>{shortRef(i.reference)}</strong>
 											<small>{when(i.createdAt)}</small>
 											<button
 												type="button"
-												className="nf-link"
+												className="nf-fill"
 												onClick={() =>
 													setSelection({
 														...selection,
@@ -285,15 +288,22 @@ export function Collections({ initial }: { initial?: string }) {
 									)}
 								</div>
 							)}
-							<div className="nf-sticky">
-								<button
-									type="submit"
-									className="nf-primary"
-									disabled={busy || !canSubmit}
-								>
-									Record payment · {money(amount)}
-								</button>
-							</div>
+							<Submit
+								disabled={!canSubmit}
+								needs={[
+									amount <= 0 && "an amount",
+									noncash && !bank.trim() && "bank",
+									cheque && !branch.trim() && "branch",
+									cheque && !chequeNo.trim() && "cheque number",
+									cheque && !chequeDate && "cheque date",
+									noncash &&
+										!photo &&
+										(cheque ? "front photo" : "receipt photo"),
+									cheque && !backPhoto && "back photo",
+								]}
+							>
+								Record payment · {money(amount)}
+							</Submit>
 						</form>
 					)}
 				</div>

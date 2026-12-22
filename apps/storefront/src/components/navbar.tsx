@@ -6,6 +6,7 @@ import { BarsThree, Heart as HeartIcon, MagnifyingGlass, XMark } from "@medusajs
 import { useLocation } from "@tanstack/react-router"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { useCategories } from "@/lib/hooks/use-categories"
+import { useFestive } from "@/lib/hooks/use-festive"
 import { useEffect, useRef, useState } from "react"
 import { Heart, useSaved } from "@/components/saved"
 
@@ -16,6 +17,7 @@ export function Navbar() {
   const dialog = useRef<HTMLDialogElement>(null)
   const [panel,setPanel] = useState("")
   const saved = useSaved()
+  const festive = useFestive()
   useEffect(() => {
     if (panel) {
       dialog.current?.showModal()
@@ -31,6 +33,7 @@ export function Navbar() {
   return <>
     <a className="skip-shop" href="#shop-main">Skip to content</a>
     <header className="mast">
+    {festive && <div className="festive-lights" aria-hidden="true"/>}
     <div className="shop-width bar">
       <div className="mobile-tools">
         <button aria-label="Menu" onClick={()=>setPanel("Menu")}><BarsThree/></button>

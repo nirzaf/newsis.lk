@@ -1,0 +1,54 @@
+/* Christmas and New Year dressing. Shown only while the layout has data-festive (see lib/utils/festive.ts).
+   Every decoration is an overlay or an ornament, so removing it leaves the layout unchanged. */
+[data-festive] {--gold:#f0c869}
+.festive-lights,.festive-sky,.festive-sky::before,.festive-sky::after,.festive-lights::before,.festive-lights::after {position:absolute;pointer-events:none}
+.festive-lights {inset:0 0 auto;height:24px;overflow:hidden;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='24'%3E%3Cpath d='M0 1Q40 15 80 1Q120 15 160 1' fill='none' stroke='%232d4a3a' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x center top}
+.festive-lights::before,.festive-lights::after {content:"";inset:0}
+.festive-lights::before {background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='24'%3E%3Cg fill='%23c8283c'%3E%3Cellipse cx='20' cy='12' rx='3.2' ry='5'/%3E%3C/g%3E%3Cellipse cx='60' cy='12' rx='3.2' ry='5' fill='%23e5ad35'/%3E%3Cellipse cx='120' cy='14' rx='3.2' ry='5' fill='%23c8283c'/%3E%3Cg fill='%232d4a3a'%3E%3Cpath d='M18 5h4v3h-4zM58 5h4v3h-4zM118 7h4v3h-4z'/%3E%3C/g%3E%3C/svg%3E") repeat-x center top}
+.festive-lights::after {background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='24'%3E%3Cellipse cx='40' cy='14' rx='3.2' ry='5' fill='%232f8a5b'/%3E%3Cellipse cx='100' cy='12' rx='3.2' ry='5' fill='%232f8a5b'/%3E%3Cellipse cx='140' cy='12' rx='3.2' ry='5' fill='%23e5ad35'/%3E%3Cg fill='%232d4a3a'%3E%3Cpath d='M38 7h4v3h-4zM98 5h4v3h-4zM138 5h4v3h-4z'/%3E%3C/g%3E%3C/svg%3E") repeat-x center top}
+[data-festive=newyear] .festive-lights {filter:sepia(1) saturate(2.6) brightness(1.15)}
+[data-festive] .departments {box-shadow:inset 0 -2px var(--gold)}
+[data-festive] .departments a:is(:hover,[aria-current]) {box-shadow:inset 0 -4px var(--gold)}
+[data-festive] .campaign-copy p {color:var(--gold)}
+/* Snow, or gold sparks for New Year, drifting over the hero photograph */
+.festive-sky {inset:0;overflow:hidden}
+/* Uneven tile widths stop the flakes lining up; every tile height divides the 480px fall */
+.festive-sky::before,.festive-sky::after {content:"";inset:-480px 0 0;
+ background-size:311px 480px,263px 480px,383px 480px,337px 480px,419px 480px,367px 480px,293px 480px,449px 480px,347px 480px;
+ background-image:radial-gradient(circle at 30px 40px,#fff 2px,transparent 3px),
+  radial-gradient(circle at 160px 190px,#fffc 1.5px,transparent 2.5px),
+  radial-gradient(circle at 240px 300px,#fffd 2.5px,transparent 3.5px),
+  radial-gradient(circle at 90px 430px,#fffc 1.5px,transparent 2.5px),
+  radial-gradient(circle at 140px 95px,#fffb 1.5px,transparent 2.5px),
+  radial-gradient(circle at 210px 365px,#fff 2px,transparent 3px),
+  radial-gradient(circle at 60px 250px,#fffd 1.5px,transparent 2.5px),
+  radial-gradient(circle at 330px 140px,#fffc 2px,transparent 3px),
+  radial-gradient(circle at 20px 335px,#fff 1.5px,transparent 2.5px)}
+.festive-sky::before {opacity:.75}
+.festive-sky::after {opacity:.45;background-position:170px 215px}
+[data-festive=newyear] .festive-sky::before {opacity:.9;filter:sepia(1) saturate(3)}
+[data-festive=newyear] .festive-sky::after {inset:0;opacity:.8;background-size:150px,110px;background-repeat:no-repeat;background-position:45% 6%,94% 90%;
+ background-image:var(--burst),var(--burst);
+ --burst:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100' stroke='%23f0c869' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M0-14V-42M0 14V42M-14 0H-42M14 0H42M10-10 30-30M-10 10-30 30M10 10 30 30M-10-10-30-30'/%3E%3Cpath d='M5-13 14-34M13-5 34-14M13 5 34 14M5 13 14 34M-5 13-14 34M-13 5-34 14M-13-5-34-14M-5-13-14-34' stroke='%23fff3cf' stroke-dasharray='1 5'/%3E%3C/svg%3E")}
+/* Small ornament after the shelf headings */
+[data-festive] :is(.category-title,.shelf-title) h2::after {content:"";display:inline-block;width:.72em;height:.72em;margin-left:.35em;background:center/contain no-repeat var(--ornament)}
+[data-festive=christmas] {--ornament:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M15 17C11 9 7 13 7 9 3 10 5 6 1 5c2 4-1 5 2 8-3 3 3 3 3 6 4-2 6 1 9-2ZM17 17c4-8 8-4 8-8 4 1 2-3 6-4-2 4 1 5-2 8 3 3-3 3-3 6-4-2-6 1-9-2Z' fill='%232f6b4b'/%3E%3Cg fill='%23c8283c'%3E%3Ccircle cx='12' cy='21' r='4'/%3E%3Ccircle cx='20' cy='21' r='4'/%3E%3Ccircle cx='16' cy='27' r='4'/%3E%3C/g%3E%3C/svg%3E")}
+[data-festive=newyear] {--ornament:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='%23cf9a2a'%3E%3Cpath d='M13 4q2 11 12 14-10 3-12 14Q11 21 1 18 11 15 13 4Z'/%3E%3Cpath d='M26 0q1 5 6 7-5 2-6 7-1-5-6-7 5-2 6-7Z'/%3E%3C/svg%3E")}
+[data-festive] .store-footer {position:relative}
+[data-festive=christmas] .store-footer::before {content:"";position:absolute;inset:-1px 0 auto;height:18px;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='18'%3E%3Cpath d='M0 0H220V8C200 2 190 16 165 13 145 10 140 5 118 9 95 14 85 17 62 12 40 6 25 15 0 8Z' fill='white'/%3E%3C/svg%3E") repeat-x}
+[data-festive=newyear] .store-footer {box-shadow:inset 0 2px var(--gold)}
+.store-footer>.festive-wish {position:absolute;display:block;inset:auto 0 14px;margin:0;padding-inline:5%;text-align:center;font:italic 16px/1.4 Georgia,serif;color:var(--gold)}
+@media (prefers-reduced-motion:no-preference) {
+ .festive-lights::before {animation:festive-glow 3.6s ease-in-out infinite}
+ .festive-lights::after {animation:festive-glow 3.6s ease-in-out -1.8s infinite}
+ .festive-sky::before {animation:festive-fall 30s linear infinite}
+ .festive-sky::after {animation:festive-fall 46s linear infinite}
+ [data-festive=newyear] .festive-sky::before {animation-duration:75s}
+ [data-festive=newyear] .festive-sky::after {animation:festive-glow 5s ease-in-out infinite}
+}
+@keyframes festive-glow {50% {opacity:.4}}
+@keyframes festive-fall {to {transform:translateY(480px)}}
+@media(max-width:760px){[data-festive=newyear] .festive-sky::after {background-size:64px,46px;background-position:43% 5%,97% 93%}}
+@media print {.festive-lights,.festive-sky,.festive-wish {display:none!important}}

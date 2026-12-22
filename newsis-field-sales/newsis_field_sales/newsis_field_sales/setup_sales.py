@@ -1,6 +1,9 @@
 """Manager-only configuration for the single field sales company."""
 
+import json
+from collections import Counter
 import frappe
+from .access import assigned_routes
 
 from .access import authorized, configuration, insert, integer, require, text
 from .install import MANAGER, REP
@@ -44,7 +47,7 @@ def _sellers(s):
         )
         if d.user_id and d.user_id not in ("Administrator", "Guest")
     }
-    users = set(frappe.get_all("User", filters=dict(enabled=1), pluck="name"))
+    users = set(frappe.get_all("User", filters=dict(enabled=1), pluck="name", order_by="name asc"))
     users.intersection_update(
         frappe.get_all(
             "Has Role", filters={"parenttype": "User", "role": REP}, pluck="parent"
@@ -62,6 +65,17 @@ def _sellers(s):
     }
 
 
+def portfolios():
+    return {
+        d.agent: dict(routes=assigned_routes(d), revision=str(d.modified),
+                      vehicle=frappe.db.get_value("Vehicle Assignment", d.agent, "warehouse"))
+        for d in frappe.get_all(
+            "Route Assignment", filters={"enabled": 1},
+            fields=["agent", "route", "additional_routes", "modified"],
+        )
+    }
+
+
 def options():
     s = _settings()
     return dict(
@@ -73,6 +87,8 @@ def options():
         discount=s.max_discount_bps or 0,
         free=bool(s.free_issue_allowed),
         sellers=_sellers(s),
+        assignments=portfolios(),
+        routeCounts=dict(Counter(frappe.get_all("Field Route Stop", pluck="route"))),
         vehicles=[w for w in (s.vehicle_one, s.vehicle_two) if w],
         routes=frappe.get_all(
             "Field Sales Route", filters=dict(enabled=1), pluck="name"
@@ -116,7 +132,7 @@ def save(values, revision, discount, free):
     return {"saved": True}
 
 
-def assign(seller, vehicle, route, customers, create):
+def assign(seller, vehicle, route, customers, create, additional=None, revision=""):
     from .access import check_vehicle
 
     s = _settings(lock=True)
@@ -141,14 +157,33 @@ def assign(seller, vehicle, route, customers, create):
     )
     integer(create, 0, 1)
     require(isinstance(customers, list) and all(isinstance(x, str) for x in customers))
-    require(
-        not frappe.db.exists("Route Assignment", user)
-        and not frappe.db.exists("Vehicle Assignment", user)
-        and not frappe.db.exists(
-            "Vehicle Assignment", dict(warehouse=vehicle, enabled=1)
-        ),
-        "Review existing assignments before replacing them",
-    )
+    extra = [] if additional is None else additional
+    require(isinstance(extra, list) and len(extra) <= 200)
+    chosen = [route, *(text(r) for r in extra)]
+    require(len(set(chosen)) == len(chosen), "Choose each route only once.")
+    assigned = portfolios()
+    taken = {r for agent, data in assigned.items() if agent != user for r in data["routes"]}
+    require(not taken.intersection(chosen), "One of these routes already has a salesperson.")
+    if user in assigned:
+        current = frappe.get_doc("Route Assignment", user, for_update=True)
+        van = frappe.get_doc("Vehicle Assignment", user, for_update=True)
+        require(not create and current.enabled and current.sales_person == seller
+                and current.employee == link["employee"] and van.enabled and van.warehouse == vehicle,
+                "Use the current salesperson and vehicle.")
+        require(revision == str(current.modified), "Assignments changed. Refresh before editing.")
+        require(not frappe.db.exists("Field Sales Session", {"active_agent": user}),
+                "Check out before changing this salesperson's routes.")
+    else:
+        require(
+            not revision and not frappe.db.exists("Route Assignment", user)
+            and not frappe.db.exists("Vehicle Assignment", user)
+            and not frappe.db.exists("Vehicle Assignment", dict(warehouse=vehicle, enabled=1)),
+            "Review existing assignments before replacing them",
+        )
+    for name in chosen[1:] if create else chosen:
+        require(frappe.db.exists("Field Sales Route", dict(name=name, enabled=1))
+                and frappe.db.exists("Field Route Stop", dict(route=name)),
+                "Each route must be enabled and contain customers.")
     if create:
         require(customers and not frappe.db.exists("Field Sales Route", route))
         shops = frappe.get_list(
@@ -167,12 +202,14 @@ def assign(seller, vehicle, route, customers, create):
                 shop_name=shop.customer_name,
             )
     else:
-        require(
-            not customers
-            and frappe.db.exists("Field Sales Route", dict(name=route, enabled=1))
-            and frappe.db.exists("Field Route Stop", dict(route=route))
-        )
-    require(not frappe.db.exists("Route Assignment", dict(route=route, enabled=1)))
+        require(not customers)
+    encoded = json.dumps(chosen[1:], ensure_ascii=False)
+    if user in assigned:
+        if assigned_routes(current) != chosen:
+            current.route = route
+            current.additional_routes = encoded
+            current.save(ignore_permissions=True)
+        return {"assigned": user}
     insert(
         "Route Assignment",
         agent=user,
@@ -181,6 +218,7 @@ def assign(seller, vehicle, route, customers, create):
         route=route,
         enabled=1,
         target=0,
+        additional_routes=encoded,
     )
     insert("Vehicle Assignment", agent=user, warehouse=vehicle, enabled=1)
     return {"assigned": user}

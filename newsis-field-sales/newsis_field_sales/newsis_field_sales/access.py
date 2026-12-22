@@ -173,7 +173,15 @@ def check_vehicle(settings, warehouse):
     )
 
 
-def scope(device, lock=False):
+def assigned_routes(doc):
+    import json
+
+    extra = json.loads(doc.get("additional_routes") or "[]")
+    require(isinstance(extra, list) and all(isinstance(r, str) for r in extra))
+    return [doc.route, *extra]
+
+
+def scope(device, lock=False, selected=None):
     user = authorized(REP)
     device = device_id(device)
     if not frappe.db.exists("Registered Mobile Device", device):
@@ -208,11 +216,21 @@ def scope(device, lock=False):
         ),
         "Incorrect employee or salesperson mapping",
     )
+    routes = frappe.get_all(
+        "Field Sales Route",
+        filters={"enabled": 1, "name": ["in", assigned_routes(route)]},
+        pluck="name", order_by="name asc",
+    )
+    active = frappe.db.get_value("Field Sales Session", {"active_agent": user}, "route")
+    chosen = selected or active or route.route
+    require(chosen in routes, "Route not assigned. Refresh your routes.")
+    require(not active or active == chosen, "Close the current shift before changing route.")
     check_vehicle(settings, vehicle.warehouse)
     return frappe._dict(
         user=user,
         settings=settings,
-        route=route.route,
+        route=chosen,
+        routes=routes,
         salesperson=route.sales_person,
         warehouse=vehicle.warehouse,
         device=device,

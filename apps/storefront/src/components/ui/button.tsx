@@ -20,15 +20,15 @@ export const Button = ({
       className={clsx(
         "cursor-pointer disabled:cursor-default",
         "inline-flex items-center justify-center gap-2 px-4 py-2",
-        "rounded-none shadow-none appearance-none border",
+        "rounded-md transition-colors shadow-none appearance-none border",
         "disabled:opacity-50 disabled:cursor-not-allowed",
         "text-base font-medium",
         size === "full" && "w-full",
         size === "fit" && "w-fit",
         {
-          "bg-zinc-800 text-white hover:bg-zinc-700 active:bg-zinc-600 border-transparent":
+          "bg-[var(--plum)] text-white hover:bg-[var(--berry)] active:bg-[var(--berry)] border-transparent":
             variant === "primary",
-          "bg-white text-zinc-900 hover:bg-zinc-100 active:bg-zinc-200 border-zinc-900":
+          "bg-white text-[var(--plum)] hover:bg-[var(--soft)] active:bg-[var(--soft)] border-[var(--plum)]":
             variant === "secondary",
           "bg-rose-500 text-white hover:bg-rose-600 active:bg-rose-900 border-transparent":
             variant === "danger",

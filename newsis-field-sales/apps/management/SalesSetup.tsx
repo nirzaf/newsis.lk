@@ -21,12 +21,17 @@ type Options = {
   free: boolean
   sellers: Record<string, { employee: string; user: string }>
   vehicles: string[]
+  routeCounts?: Record<string, number>
+  assignments?: Record<string, { routes: string[]; vehicle: string; revision: string }>
   routes: string[]
   customers: { name: string; customer_name: string }[]
 }
 export function SalesSetup({ session }: { session: Session }) {
   const [open, toggle] = useState(false)
   const [create, newRoute] = useState(false)
+  const [seller, setSeller] = useState('')
+  const [primary, setPrimary] = useState('')
+  const [extra, setExtra] = useState<string[]>([])
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ['field-setup', session.user],
@@ -42,6 +47,18 @@ export function SalesSetup({ session }: { session: Session }) {
     },
   })
   const data = query.data
+  const routeLabel = (r: string) => data?.routeCounts ? r + ' · ' + (data.routeCounts[r] ?? 0) + ' stops' : r
+  const user = data?.sellers[seller]?.user
+  const existing = user ? data?.assignments?.[user] : undefined
+  const others = Object.entries(data?.assignments ?? {}).filter(([agent]) => agent !== user)
+  const available = data?.routes.filter(r => !others.some(([, a]) => a.routes.includes(r))) ?? []
+  function selectSeller(name: string) {
+    const assignment = data?.assignments?.[data.sellers[name]?.user]
+    setSeller(name)
+    setPrimary(assignment?.routes[0] ?? '')
+    setExtra(assignment?.routes.slice(1) ?? [])
+    newRoute(false)
+  }
   return (
     <details className="sales-setup" onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>Sales settings and route assignments</summary>
@@ -115,7 +132,7 @@ export function SalesSetup({ session }: { session: Session }) {
               Save sales settings
             </button>
           </form>
-          <h3>Assign a new salesperson</h3>
+          <h3>Assign routes to a salesperson</h3>
           {!data.customers.length && (
             <p>No customers available. Add customers in ERPNext or check your customer permissions.</p>
           )}
@@ -130,7 +147,8 @@ export function SalesSetup({ session }: { session: Session }) {
               e.preventDefault()
               const form = e.currentTarget
               const fd = new FormData(form)
-              if (!confirm('Grant field access for this salesperson, route and vehicle?')) return
+              const routes = [String(fd.get('route')), ...(create ? [] : extra)]
+              if (!confirm('Assign ' + routes.join(', ') + ' to ' + seller + '? Check that all offline work is synced before changing access.')) return
               save.mutate(
                 {
                   method: 'assign_route',
@@ -139,12 +157,15 @@ export function SalesSetup({ session }: { session: Session }) {
                     vehicle: fd.get('vehicle'),
                     route: fd.get('route'),
                     create: Number(create),
+                    ...(!create && extra.length ? { additional: extra } : {}),
+                    ...(existing ? { revision: existing.revision } : {}),
                     customers: fd.getAll('customers'),
                   },
                 },
                 {
                   onSuccess: () => {
                     form.reset()
+                    selectSeller('')
                     newRoute(false)
                   },
                 },
@@ -153,7 +174,7 @@ export function SalesSetup({ session }: { session: Session }) {
           >
             <label>
               Sales Person
-              <select required name="seller">
+              <select required name="seller" value={seller} onChange={e => selectSeller(e.target.value)}>
                 <option value="">Select salesperson</option>
                 {Object.entries(data.sellers).map(([k, v]) => (
                   <option value={k} key={k}>
@@ -164,9 +185,9 @@ export function SalesSetup({ session }: { session: Session }) {
             </label>
             <label>
               Vehicle warehouse
-              <select name="vehicle" required>
+              <select key={seller} name="vehicle" required defaultValue={existing?.vehicle ?? ""}>
                 <option value="">Select vehicle</option>
-                {data.vehicles.map((v) => (
+                {data.vehicles.filter(v => existing ? v === existing.vehicle : !others.some(([, a]) => a.vehicle === v)).map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
@@ -174,6 +195,7 @@ export function SalesSetup({ session }: { session: Session }) {
             <label>
               Route type
               <select
+                disabled={!!existing}
                 value={create ? 'new' : 'existing'}
                 onChange={(e) => newRoute(e.target.value === 'new')}
               >
@@ -199,15 +221,36 @@ export function SalesSetup({ session }: { session: Session }) {
                 </label>
               </>
             ) : (
+              <>
               <label>
-                Route
-                <select required name="route">
+                Primary route
+                <select required name="route" value={primary} onChange={e => {
+                  const next = e.target.value
+                  setExtra(current => current.includes(next) ? [...current.filter(r => r !== next), primary].filter(Boolean) : current)
+                  setPrimary(next)
+                }}>
                   <option value="">Select route</option>
-                  {data.routes.map((v) => (
-                    <option key={v}>{v}</option>
+                  {available.map((v) => (
+                    <option key={v} value={v}>{routeLabel(v)}</option>
                   ))}
                 </select>
               </label>
+              {primary && available.length > 1 && (
+                <fieldset style={{gridColumn:'1 / -1', minWidth:0}}>
+                  <legend>Additional routes · {extra.length + 1} assigned in total</legend>
+                  <p>The salesperson chooses one at morning check-in. Clear a tick to remove access.</p>
+                  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(205px, 1fr))', gap:8}}>
+                  {available.filter(r => r !== primary).map(r => (
+                    <label key={r} style={{display:'flex',alignItems:'center',gap:8}}>
+                      <input type="checkbox" style={{width:18,minHeight:18}} checked={extra.includes(r)}
+                        onChange={e => setExtra(e.target.checked ? [...extra, r] : extra.filter(v => v !== r))} />
+                      {routeLabel(r)}
+                    </label>
+                  ))}
+                  </div>
+                </fieldset>
+              )}
+              </>
             )}
             <button
               type="submit"
@@ -218,7 +261,7 @@ export function SalesSetup({ session }: { session: Session }) {
                 !(create ? data.customers.length : data.routes.length)
               }
             >
-              Assign route
+              {existing ? 'Update routes' : 'Assign route'}
             </button>
           </form>
         </>
@@ -231,7 +274,7 @@ export function SalesSetup({ session }: { session: Session }) {
             : 'Route assigned. Verify the device before approval.'}
         </p>
       )}
-      <button type="button" disabled={query.isFetching || save.isPending} onClick={() => query.refetch()}>
+      <button type="button" disabled={query.isFetching || save.isPending} onClick={() => {selectSeller(''); void query.refetch()}}>
         Refresh options
       </button>
     </details>

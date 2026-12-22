@@ -353,7 +353,7 @@ export const CartEmpty = () => {
 
   return (
     <div className="text-center py-16 flex flex-col items-center justify-center gap-4">
-      <h2 className="text-lg font-bold text-zinc-900">Your cart is empty</h2>
+      <h2 className="text-2xl text-[var(--plum)]" style={{ fontFamily: "Georgia,serif" }}>Your cart is empty</h2>
       <p className="text-zinc-600 text-base font-medium">Start by adding some products</p>
       <Link className="shop-link" to="/$countryCode/store" params={{ countryCode: countryCode || "lk" }}>
         Continue shopping

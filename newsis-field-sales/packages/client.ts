@@ -125,13 +125,14 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
 }
 // Keep the server snapshot separate from local sales, drafts and aliases.
 const masters = new WeakMap<Session, Bootstrap & { revisions: string }>()
-export async function download(s: Session): Promise<Bootstrap> {
+export async function download(s: Session, route?: string): Promise<Bootstrap> {
   if (s.demo) return sample(true)
-  if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId })).data)
-  const prior = masters.get(s)
+  if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId, route })).data)
+  const prior = route ? undefined : masters.get(s)
   const path =
     'bootstrap?deviceId=' +
     encodeURIComponent(s.deviceId) +
+    (route ? '&route=' + encodeURIComponent(route) : '') +
     '&pricingVersion=2&revisions=' +
     encodeURIComponent(prior?.revisions ?? 'full')
   const data = await rpc<Bootstrap & { revisions?: string }>(path, s)

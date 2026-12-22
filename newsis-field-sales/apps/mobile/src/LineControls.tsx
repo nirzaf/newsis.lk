@@ -242,7 +242,7 @@ export function Promotions({
 	const max = item.stock - (paid?.qty ?? 0);
 	if (!canDiscount && !item.freeIssueAllowed) return null;
 	return (
-		<div className="nf-offers">
+		<div className={`nf-offers${paid || free ? " open" : ""}`}>
 			{canDiscount && (
 				<button
 					className="nf-link"
@@ -263,7 +263,7 @@ export function Promotions({
 				/>
 			)}
 			{item.freeIssueAllowed && (
-				<div className="nf-row">
+				<div className="nf-row nf-free">
 					<label className="nf-check">
 						<input
 							type="checkbox"
@@ -286,7 +286,7 @@ export function Promotions({
 				</div>
 			)}
 			{free && (
-				<small>
+				<small className="nf-left">
 					{free.qty} free · {max - free.qty} available after this sale
 				</small>
 			)}

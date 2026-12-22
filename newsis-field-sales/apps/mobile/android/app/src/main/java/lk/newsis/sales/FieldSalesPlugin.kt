@@ -138,7 +138,7 @@ class FieldSalesPlugin : Plugin() {
         val s = db.session()
         require(requireNotNull(call.data.getString("deviceId"))==s.device)
         try {
-            val data = SalesApi.bootstrap(s)
+            val data = SalesApi.bootstrap(s, route = call.getString("route"))
             db.recordDownload(s)
             JSONObject().put("data",data)
         } catch (e: ApiFailure) {

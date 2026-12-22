@@ -59,6 +59,7 @@ export interface Bootstrap {
   user: string
   salesperson: string
   route: string
+  routes?: string[]
   warehouse: string
   customers: Customer[]
   products: Product[]
@@ -72,7 +73,7 @@ export interface Evidence {
 }
 type AttendanceEvidence = Omit<Evidence, 'photo'> & { photo?: string }
 export interface Payloads {
-  checkin: AttendanceEvidence & { stock: Record<string, number> }
+  checkin: AttendanceEvidence & { route?: string; stock: Record<string, number> }
   checkout: AttendanceEvidence & { stock: Record<string, number>; cash: number; remark: string }
   customer: Customer & { photo: string }
   visit: Evidence & {
@@ -137,6 +138,7 @@ export interface MobileProps {
   demo: boolean
   dispatch: <K extends Kind>(type: K, payload: Payloads[K]) => Promise<Extract<FieldEvent, { type: K }>>
   saveDraft: (draft?: State['draft']) => Promise<void>
+  chooseRoute: (name: string) => Promise<void>
   sync: () => Promise<void>
   logout: () => Promise<void>
   print: (eventId: string, duplicate?: boolean, kind?: 'invoice' | 'receipt') => Promise<void>

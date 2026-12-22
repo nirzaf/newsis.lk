@@ -9,7 +9,7 @@ const NotFound = () => {
       <div className="min-h-[50vh] flex flex-col items-center justify-center text-center">
         <div className="max-w-md space-y-6">
           {/* Large 404 */}
-          <h1 className="text-8xl font-light text-zinc-900">404</h1>
+          <p className="text-8xl text-[var(--plum)]" style={{ fontFamily: "Georgia,serif" }}>404</p>
 
           {/* Main message */}
           <div className="space-y-2">

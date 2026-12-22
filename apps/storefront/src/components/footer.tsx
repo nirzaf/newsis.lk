@@ -1,11 +1,13 @@
 import { useLocation } from "@tanstack/react-router"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { useCategories } from "@/lib/hooks/use-categories"
+import { useFestive } from "@/lib/hooks/use-festive"
 import { department } from "@/lib/utils/catalog"
 
 export default function Footer() {
   const root = "/" + (getCountryCodeFromPath(useLocation().pathname) || "lk")
   const { data } = useCategories()
+  const festive = useFestive()
   return <footer className="store-footer">
     <div className="shop-width">
       <section>
@@ -33,5 +35,7 @@ export default function Footer() {
         <a href={root + "/privacy"}>Privacy</a>
       </nav>
     </div>
+    {festive && <p className="festive-wish">{festive === "christmas"
+      ? "Wishing you a merry Christmas from all of us at Newsis" : "Wishing you a happy New Year from all of us at Newsis"}</p>}
   </footer>
 }

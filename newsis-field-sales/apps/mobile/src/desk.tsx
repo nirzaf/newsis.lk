@@ -1,6 +1,12 @@
 import type { Invoice } from "../../../packages/contracts";
 import { balance } from "../../../packages/engine";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+	createContext,
+	useContext,
+	useId,
+	useState,
+	type ReactNode,
+} from "react";
 import { ArrowLeft, ChevronRight, Search, type LucideIcon } from "lucide-react";
 import type {
 	Customer,
@@ -66,6 +72,12 @@ export const when = (d: string | number) =>
 		minute: "2-digit",
 		hour12: true,
 	});
+/** Shorten the UUID in a provisional reference. The saved record keeps the full value. */
+export const shortRef = (reference: string) =>
+	reference.replace(
+		/^((?:[a-z]+-)?[0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,
+		"$1",
+	);
 export const labels: Record<
 	Payloads["visit"]["outcome"] | "unvisited",
 	string
@@ -197,6 +209,64 @@ export function Find({
 		</label>
 	);
 }
+export function Chips<T extends string>({
+	label,
+	options,
+	value,
+	change,
+}: {
+	label: string;
+	options: readonly { value: T; label: string; count?: number }[];
+	value: T;
+	change: (value: T) => void;
+}) {
+	return (
+		<fieldset className="nf-chips" aria-label={label}>
+			{options.map((option) => (
+				<button
+					type="button"
+					key={option.value}
+					aria-pressed={value === option.value}
+					onClick={() => change(option.value)}
+				>
+					{option.label}
+					{option.count !== undefined && <span>{option.count}</span>}
+				</button>
+			))}
+		</fieldset>
+	);
+}
+/** Sticky form action that names whatever still blocks it. */
+export function Submit({
+	children,
+	disabled,
+	needs = [],
+}: {
+	children: ReactNode;
+	disabled: boolean;
+	needs?: (string | false | null | undefined)[];
+}) {
+	const { busy } = useDesk();
+	const hint = useId();
+	const missing = needs.filter(Boolean);
+	return (
+		<div className="nf-sticky">
+			{missing.length > 0 && (
+				<p className="nf-needs" id={hint}>
+					Still needed: {missing.join(", ")}
+				</p>
+			)}
+			<button
+				type="submit"
+				className="nf-primary"
+				disabled={disabled || busy}
+				aria-describedby={missing.length ? hint : undefined}
+			>
+				{children}
+			</button>
+		</div>
+	);
+}
 export function Empty({ children }: { children: ReactNode }) {
 	return <p className="nf-empty">{children}</p>;
 }
@@ -206,8 +276,7 @@ export function Lock() {
 		<div className="nf-card nf-stack">
 			<h2>Check in first</h2>
 			<p>
-				Confirm your vehicle stock and location to start recording
-				transactions.
+				Confirm your vehicle stock and location to start recording transactions.
 			</p>
 			<button
 				type="button"
@@ -222,9 +291,11 @@ export function Lock() {
 export function CustomerSelect({
 	selected,
 	change,
+	owingFirst = false,
 }: {
 	selected: string;
 	change: (v: string) => void;
+	owingFirst?: boolean;
 }) {
 	const { state, go } = useDesk();
 	const [query, setQuery] = useState("");
@@ -260,21 +331,26 @@ export function CustomerSelect({
 				</button>
 			</div>
 		);
+	const found = matching(state.customers, query);
+	if (owingFirst) found.sort((a, b) => b.outstanding - a.outstanding);
 	return (
 		<div className="nf-stack">
 			<Find label="Find a customer" value={query} change={setQuery} />
 			<section className="nf-list">
-				{matching(state.customers, query).map((c) => (
+				{found.map((c) => (
 					<Row
 						key={c.id}
 						label={c.name}
 						detail={c.address || c.phone}
 						onClick={() => change(c.id)}
+						side={
+							c.outstanding > 0 ? (
+								<small className="nf-due">{money(c.outstanding)} due</small>
+							) : undefined
+						}
 					/>
 				))}
-				{!matching(state.customers, query).length && (
-					<Empty>No matching customers.</Empty>
-				)}
+				{!found.length && <Empty>No matching customers.</Empty>}
 			</section>
 			<button
 				type="button"

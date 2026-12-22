@@ -35,10 +35,10 @@ Managers can open **Attendance → View attendance** to see Sri Lanka times, ela
 1. On the designated Android device, sign in online using your pilot seller account. The first request creates a pending registration. Have the manager approve it from a separate browser. Sign in again, confirm your assignment, check prices and count the stock. Use the same device for all later work.
 2. From **Home**, select **Check in**. Confirm quantities and capture GPS. Selfies are optional at check-in and check-out. Android may ask you to choose the front camera. Report any incorrect opening balance before starting the day.
 3. In **Customers**, search a stop, inspect outstanding invoices and open directions. Record shop visits with a time, photo, position and outcome. A new shop needs a unique phone, name, address, picture and GPS pin. Capture it at the entrance and check the Google Maps link when online. New customers start with no credit allowance.
-4. In **Sell**, choose a customer. Search, scan or filter products and set whole pack quantities. Review the invoice, select cash, credit or mixed settlement, and confirm once. Use the saved draft for interrupted work. Print from the saved invoice. A provisional reference remains linked to the ERP invoice after sync.
+4. In **Sell**, choose a customer. Search, scan or filter products and set whole pack quantities. Review the invoice, select cash, credit or mixed settlement, and confirm once. An unfinished sale appears on **Home** as **Continue open sale**. Use the saved draft for interrupted work. Print from the saved invoice, then select **Record visit outcome** if the stop has no visit yet. Lists show the first part of a provisional reference. Open the invoice for the full value. A provisional reference remains linked to the ERP invoice after sync.
 5. From **Collections**, choose the customer and allocate the amount across outstanding invoices. Record unallocated advances only under the applicable company policy. Attach transfer evidence or both cheque faces with bank, branch, number and date. Pending evidence does not settle an invoice. Print the collection receipt as needed.
 6. Use invoice history to return eligible goods. Choose the reason, item, quantity and condition. Photograph damage. Good returns can replenish saleable stock. Damaged returns go to separate inspection inventory.
-7. Before **Check out**, review total sales, cash, pending events and the van count. Declare the actual handover, record a reason for differences and capture closing evidence. Reconnect and verify the queue drains. Compare ERP references and physical handover with a manager.
+7. Before **Check out**, review total sales, cash, pending events and the van count. Declare the actual handover, record a reason for differences and capture closing evidence. A form's button stays grey until everything listed under **Still needed** is complete. Reconnect and verify the queue drains. Compare ERP references and physical handover with a manager.
 8. When a print fails, check pairing, paper width and battery and reprint the saved document. Do not make a second sale. For an unsent event, keep the device intact, correct the cause with a supervisor and retry the same UUID. Never clear application data, uninstall or create a replacement invoice to clear a pending record.
 
 ## Management
@@ -58,3 +58,24 @@ For a saved field sale, use **Print receipt** for the CX80B or **Print invoice**
 - **CX80B** defaults to an 80 mm roll. In Android, pair the Classic Bluetooth printer, then open More → Printer. Grant Nearby devices access. A single matching CX80B is selected when no device is saved. If two are paired or a printer uses a different name, select the correct device manually and test it. The Android printer uses 576-dot ESC/POS raster output. The browser uses the system print dialog.
 - **Epson LQ-310** uses the complete invoice form on blank 5.5 × 11 inch continuous paper (139.7 × 279.4 mm, including tractor edges). Select this custom paper size in the driver. Use portrait, 100% scale, no added margins, and turn off browser headers and footers. Align the first perforation and check a second sheet for feed drift. Android requires an installed print service supporting this printer and paper. Alternatively use the system PDF destination and print from a connected computer.
 - The application selects the layout. The system print dialog controls the physical invoice destination and browser printer selection. Check the destination before confirming. The message that a request was sent does not confirm paper delivery. On training builds documents carry a training notice.
+
+## Multiple routes per salesperson
+
+In Sales settings and route assignments choose a salesperson and one vehicle. Pick
+the primary route and tick additional routes. The stop counts help check the areas.
+A route can belong to only one enabled salesperson. Select an existing seller to
+edit their routes without changing the vehicle. Have the seller sync and check out
+before removing access. Refresh options if another manager changed an assignment.
+
+At morning check-in, choose today's route. Connect to load a different area.
+Only the cached route can be used offline. Finish drafts and sync pending events
+before switching. The selected route stays fixed through checkout. A salesperson
+with one route can check in without choosing. After a manager changes the list,
+sync before checking in. Upgrade older mobile clients before enabling multiple routes.
+
+Apply the custom Route Assignment DocType update on both sites before serving
+the new code. With the updated app installed, run
+`bench --site SITE reload-doc field_sales doctype route_assignment`.
+The nullable additional_routes field holds the extra route names. Existing primary
+routes and warehouse assignments remain unchanged. Roll back to single routes
+before reverting to an older app version.

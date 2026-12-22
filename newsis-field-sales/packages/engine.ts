@@ -20,6 +20,7 @@ export const bootstrapSchema = z.object({
   user: z.string().min(1),
   salesperson: z.string().min(1),
   route: z.string().min(1),
+  routes: z.array(z.string().min(1)).optional(),
   warehouse: z.string().min(1),
   products: z.array(
     z.object({

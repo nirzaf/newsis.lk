@@ -148,3 +148,23 @@ it('preserves a pending mixed free and discounted sale across logout and replay'
   expect(receipt(latest(), event.id)).toContain('FREE ISSUE')
   expect(latest().queue.at(-1)?.reference).toBe('INV-2')
 })
+
+it('locks a selected route while the day is open or its checkout is pending',async()=>{
+  const data={...sample(),routes:['Kandy North','South']}
+  vi.mocked(loadBrowser).mockResolvedValue({version:0,state:null,queue:[]})
+  vi.mocked(saveBrowser).mockImplementation(async (_, next)=>({...next,version:next.version+1}))
+  vi.stubGlobal('navigator',{onLine:true})
+  vi.mocked(download).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,route:'South',customers:[],invoices:[]})
+  let current!: Snapshot
+  const store=new FieldStore({user:data.user,roles:[],deviceId:'test',expiresAt:Date.now()+50000},s=>{current=s})
+  await store.initialize()
+  await expect(store.chooseRoute('Unassigned')).rejects.toThrow()
+  await store.chooseRoute('South')
+  expect(current.state.customers).toEqual([])
+  const point={latitude:7,longitude:80,accuracy:5,stock:Object.fromEntries(data.products.map(p=>[p.sku,p.stock]))}
+  await expect(store.dispatch('checkin',{...point,route:'Kandy North'})).rejects.toThrow()
+  await store.dispatch('checkin',{...point,route:'South'})
+  await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
+  await store.dispatch('checkout',{...point,cash:0,remark:''})
+  await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
+})

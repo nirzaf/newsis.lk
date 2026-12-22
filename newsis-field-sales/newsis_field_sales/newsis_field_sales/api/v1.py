@@ -103,11 +103,12 @@ def _posting_ready(settings):
 
 
 @frappe.whitelist(methods=["GET"])
-def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = ""):
+def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", route: str = ""):
     require(pricingVersion in ("1", "2"))
-    ctx = scope(deviceId)
+    ctx = scope(deviceId, selected=route)
     _posting_ready(ctx.settings)
     result = catalog.download(ctx, pricingVersion == "2")
+    result["routes"] = ctx.routes
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
         previous = revisions.split(".")
@@ -169,6 +170,13 @@ def _apply_event(ctx, event, key, session_id, kind):
         )
         return {"reference": existing.reference}
     payload = event["payload"]
+    if kind == "checkin":
+        chosen = payload.get("route")
+        if chosen is not None or len(ctx.routes) > 1:
+            require(chosen in ctx.routes, "Choose one of your assigned routes before check-in.")
+            ctx.route = chosen
+        require(not frappe.db.exists("Field Sales Session", {"active_agent": ctx.user}),
+                "Close the open shift first.")
     details = {
         k: v
         for k, v in payload.items()
@@ -394,19 +402,25 @@ def dashboard():
         }
         from collections import Counter
 
+        from ..access import assigned_routes
+
+        active_routes = {a.active_agent: a.route for a in frappe.get_all(
+            "Field Sales Session", filters={"active_agent": ["is", "set"]},
+            fields=["active_agent", "route"])}
         counts = Counter(frappe.get_all("Field Route Stop", pluck="route"))
         for d in frappe.get_all(
             "Route Assignment",
             filters={"enabled": 1},
-            fields=["agent", "route", "target"],
+            fields=["agent", "route", "target", "additional_routes"],
         ):
             result["routes"].append(
                 dict(
                     user=d.agent,
-                    route=d.route,
+                    route=active_routes.get(d.agent, d.route),
+                    assignedRoutes=", ".join(assigned_routes(d)),
                     warehouse=mappings.get(d.agent),
                     target=cents(d.target),
-                    customerCount=counts[d.route],
+                    customerCount=counts[active_routes.get(d.agent, d.route)],
                 )
             )
     if finance_access:
@@ -558,7 +572,8 @@ def save_setup(values: dict, revision: str, discount: int, free: int):
 
 
 @frappe.whitelist(methods=["POST"])
-def assign_route(seller: str, vehicle: str, route: str, customers: list, create: int):
+def assign_route(seller: str, vehicle: str, route: str, customers: list, create: int,
+                 additional: list | None = None, revision: str = ""):
     from ..setup_sales import assign
 
-    return assign(seller, vehicle, route, customers, create)
+    return assign(seller, vehicle, route, customers, create, additional, revision)
