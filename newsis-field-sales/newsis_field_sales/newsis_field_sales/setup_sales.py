@@ -3,7 +3,7 @@
 import frappe
 
 from .access import authorized, configuration, insert, integer, require, text
-from .install import MANAGER
+from .install import MANAGER, REP
 
 FIELDS = ("cash_account", "bank_account", "damaged", "territory", "customer_group")
 
@@ -45,6 +45,11 @@ def _sellers(s):
         if d.user_id and d.user_id not in ("Administrator", "Guest")
     }
     users = set(frappe.get_all("User", filters=dict(enabled=1), pluck="name"))
+    users.intersection_update(
+        frappe.get_all(
+            "Has Role", filters={"parenttype": "User", "role": REP}, pluck="parent"
+        )
+    )
     return {
         d.name: dict(employee=d.employee, user=employees[d.employee])
         for d in frappe.get_all(
@@ -78,7 +83,9 @@ def options():
             fields=["name", "customer_name"],
             order_by="customer_name asc",
             limit=0,
-        ),
+        )
+        if frappe.has_permission("Customer", "read")
+        else [],
         posting=bool(
             frappe.conf.field_sales_pilot or frappe.conf.field_sales_posting == 1
         ),
@@ -90,7 +97,13 @@ def save(values, revision, discount, free):
     require(str(s.modified) == revision, "Settings changed. Refresh before saving.")
     require(isinstance(values, dict) and set(values) == set(FIELDS))
     choices = _choices(s)
-    require(all(values[k] in choices[k] for k in FIELDS))
+    # Incomplete setup may be saved while posting is off. Never clear an existing mapping.
+    for key in FIELDS:
+        if values[key] in ("", None):
+            require(not s.get(key) and not frappe.conf.field_sales_posting)
+            values[key] = None
+        else:
+            require(values[key] in choices[key])
     require(
         not frappe.db.exists("Field Sales Session", {"active_agent": ["is", "set"]}),
         "Close all shifts before changing settings",

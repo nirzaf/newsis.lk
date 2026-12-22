@@ -82,21 +82,43 @@ def device_status(deviceId: str, status: str):
     return {"status": doc.state}
 
 
+def _posting_ready(settings):
+    if frappe.conf.field_sales_pilot:
+        return
+    from ..setup_sales import FIELDS
+
+    if frappe.conf.field_sales_posting != 1 or not all(settings.get(k) for k in FIELDS):
+        raise frappe.PermissionError(
+            "Live field setup or posting approval is incomplete"
+        )
+
+
 @frappe.whitelist(methods=["GET"])
-def bootstrap(deviceId: str, pricingVersion: str = "1"):
+def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = ""):
     require(pricingVersion in ("1", "2"))
     ctx = scope(deviceId)
-    if not frappe.conf.field_sales_pilot and frappe.conf.field_sales_posting != 1:
-        raise frappe.PermissionError("Live route downloads require posting approval")
-    return catalog.download(ctx, pricingVersion == "2")
+    _posting_ready(ctx.settings)
+    result = catalog.download(ctx, pricingVersion == "2")
+    if revisions:
+        require(pricingVersion == "2" and len(revisions) <= 194)
+        previous = revisions.split(".")
+        require(len(previous) == 3 or revisions == "full")
+        versions = []
+        for index, key in enumerate(("products", "customers", "invoices")):
+            content = frappe.as_json([ctx.user, ctx.route, ctx.warehouse, result[key]])
+            version = hashlib.sha256(content.encode()).hexdigest()
+            versions.append(version)
+            if len(previous) == 3 and version == previous[index]:
+                del result[key]
+        result["revisions"] = ".".join(versions)
+    return result
 
 
 @frappe.whitelist(methods=["POST"])
 def push(event: dict):
     require(isinstance(event, dict) and isinstance(event.get("payload"), dict))
-    if not frappe.conf.field_sales_pilot and frappe.conf.field_sales_posting != 1:
-        raise frappe.PermissionError("Live field posting is disabled")
     ctx = scope(event.get("deviceId"), lock=True)
+    _posting_ready(ctx.settings)
     key = identity(event.get("id"))
     session_id = identity(event.get("sessionId"))
     kind = event.get("type")

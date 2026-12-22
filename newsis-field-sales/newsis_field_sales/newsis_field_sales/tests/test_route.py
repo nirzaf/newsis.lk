@@ -111,6 +111,50 @@ class TestRoute(IntegrationTestCase):
             frappe.set_user(pilot.REP_USER)
             self.send("checkin", dict(stock=self.stock, **evidence()))
 
+    def test_master_refresh(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from newsis_field_sales.catalog import _thumbnail
+
+        first = v1.bootstrap(self.device, "2", "full")
+        second = v1.bootstrap(self.device, "2", first["revisions"])
+        self.assertEqual(first["revisions"], second["revisions"])
+        for section in ("products", "customers", "invoices"):
+            self.assertNotIn(section, second)
+        version = first["revisions"].split(".")
+        version[1] = "stale"
+        changed = v1.bootstrap(self.device, "2", ".".join(version))
+        self.assertEqual(changed["customers"], first["customers"])
+        self.assertNotIn("products", changed)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            public = root / "files"
+            public.mkdir()
+            Image.new("RGB", (500, 240)).save(public / "my product.jpg")
+            Image.new("RGB", (500, 240)).save(root / "secret.jpg")
+            image = _thumbnail(public, "/files/my%20product.jpg")
+            self.assertTrue(image.startswith("data:image/jpeg;base64,"))
+            self.assertIsNone(_thumbnail(public, "/files/%2e%2e/secret.jpg"))
+            self.assertIsNone(_thumbnail(public, "https://example.org/image.png"))
+
+    def test_incomplete_settings(self):
+        from unittest.mock import patch
+
+        frappe.set_user("Administrator")
+        options = v1.setup_options()
+        missing = dict(options["values"], bank_account="")
+        self.assertRaises(
+            frappe.ValidationError, v1.save_setup, missing, options["revision"], 0, 0
+        )
+        frappe.db.set_single_value("Field Sales Settings", "bank_account", None)
+        options = v1.setup_options()
+        with patch.dict(frappe.conf, field_sales_pilot=0, field_sales_posting=0):
+            self.assertTrue(v1.save_setup(missing, options["revision"], 0, 0)["saved"])
+            self.assertFalse(v1.setup_options()["values"]["bank_account"])
+            frappe.conf.field_sales_posting = 1
+            frappe.set_user(pilot.REP_USER)
+            self.assertRaises(frappe.PermissionError, v1.bootstrap, self.device)
+
     def test_manager_settings(self):
         self.assertRaises(frappe.PermissionError, v1.setup_options)
         frappe.set_user("Administrator")

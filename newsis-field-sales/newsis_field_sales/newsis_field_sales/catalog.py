@@ -1,5 +1,11 @@
 """Read only the authenticated route's scope. Amounts on the wire are integer cents."""
 
+import base64
+import io
+from pathlib import Path
+from urllib.parse import unquote
+
+from PIL import Image, ImageOps
 from collections import defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -486,14 +492,53 @@ def history(ctx, active, full):
     return result
 
 
+def _thumbnail(root, url):
+    # Never fetch remote URLs or follow a path outside public ERP attachments.
+    if not url.startswith("/files/"):
+        return None
+    try:
+        path = (root / unquote(url[7:])).resolve()
+        if (
+            not path.is_relative_to(root)
+            or not path.is_file()
+            or path.stat().st_size > 8_000_000
+        ):
+            return None
+        with Image.open(path, formats=["JPEG", "PNG", "WEBP"]) as image:
+            if image.width * image.height > 12_000_000:
+                return None
+            image.thumbnail((160, 160))
+            thumb = ImageOps.exif_transpose(image).convert("RGB")
+            buf = io.BytesIO()
+            thumb.save(buf, "JPEG", quality=75)
+            return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except (OSError, ValueError, RuntimeError, Image.DecompressionBombError):
+        return None
+
+
+def _offline_images(items):
+    root = Path(frappe.get_site_path("public", "files")).resolve()
+    remaining = 2_000_000
+    for item in items:
+        url = item.pop("image", None)
+        if url and remaining > 0:
+            image = _thumbnail(root, url)
+            if image and len(image) <= remaining:
+                item["image"] = image
+                remaining -= len(image)
+
+
 def download(ctx, full=False):
     directory = customers(ctx, full)
+    products = catalogue(ctx, full=full)
+    if full:
+        _offline_images(products)
     return dict(
         user=ctx.user,
         salesperson=ctx.salesperson,
         route=ctx.route,
         warehouse=ctx.warehouse,
         customers=directory,
-        products=catalogue(ctx, full=full),
+        products=products,
         invoices=history(ctx, [r["id"] for r in directory], full),
     )

@@ -52,6 +52,12 @@ export function SalesSetup({ session }: { session: Session }) {
           <p>
             {data.company} · {data.priceList} · {data.posting ? 'Posting enabled' : 'Posting disabled'}
           </p>
+          {Object.values(data.values).some((v) => !v) && (
+            <p role="status">
+              Setup incomplete. Save available choices now and refresh after adding missing records in
+              ERPNext. All accounts and mappings are required before selling.
+            </p>
+          )}
           <form
             key={data.revision}
             onSubmit={(e) => {
@@ -72,8 +78,14 @@ export function SalesSetup({ session }: { session: Session }) {
             {(Object.keys(labels) as Field[]).map((k) => (
               <label key={k}>
                 {labels[k]}
-                <select name={k} required defaultValue={data.values[k] ?? ''}>
-                  <option value="">Select from ERPNext</option>
+                <select
+                  name={k}
+                  required={data.posting || !!data.values[k]}
+                  defaultValue={data.values[k] ?? ''}
+                >
+                  <option value="">
+                    {data.choices[k].length ? 'Select from ERPNext' : 'No eligible ERPNext records'}
+                  </option>
                   {data.choices[k].map((v) => (
                     <option key={v}>{v}</option>
                   ))}
@@ -104,8 +116,14 @@ export function SalesSetup({ session }: { session: Session }) {
             </button>
           </form>
           <h3>Assign a new salesperson</h3>
+          {!data.customers.length && (
+            <p>No customers available. Add customers in ERPNext or check your customer permissions.</p>
+          )}
           {!Object.keys(data.sellers).length && (
-            <p>Link an active ERPNext Sales Person to an employee with an enabled login first.</p>
+            <p>
+              Link an active ERPNext Sales Person to an employee with an enabled login and the Field
+              Salesperson role.
+            </p>
           )}
           <form
             onSubmit={(e) => {
@@ -191,7 +209,15 @@ export function SalesSetup({ session }: { session: Session }) {
                 </select>
               </label>
             )}
-            <button type="submit" disabled={save.isPending}>
+            <button
+              type="submit"
+              disabled={
+                save.isPending ||
+                !Object.keys(data.sellers).length ||
+                !data.vehicles.length ||
+                !(create ? data.customers.length : data.routes.length)
+              }
+            >
               Assign route
             </button>
           </form>

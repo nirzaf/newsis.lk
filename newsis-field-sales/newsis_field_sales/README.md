@@ -14,6 +14,12 @@ bench --site sales-test.local list-apps
 
 The install and migration hooks create four roles. No user receives a role automatically. New sites start with Field Sales Settings disabled. Rebuild or restart the site processes after publishing changes to Python code. Restrict public routing to the mobile and management RPCs required for that release, normal Frappe session login and logout. Disable response caching and request-body logging. Do not expose generic Frappe resources, private files or the bench console through the app proxy.
 
+### Production permission and setup checks
+
+Use a dedicated Field Salesperson account linked to the Employee and Sales Person. Give the role read on Customer, Sales Invoice and Item, and select on Account. Check the effective permissions explicitly. Frappe may default permissions such as read and export when creating a custom permission row. Disable export, edit, creation, deletion, sharing and ledger posting grants. Confirm the visibility hooks are installed before granting access. They restrict customers and invoices to assigned stops and require an approved device. Item read is not route-scoped. Do not combine seller, accounts or manager roles.
+
+Use Sales Manager for configuration. The manager can retrieve eligible mappings with GET setup_options. POST save_setup takes the settings revision, mapping values, maximum discount in basis points and free-issue flag. POST assign_route takes seller, vehicle, route, customer IDs and a create flag. The server verifies linked identities, checks the vehicle and rejects duplicate or conflicting assignments. Both commands require an authenticated session and CSRF. Use the manager guide for the UI.
+
 ### Disposable fixture and tests
 
 Run these commands only on a fresh, isolated training site with an empty company list, no real addresses or integrations and no existing mobile sessions. The fixture creates a training company with an April fiscal year, a seller, a manager with accounts and warehouse roles, three shops (two assigned), two vehicles, a depot, a damaged warehouse, prices and one submitted opening material receipt with 50 packs of each of three training SKUs. Two additional products have no vehicle bin. TRAIN-004 has a price and TRAIN-005 has none. It sets no password and sends no invitations. Set pilot credentials separately through a secure provisioning mechanism.

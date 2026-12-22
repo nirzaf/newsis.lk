@@ -31,13 +31,9 @@ def authorized(*roles, restricted=False):
         allowed = MANAGER in roles and (not restricted or user == "Administrator")
     else:
         # Live sales identities must never inherit approval or finance privileges.
-        seller = REP in assigned or (
-            REP in roles
-            and frappe.db.exists("Route Assignment", dict(agent=user, enabled=1))
-        )
         allowed = (
             REP in roles
-            and seller
+            and REP in assigned
             and assigned.isdisjoint({MANAGER, STOCK, ACCOUNTS, "System Manager"})
         )
     if not allowed:

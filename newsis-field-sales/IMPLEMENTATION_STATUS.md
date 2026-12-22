@@ -4,7 +4,13 @@
 
 The browser now supports manager setup, assigned seller login, device registration, required live attendance photos, a visit plot, filtered ODS exports and a seven-day server validation incident view. See the [setup sequence](docs/OPERATIONS.md#production-setup). At rollout inspection there were no eligible linked sellers or active assignments. Company posting is gated separately.
 
-The disposable sales-test.local suite passed 15 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 32 unit tests and a production-mode manager scenario with synthetic RPC responses. This does not certify the hardware or a real route.
+The expanded disposable sales-test.local suite passed 17 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 33 unit tests, 11 training browser scenarios and a production-mode manager scenario with synthetic RPC responses. This does not certify the hardware or a real route.
+
+## Browser refresh and offline data
+
+The browser keeps a separate copy of the last ERP response per session. Products, customers and invoices have independent revision hashes. An unchanged section may be omitted on refresh. A route change or inconsistent revision cannot reuse missing records. The Android client retains full version 2 downloads. Supported public ERP image attachments are converted to JPEG thumbnails up to 160 pixels and included in the encrypted snapshot with a combined data URL limit of 2 MB. Remote URLs, private attachments, oversize files and invalid images are omitted.
+
+An isolated HTTP exercise using the live proxy rules and synthetic logins tested Sales Manager setup, field seller restrictions, registration, approval, revocation, selfie enforcement, incident recovery and replay. Three cash sales produced three submitted invoices and three receipts. No live books were used. The active salesperson role needs Item read and Account select, in addition to the existing customer and invoice visibility hooks.
 
 ## Historical 1.1 evidence
 
@@ -36,7 +42,7 @@ The new client requests pricing version 2. Older clients keep their existing dow
 
 - Test one managed Android handset on the authenticated route with actual GPS, selfie, camera, barcode and biometric hardware. Validate WorkManager delivery to ERPNext after network and process interruption. Test a future schema upgrade with an unsent sale. Pair the intended 58 or 80 mm printer, check all scripts and QR codes on paper and rehearse a failed print.
 - Supply the actual user, employee, salesperson, customer list, assignments, van counts and targets. Approve warehouse and account mappings, damaged stock process, bank, advance, refund and cheque policies. Reconcile physical stock and handover against finance before opening the next route. The pilot uses one LKR list, whole packs, no tax and manager-configured item discount limits. Multiple simultaneous tiers, advanced pricing, batch/serial items, general UOM conversion and full offline product-image sync remain incomplete.
-- Complete cross-device conflict resolution, incremental master updates, durable cross-device failure history and supervised exceptions. Device retries preserve original IDs. The current portal covers scoped reports, CSV, print, location links, device controls, transfer and correction actions. Use restricted Desk for assignments and native correction workflows. A street basemap, full audit and full language packs remain open.
+- Complete cross-device conflict resolution, per-record incremental updates, durable cross-device failure history and supervised exceptions. Device retries preserve original IDs. The current portal covers scoped reports, CSV, print, location links, device controls, transfer and correction actions. Use restricted Desk for assignments and native correction workflows. A street basemap, full audit and full language packs remain open.
 - Approve data retention, GPS/photo consent, encrypted backup restoration, device replacement and secure disposal procedures. Confirm infrastructure capacity, monitoring, access reviews and recovery before scaling. Test customer-facing PDF access and approved message templates with a real provider. Both external integrations stay disabled.
 - Complete a controlled authenticated end-to-end run and parallel financial close with staff. Obtain specific rollout approval before touching the company deployment. Do not distribute the debug build to production users.
 

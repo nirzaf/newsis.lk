@@ -5,7 +5,7 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
   const records: Record<string, unknown>[] = []
   const values = {
     cash_account: 'Cash',
-    bank_account: 'Bank',
+    bank_account: '',
     damaged: 'Quarantine',
     territory: 'West',
     customer_group: 'Retail',
@@ -28,7 +28,7 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
     if (action === 'setup_options')
       message = {
         values,
-        choices: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, [v]])),
+        choices: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ? [v] : []])),
         revision: 'v1',
         company: 'Test company',
         priceList: 'RETAIL',
@@ -53,6 +53,8 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('Sales settings and route assignments').click()
   await page.getByLabel('Maximum discount (%)').fill('1.25')
+  await expect(page.getByText(/Setup incomplete/)).toBeVisible()
+  await expect(page.locator('select[name=bank_account]')).toHaveValue('')
   page.on('dialog', (d) => d.accept())
   await page.getByText('Save sales settings').click()
   await expect(page.getByText('Sales settings saved.')).toBeVisible()
