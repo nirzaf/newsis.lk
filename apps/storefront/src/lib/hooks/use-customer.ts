@@ -85,7 +85,8 @@ export function useRegister() {
           err.message?.includes("already exists")
         ) {
           throw new Error(
-            "An account with this email already exists. Please login instead."
+            "An account with this email already exists. Please login instead.",
+            { cause: error }
           )
         }
         throw error
