@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import ProductCard from "@/components/product-card"
 import { department } from "@/lib/utils/catalog"
 import { useCategories } from "@/lib/hooks/use-categories"
+import { useFestive } from "@/lib/hooks/use-festive"
 import { homeProductsQuery, useProducts } from "@/lib/hooks/use-products"
 
 const campaigns = [
@@ -14,6 +15,7 @@ const categoryPhotos = new Set(["hair", "skin", "shave", "wellness"])
 
 function Campaign({ root }: { root: string }) {
   const [slide, setSlide] = useState(0)
+  const festive = useFestive()
   const start = useRef({ x: 0, y: 0 })
   const [photo, name, type, handle] = campaigns[slide]
   function move(direction: number) {
@@ -35,8 +37,9 @@ function Campaign({ root }: { root: string }) {
     }}>
     <a href={root + "/products/" + handle} aria-live="polite">
       <img key={photo} src={"/images/" + photo + ".jpg"} alt="" fetchPriority="high"/>
+      {festive && <div className="festive-sky" aria-hidden="true"/>}
       <div className="campaign-copy">
-        <p>{photo === "rose" ? "The hair care collection" : "The shaving collection"}</p>
+        <p>{festive === "christmas" ? "Merry Christmas" : festive === "newyear" ? "Happy New Year 2027" : photo === "rose" ? "The hair care collection" : "The shaving collection"}</p>
         <h1><em>{name}</em> {type}</h1>
         <div>{photo === "rose" ? "A fragrant rose tonic for your daily scalp massage." : "A clear gel for a smooth, precise shave."}</div>
         <span>Shop now <ArrowRight aria-hidden/></span>

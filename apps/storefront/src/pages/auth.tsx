@@ -55,7 +55,7 @@ export function Auth() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="account-form space-y-6">
           {!isLogin && (
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -203,7 +203,7 @@ export function Recovery({token, onBack}: {token?: string; onBack: () => void}) 
   return <section className="mx-auto max-w-md pt-36 pb-20 px-4">
     <h1 className="mb-6">Reset password</h1>
     {done ? <p role="status">{token ? "Your password has been updated." : "If an account exists, a reset link will arrive by email."}</p> :
-      <form className="grid gap-4" onSubmit={submit}>
+      <form className="account-form grid gap-4" onSubmit={submit}>
         <label>{token ? "New password" : "Email address"}
           <input className="mt-2 border w-full p-3" name="value" required minLength={token ? 8 : undefined}
             type={token ? "password" : "email"} autoComplete={token ? "new-password" : "email"}/>
