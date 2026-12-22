@@ -1,5 +1,6 @@
 import Layout from "@/components/layout"
 import { listRegions } from "@/lib/data/regions"
+import { resolveFestive } from "@/lib/utils/festive"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   HeadContent,
@@ -14,16 +15,16 @@ const NotFound = lazy(() => import("@/components/not-found"))
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
 }>()({
-  loader: async ({ context }) => {
+  loader: async ({ context, location }) => {
     const { queryClient } = context
 
     // Pre-populate regions cache
-    await queryClient.ensureQueryData({
+    const regions = await queryClient.ensureQueryData({
       queryKey: ["regions"],
-      queryFn: () => listRegions({ fields: "id, name, currency_code, *countries" }),
+      queryFn: () => listRegions({ fields: "id, name, currency_code, metadata, *countries" }),
     })
 
-    return {}
+    return { festive: resolveFestive(regions, (location.search as Record<string, unknown>).festive) }
   },
   head: () => ({
     links: [

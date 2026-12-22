@@ -1,0 +1,40 @@
+/* Interaction and finish only: nothing here moves or resizes page content. */
+:root {--lift:0 14px 30px -16px #52204466}
+::selection {background:#eac3d7;color:var(--plum)}
+.boutique h2,.catalog-info h3,#shop-main h1 {text-wrap:balance}
+.catalog-info .catalog-price>span {font-weight:600}
+.catalog-card:is(:hover,:focus-within) {border-color:#d9c3d1;box-shadow:var(--lift)}
+.directory a:hover,.collections a:hover {box-shadow:var(--lift)}
+.directory a:hover span svg {background:white;color:var(--plum)}
+/* Room for card shadows inside the scroller, cancelled by the margin */
+.rail {padding-block:6px 26px;margin-block:-6px -26px}
+.catalog-bar select:hover,.limit input:hover,.filters-toggle:hover {border-color:var(--berry)}
+.catalog-bar select:focus,.limit input:focus {border-color:var(--plum)}
+.store-footer a:hover {color:white;text-decoration-color:#eac3d7}
+.shop-bag h2,.shop-panel h2 {text-wrap:balance}
+.account-form input {border-radius:6px;min-height:44px}
+.account-form input:focus {border-color:var(--plum);outline:2px solid var(--plum);outline-offset:1px}
+.account-form button:not([type=button]) {background:var(--plum);color:white;border-radius:6px;min-height:48px}
+.account-form button:not([type=button]):enabled:hover {background:var(--berry)}
+.shop-toast>p {background:var(--plum);color:white;font-size:15px;font-weight:500;padding:14px 22px;border-radius:8px;box-shadow:var(--lift)}
+@media (prefers-reduced-motion:no-preference) {
+ .catalog-card,.directory a,.collections a {transition:box-shadow .25s,border-color .25s}
+ .card-action,.heart,.bar button,.shelf-title button,.campaign>button,.directory span svg,.catalog-bar select {transition:background-color .2s,color .2s,border-color .2s,scale .15s}
+ .series svg,.shop-link svg,.campaign-copy span svg,.collections span svg,.category-title a svg {transition:translate .25s}
+ .series a:hover svg {translate:0 -2px}
+ :is(.shop-link,.category-title a):hover svg,.campaign a:hover span svg,.collections a:hover span svg {translate:4px}
+ :is(.shop-link,.card-action,.heart,.bar button,.shelf-title button,.campaign>button):enabled:active,.shop-link:active {scale:.96}
+ .heart[aria-pressed=true] svg {animation:heart-pop .3s}
+ .campaign img {animation:soft-in .5s}
+ .shop-panel[open] {animation:panel-in .25s ease-out}
+ .shop-panel[open]::backdrop {animation:soft-in .25s}
+ .shop-toast>p {animation:toast-in .25s ease-out}
+ @supports (animation-timeline:scroll()) {
+  .mast {animation:mast-lift linear both;animation-timeline:scroll();animation-range:0 120px}
+ }
+}
+@keyframes heart-pop {50% {scale:1.3}}
+@keyframes soft-in {from {opacity:0}}
+@keyframes panel-in {from {translate:-40px;opacity:0}}
+@keyframes toast-in {from {translate:0 -10px;opacity:0}}
+@keyframes mast-lift {to {box-shadow:0 10px 24px -16px #27112199}}

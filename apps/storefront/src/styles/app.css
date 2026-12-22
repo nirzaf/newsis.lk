@@ -4,6 +4,8 @@
 @import "./theme.css";
 @import "./boutique.css";
 @import "./catalog.css";
+@import "./polish.css";
+@import "./festive.css";
 
 @layer base {
   :root {
