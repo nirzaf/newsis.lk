@@ -1,0 +1,36 @@
+# NEWSIS.lk changelog
+
+[Release Notes](README.md) › [User Guide](user-guide/README.md) › NEWSIS.lk changelog
+
+[User Guide](user-guide/README.md) · [Coverage and limitations](coverage.md)
+
+The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
+
+## 21 December 2026
+
+| Record | Change | Operational effect |
+| --- | --- | --- |
+| `6fcf455`, `eb74baa`, `306e543`, `6ba393a` | Delivery checks, readiness fixes, same-run Field Sales builds and server acknowledgement | [Deployment administrators](user-guide/18-maintenance-and-backup/README.md) must match commit, run and attempt. Schema and infrastructure changes need separate handling. |
+| `80e15ce`, `2901aec` | Checkout holds, inventory validation, payment and delivery checks, discrepancy detection | Review [stock conflicts](user-guide/06-inventory-management/README.md) and [unposted finance](user-guide/09-payment-management/README.md). Stale stock can now block checkout. Existing review-only orders stay manual. |
+| `faf60ec` | Store design, pack units, short codes, workspace tiles, Field Sales 1.2 and app 0.3.0 | [Product codes](user-guide/04-product-management/README.md) affect labels and integrations. Coordinate both systems and mappings before any rename. [Field Sales](user-guide/15-field-sales/README.md) separates production from training. |
+| `7985d88` through `eed5cdf` | Field Sales 1.1 added offline history, paid and free lines and discount checks. Fixes preserve earlier credits and prevent double use of vehicle stock. | Newer clients request pricing version 2. [Check the queue](user-guide/15-field-sales/README.md) before upgrading. Test app migrations on a disposable site. |
+| `30576a5`, `a70ef17`, `ce7c4e4`, `3660f85` | Original Field Sales pilot, device registration, receipt printing and local storage | The original pilot notes are historical. Use the [current workspace list](user-guide/01-getting-started/README.md). Printer and Android hardware acceptance remain separate. |
+| `45aa790`, `103c2c7`, `23694c8` | Searchable [Admin guides](user-guide/admin-reference.md), contextual help and order reconciliation | Check existing records before manual posting. |
+| `be5b405`, `089ea13`, `19aa5d1` | Separate login hosts, role-aware portal and people functions | Use the [correct sign-in](user-guide/01-getting-started/README.md). HR functions require installed HRMS and assigned rights. |
+| `fd7eb65`, `f35bea5`, `fe9e448`, `c583ad5` | Integrated shop, product search, campaigns, category photos, transactional mail and recovery | Use [account recovery](user-guide/03-storefront/README.md) and verify delivery independently of mail acceptance. |
+
+## Earlier storefront history
+
+- 15 July 2026 · `7dbad85` added Charcoal Shampoo to the earlier catalogue. [Current products](user-guide/04-product-management/README.md) come from ERPNext.
+- 10 July 2026 · `7587068` and `8629da0` added structured data and canonical links. [Current discovery routes](user-guide/22-technical-documentation/README.md) belong to the integrated shop.
+- 2–7 July 2026 · `3a81fb6`, `f3c754c`, `5644f0a` and `ef46c8f` record the original site, basket and product pages. Earlier receipt screens are historical. Follow [current checkout](user-guide/03-storefront/README.md).
+
+## Documentation update on this branch
+
+**Guides → Release Notes** adds the handbook, index and history. No database migration, changes to roles or posting rules. The Admin links target main and become available there when published. The separate performance branch is outside this history.
+
+---
+
+[← Previous · NEWSIS.lk Release Notes](README.md) | [Back to User Guide](user-guide/README.md) | [Next · NEWSIS.lk User Guide →](user-guide/README.md)
+
+[Back to Release Notes](README.md) · [Feature index](user-guide/feature-index.md) · [Glossary](user-guide/glossary.md)
