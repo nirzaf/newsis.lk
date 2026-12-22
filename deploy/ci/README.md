@@ -13,6 +13,8 @@ The [NEWSIS delivery workflow](../../.github/workflows/newsis.yml) runs checks o
 7. Check the storefront, Admin, API, ERPNext, both Sales sites, stock service and bridge. On activation or health failure restore previous files and image references, restart affected services and repeat checks. Docker volumes and business transactions remain intact. Database recovery requires a separate decision.
 8. Publish a plain-text receipt with the already-public Git SHA at `/assets/newsis-release-RUN-ATTEMPT.txt`. A failed attempt reports `failed-` plus the SHA. GitHub marks deployment successful only after it reads the matching receipt. Internal logs, configuration and customer data stay private.
 
+9. After production succeeds, record the exact deployed commit as `production-RUN_ID-ATTEMPT` before archiving. These tags match the VPS receipt identifiers. For example, `production-51005811846-2` points to [attempt 2](https://github.com/nirzaf/newsis.lk/actions/runs/51005811846/attempts/2). Existing tags must match and are never moved. Failed or skipped production jobs create no tags. The separate `source-SHA` releases keep one archive per commit.
+
 ## Deployment boundaries
 
 | Change | Automatic action |
