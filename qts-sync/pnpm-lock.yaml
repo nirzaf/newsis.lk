@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       bullmq:
-        specifier: 6.7.6
-        version: 6.7.6(ioredis@6.2.0)(pg@8.23.1)
+        specifier: 6.9.0
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: ^5
         version: 5.12.10
@@ -260,8 +260,8 @@ packages:
   avvio@9.3.1:
     resolution: {integrity: sha512-QyTKW61/qlba+cUQBm/sT9X8lri4UdomqSDwCnrnj1IvLVDRRiXRkz4CgBRWB+/cmfC7SK5WQc8T1vSdGvaUcQ==}
 
-  bullmq@6.7.6:
-    resolution: {integrity: sha512-ykp2HGMkOz8BtuE/FBFRMetpI6RHDyFvAkUawqKJv7sDWIaZPz1cPtpzIad879iwW2oMJY4CFMPvfBKnWdB3Rw==}
+  bullmq@6.9.0:
+    resolution: {integrity: sha512-35XNWLoMXQkORu/LXpVGjHzs/TMkCNaDtYgg2rEguPQLgRLTEIYmZCZ7iih4Mrj1PQwHDrULER6MVrjnJRDOLg==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -282,8 +282,8 @@ packages:
     resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
     engines: {node: '>=22'}
 
-  cron-parser@5.10.4:
-    resolution: {integrity: sha512-TagNqYzoV/C7Ty7VAQjrQg+57WsEOuQEUh0tWT5Dc+l/GOuoAdWVIzFU0CqYdQswqdjUalrdmOvaMtQhErYZTA==}
+  cron-parser@5.10.7:
+    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
 
   debug@4.4.3:
@@ -672,9 +672,9 @@ snapshots:
       '@fastify/error': 4.3.0
       fastq: 1.20.5
 
-  bullmq@6.7.6(ioredis@6.2.0)(pg@8.23.1):
+  bullmq@6.9.0(ioredis@6.2.0)(pg@8.23.1):
     dependencies:
-      cron-parser: 5.10.4
+      cron-parser: 5.10.7
       msgpackr: 2.1.4
       node-abort-controller: 3.1.1
       semver: 7.8.6
@@ -685,7 +685,7 @@ snapshots:
 
   cookie@2.0.2: {}
 
-  cron-parser@5.10.4:
+  cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
 
