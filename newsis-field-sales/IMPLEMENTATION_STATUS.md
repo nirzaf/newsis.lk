@@ -1,10 +1,10 @@
 # NEWSIS Field Sales implementation status
 
-**Partially verified · 22 December 2026**. [Live browser workspace](https://sales.newsis.lk) connects to the company ERP. [Training](https://saledemo.newsis.lk) and Android Demo 1.2 are isolated. Use synthetic data only in training.
+**Partially verified · 22 December 2026**. [Live browser workspace](https://sales.newsis.lk) connects to the company ERP. [Training](https://saledemo.newsis.lk) and Android Demo 1.3 are isolated. Use synthetic data only in training.
 
 The browser now supports manager setup, assigned seller login, device registration, required live attendance photos, a visit plot, filtered ODS exports and a seven-day server validation incident view. See the [setup sequence](docs/OPERATIONS.md#production-setup). At rollout inspection there were no eligible linked sellers or active assignments. Company posting is gated separately.
 
-The expanded disposable sales-test.local suite passed 18 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 33 unit tests, 11 training browser scenarios and four production-mode management scenarios with synthetic RPC responses. This does not certify the hardware or a real route.
+The expanded disposable sales-test.local suite passed 18 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 36 unit tests, 11 training browser scenarios and four production-mode management scenarios with synthetic RPC responses. This does not certify the hardware or a real route.
 
 ## Browser refresh and offline data
 

@@ -67,7 +67,13 @@ internal object Receipt {
             color = Color.BLACK
             typeface = Typeface.MONOSPACE
         }
-        val body = title + text
+        val body = android.text.SpannableString(title + text)
+        val name = "Newsis Ceylon Herbal"
+        val start = body.indexOf(name)
+        if (start >= 0) {
+            body.setSpan(android.text.style.StyleSpan(Typeface.BOLD), start,
+                start + name.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val layout = StaticLayout.Builder.obtain(body,0,body.length,paint,width-16)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(3f,1f).build()
         val logo = BitmapFactory.decodeResource(context.resources,R.drawable.newsis)

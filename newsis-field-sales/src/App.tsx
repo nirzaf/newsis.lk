@@ -235,11 +235,11 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
           syncing={syncing}
           online={online}
           logout={() => exit()}
-          print={(id, copy) => printEvent(snapshot, id, copy)}
+          print={(id, copy, kind) => printEvent(snapshot, id, copy, kind)}
           sync={() => sync()}
           dispatch={store.dispatch}
           saveDraft={store.saveDraft}
-          printerSettings={isAndroid ? <PrinterSettings /> : undefined}
+          printerSettings={<PrinterSettings />}
         />
       ) : (
         !err && (

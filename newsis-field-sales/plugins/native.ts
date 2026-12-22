@@ -34,6 +34,7 @@ export interface FieldSalesNative {
   sync(options?: {retry?: boolean}): Promise<void>
   printers(): Promise<{printers: {name: string; address: string}[]}>
   pair(): Promise<void>
+  invoice(options: {html: string}): Promise<void>
   print(options: {address: string; width: 58 | 80; text: string; qr?: string; duplicate?: boolean}): Promise<void>
 }
 

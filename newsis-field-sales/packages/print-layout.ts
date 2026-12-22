@@ -1,0 +1,273 @@
+import { calculate, lineKey, requireRule } from './engine'
+import { production } from './environment'
+import type { Snapshot } from './store'
+import type { Line } from './contracts'
+
+export const thermalModel = 'CX80B'
+export const invoiceModel = 'Epson LQ-310'
+const company = 'Newsis Ceylon Herbal (Pvt) Ltd.'
+const contact = 'Tel: +94 76 792 90 85'
+const note =
+  'All cheques to be drawn in favour of “Newsis Ceylon Herbal (Pvt) Ltd.”, crossed “Account Payee”.'
+const training = 'TRAINING ONLY · NO COMMERCIAL VALUE'
+const money = (cents: number) =>
+  (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const clean = (v: unknown) =>
+  String(v ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+const esc = (v: unknown) =>
+  clean(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+function record({ state, queue }: Snapshot, id: string) {
+  const event = state.events.find((e) => e.id === id)
+  requireRule(
+    event && (event.type === 'sale' || event.type === 'payment'),
+    'Choose a saved invoice or collection',
+  )
+  const code = event.payload.customerId
+  const customer = state.customers.find((c) => c.id === code)
+  const official = queue.find((q) => q.id === id)?.reference
+  const local = event.type === 'sale' ? event.payload.reference : id
+  const date = new Date(event.createdAt)
+    .toLocaleString('en-GB', { timeZone: 'Asia/Colombo', hour12: false })
+    .replaceAll('/', '-')
+  const agent = state.salesperson
+  const phone = customer?.mobile || customer?.phone
+  const term =
+    event.type === 'sale'
+      ? event.payload.cash === event.payload.total
+        ? 'Cash'
+        : event.payload.cash
+          ? 'Part paid'
+          : 'Credit'
+      : ''
+  const fields = [
+    ['Sales Person', agent],
+    ['Customer', customer?.name],
+    ['Address', customer?.address],
+    ['Customer Code', code],
+    ['Customer Tel', phone],
+    [term ? 'Inv Date' : 'Date', date],
+    [term ? 'Inv. No' : 'Receipt No', official || local],
+    ...(official && official !== local ? [['Local ref', local]] : []),
+    ...(term ? [['Credit Term', term]] : []),
+  ]
+  return { event, customer, phone, code, agent, date, fields, term, official, local }
+}
+function totals(data: Snapshot, id: string, lines: Line[], cash: number) {
+  const inv = data.state.invoices.find(
+    (i) => i.id === id || i.id === data.queue.find((q) => q.id === id)?.reference,
+  )
+  const sum = calculate(lines)
+  const returned = lines.reduce(
+    (n, l) => n + calculate([{ ...l, qty: inv?.returned?.[lineKey(l)] ?? 0 }]).total,
+    0,
+  )
+  const net = sum.total - returned
+  const due = inv?.outstanding ?? net - (inv?.paid ?? cash)
+  const paid = inv?.paid ?? cash
+  const items = new Map<
+    string,
+    { name: string; qty: number; free: number; price: number; gross: number; disc: string; net: number }
+  >()
+  for (const l of lines) {
+    const row = items.get(l.sku) ?? {
+      name: l.itemName || data.state.products.find((p) => p.sku === l.sku)?.name || l.sku,
+      qty: 0,
+      free: 0,
+      price: 0,
+      gross: 0,
+      disc: '0%',
+      net: 0,
+    }
+    if (l.freeIssue) row.free += l.qty
+    else
+      Object.assign(row, {
+        qty: l.qty,
+        price: l.price,
+        gross: l.price * l.qty,
+        disc: l.discountAmount ? money(l.discountAmount) + ' per piece' : l.discountBps / 100 + '%',
+        net: calculate([l]).total,
+      })
+    items.set(l.sku, row)
+  }
+  return { items: [...items.values()], ...sum, returned, net, paid, due }
+}
+export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
+  const r = record(data, id)
+  const { event } = r
+  const n = width === 58 ? 30 : 42
+  const rule = '-'.repeat(n)
+  const center = (s: string) => ' '.repeat(Math.max(0, Math.floor((n - s.length) / 2))) + s
+  const pair = (a: string, b: string) =>
+    a.length + b.length < n ? a + b.padStart(n - a.length) : a + '\n' + b.padStart(n)
+  const out = [
+    center(
+      (event.type === 'sale' ? 'SALES INVOICE' : 'COLLECTION RECEIPT') + (copy ? ' (Copy)' : ' (Original)'),
+    ),
+    center('Newsis Ceylon Herbal'),
+    center('(Pvt) Ltd.'),
+    center(contact),
+  ]
+  if (!production) out.push(center(training))
+  if (!r.official) out.push(center('PROVISIONAL · NOT SYNCED'))
+  out.push(rule)
+  for (const [name, value] of r.fields) out.push(clean(name).padEnd(13) + ': ' + clean(value))
+  out.push(rule)
+  if (event.type === 'sale') {
+    const p = event.payload
+    const t = totals(data, id, p.lines, p.cash)
+    const columns = (v: string[]) => v.map((s, i) => s.padStart([3, 5, 8, 9, 7, 10][i])).join('')
+    out.push(
+      '# Name',
+      n === 42 ? columns(['Qty', 'Free', 'Rate', 'Gross', 'Disc %', 'Net']) : 'Qty  Free   Rate   Disc   Net',
+      rule,
+    )
+    t.items.forEach((l, i) => {
+      out.push(i + 1 + '. ' + clean(l.name))
+      const values = [String(l.qty), String(l.free), money(l.price), money(l.gross), l.disc, money(l.net)]
+      if (n === 42 && values.every((v, j) => v.length < [4, 5, 8, 9, 7, 10][j])) out.push(columns(values))
+      else
+        out.push(
+          pair('Qty ' + l.qty + '  Free ' + l.free, 'Rate ' + money(l.price)),
+          pair('Gross ' + money(l.gross), 'Net ' + money(l.net)),
+          'Discount ' + l.disc,
+        )
+      if (l.free) out.push(l.free + ' x FREE ISSUE')
+    })
+    out.push(rule, pair('Gross Sales Value', money(t.subtotal)), pair('Total Discount', money(t.discount)))
+    if (t.tax) out.push(pair('Tax', money(t.tax)))
+    out.push(
+      pair('Total Invoice Value', money(t.total)),
+      pair('Total Return Value', money(t.returned)),
+      pair('Net Invoice Value', money(t.net)),
+      pair('No of Items', String(t.items.length)),
+      '',
+      center('Payment Summary'),
+      pair('Paid Amount', money(t.paid)),
+      pair(t.due < 0 ? 'Credit Balance' : 'Balance Amount', money(Math.abs(t.due))),
+      rule,
+      'Accepted above items in this invoice',
+    )
+  } else {
+    const p = event.payload
+    for (const a of p.allocations)
+      out.push(
+        pair(
+          clean(data.state.invoices.find((i) => i.id === a.invoiceId)?.reference || a.invoiceId),
+          money(a.amount),
+        ),
+      )
+    out.push(
+      rule,
+      pair(p.method + ' LKR', money(p.amount)),
+      p.method === 'Cash' ? 'Cash received' : 'Pending verification',
+    )
+  }
+  out.push(
+    '',
+    '',
+    'Customer Signature & Date __________',
+    '',
+    '',
+    'Customer Rubber Stamp/ID Number ______',
+    '',
+    note,
+  )
+  return out.join('\n')
+}
+
+export function invoiceHtml(data: Snapshot, id: string, copy = false) {
+  const r = record(data, id)
+  requireRule(r.event.type === 'sale', 'Invoices require a saved sale')
+  const p = r.event.payload
+  const t = totals(data, id, p.lines, p.cash)
+  const field = (name: string, v: unknown) => '<div><strong>' + name + '</strong> ' + esc(v) + '</div>'
+  const amounts = (name: string, value: number) => '<div>' + name + '<span>' + money(value) + '</span></div>'
+  const pages: string[][] = [[]]
+  let used = 0
+  for (const i of t.items) {
+    const qty = i.qty + (i.free ? ' + ' + i.free + ' free' : '')
+    const height = Math.max(
+      Math.ceil(clean(i.name).length / 14),
+      Math.ceil(qty.length / 5),
+      Math.ceil(i.disc.length / 7),
+      2,
+    )
+    if (used + height > 25 && used) {
+      pages.push([])
+      used = 0
+    }
+    pages[pages.length - 1].push(
+      '<tr>' +
+        [i.name, qty, money(i.price), i.disc, money(i.net)].map((v) => '<td>' + esc(v) + '</td>').join('') +
+        '</tr>',
+    )
+    used += height
+  }
+  const footer =
+    '<footer><div class="totals"><b>Total No of Items &nbsp; ' +
+    t.items.length +
+    '</b><section>' +
+    amounts('Total Gross Value', t.subtotal) +
+    amounts('Total Discount', t.discount) +
+    (t.tax ? amounts('Tax', t.tax) : '') +
+    amounts('Total Return Value', t.returned) +
+    amounts('Total Net Value', t.net) +
+    '</section></div><div class="totals"><b>Payment</b><section>' +
+    amounts('Paid Amount', t.paid) +
+    amounts(t.due < 0 ? 'Credit Balance' : 'Balance Amount', Math.abs(t.due)) +
+    '</section></div><p>Accepted above items in this invoice</p><div class="sign"><span>Authorized Signature</span><span>Customer Signature &amp; Date</span></div><p>' +
+    esc(note) +
+    '</p></footer>'
+  return pages
+    .map(
+      (
+        rows,
+        k,
+      ) => `<article class="bill"><header><div><b>${company}</b><br>No. 406/2 A, Batugoda, Kandy, Sri Lanka<br>${contact} &nbsp; info@newsis.lk</div><h1>Invoice</h1></header>
+ <aside>${!production ? training + ' · ' : ''}${copy ? 'COPY · DUPLICATE' : 'Original'}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : ''} <span>${k + 1} / ${pages.length}</span></aside>
+ <main><section>${field('Customer', r.customer?.name) + field('Address', r.customer?.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
+ <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Line Disc %</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+ ${k + 1 === pages.length ? footer : '<footer>Continued on next page</footer>'}</article>`,
+    )
+    .join('')
+}
+export function printMarkup(content: string, invoice: boolean, width: number) {
+  const css = `@page{size:${invoice ? '5.5in 11in' : 'auto'};margin:0}
+ *{box-sizing:border-box}body{margin:0;color:black;background:white}
+ .bill{font:9pt/1.22 Arial,sans-serif;overflow-wrap:anywhere;width:5.5in;min-height:10.96in;padding:9mm 14mm 13mm;display:flex;flex-direction:column;break-after:page}
+ .bill:last-child{break-after:auto}header,.sign{display:flex;justify-content:space-between}
+ header{font-size:8pt}header b{font-size:10pt}h1{margin:0;font-size:18pt}
+ aside{font-size:7.5pt;padding:1.5mm 0}main,.totals{display:grid;grid-template-columns:1fr 1fr;gap:2mm;border-top:.35mm solid;padding:2mm 0}
+ section{min-width:0}strong{font-weight:400;display:inline-block;width:21mm}
+ strong:after{content:':';float:right}table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:8.5pt}
+ th,td{padding:1.6mm .6mm;text-align:right;vertical-align:top}
+ th{border-top:.35mm solid}th:first-child,td:first-child{text-align:left;width:33%}th:nth-child(2){width:12%}th:last-child{width:20%}
+ tr,footer{break-inside:avoid}footer{margin-top:auto}aside span,section span{float:right}
+ .totals:last-of-type{border-bottom:.35mm solid}footer p{margin:2mm 0 3mm}footer p:first-of-type{border-top:.35mm solid;padding-top:2mm}
+ .sign{margin:14mm 0 4mm;font-size:8pt}.sign span{border-top:1px dotted;padding:1mm 2mm}
+ pre{margin:0 auto;padding:2mm 0;white-space:pre-wrap;overflow-wrap:anywhere;font:${width === 58 ? '7.2pt' : '7.8pt'}/1.35 monospace;width:${width === 58 ? 49 : 72}mm}
+ pre b{display:block;text-align:center;font-size:1.45em;line-height:1.12;margin-bottom:-.82em} pre b:last-of-type{margin-bottom:-.65em}
+ `
+  return (
+    '<!doctype html><html><head><meta charset="UTF-8"><title>' +
+    (invoice ? invoiceModel : thermalModel) +
+    '</title><style>' +
+    css +
+    '</style></head><body>' +
+    (invoice
+      ? content
+      : '<pre>' +
+        content
+          .split('\n')
+          .map((s, i) =>
+            i === 1 || i === 2
+              ? '<b>' + esc(s) + '</b>'
+              : s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+          )
+          .join('\n') +
+        '</pre>') +
+    '</body></html>'
+  )
+}

@@ -180,6 +180,62 @@ class FieldSalesPlugin : Plugin() {
         Receipt.paired(context)
     }
 
+    @PluginMethod fun invoice(call: PluginCall) {
+        val html = call.getString("html")
+        if (html.isNullOrBlank() || html.length > 500000) {
+            call.reject("Invoice layout is unavailable.")
+            return
+        }
+        io.execute {
+            try {
+                Ledger(context.applicationContext).use { db ->
+                    if (isProtected && unlockedSession != db.session().sid)
+                        throw FieldError("Unlock NEWSIS Sales to continue.")
+                    db.session()
+                }
+                activity.runOnUiThread {
+                    val host = activity
+                    if (host.isFinishing || host.isDestroyed) {
+                        call.reject("Open NEWSIS Sales and retry.")
+                        return@runOnUiThread
+                    }
+                    val view = android.webkit.WebView(host)
+                    view.settings.apply {
+                        blockNetworkLoads = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        javaScriptEnabled = false
+                    }
+                    view.webViewClient = object : android.webkit.WebViewClient() {
+                        private var submitted = false
+                        override fun onPageFinished(page: android.webkit.WebView, url: String) {
+                            if (submitted) return
+                            submitted = true
+                            try {
+                                val title = "NEWSIS Invoice - Epson LQ-310"
+                                val manager = host.getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+                                val paper = android.print.PrintAttributes.MediaSize("NEWSIS_55_11", "5.5 x 11 in", 5500, 11000)
+                                val attributes = android.print.PrintAttributes.Builder()
+                                    .setMediaSize(paper)
+                                    .setMinMargins(android.print.PrintAttributes.Margins.NO_MARGINS)
+                                    .setColorMode(android.print.PrintAttributes.COLOR_MODE_MONOCHROME)
+                                    .build()
+                                manager.print(title, page.createPrintDocumentAdapter(title), attributes)
+                                call.resolve()
+                            } catch (_: Exception) {
+                                page.destroy()
+                                call.reject("Enable an Android print service for the Epson LQ-310.")
+                            }
+                        }
+                    }
+                    view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
+            } catch (_: Exception) {
+                call.reject("Unlock NEWSIS Sales to print an invoice.")
+            }
+        }
+    }
+
     @PluginMethod fun print(call: PluginCall) = run(call, true) { db ->
         db.session()
         if (!hasPrinterPermission()) throw FieldError("Select a paired printer first.")

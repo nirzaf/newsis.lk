@@ -35,8 +35,9 @@ describe('Offline invoice pricing', () => {
     expect(saved.products.map((p) => p.stock)).toEqual([15, 9, 24, 0])
     expect(saved.customers[0].outstanding).toBe(76220)
     const text = receipt({ state: saved, version: 1, queue: [] }, event.id)
-    for (const field of ['12.5%', '25.10 per piece', '1 x FREE ISSUE', 'TOTAL LKR  1762.20'])
+    for (const field of ['12.5%', '25.10 per piece', '1 x FREE ISSUE', 'Net Invoice Value', '1,762.20'])
       expect(text).toContain(field)
+    expect(text).toMatch(/Net Invoice Value +1,762\.20/)
     expect(saved.invoices.at(-1)?.lines).toEqual(lines)
   })
   it('accepts a free-only delivery with no payment and rejects fake totals and cash', () => {
