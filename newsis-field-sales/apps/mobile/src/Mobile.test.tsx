@@ -55,6 +55,7 @@ function mount(
 				online={false}
 				syncing={false}
 				dispatch={dispatch}
+				chooseRoute={noop}
 				saveDraft={noop}
 				demo
 				logout={noop}

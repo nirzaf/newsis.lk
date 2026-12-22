@@ -58,3 +58,24 @@ For a saved field sale, use **Print receipt** for the CX80B or **Print invoice**
 - **CX80B** defaults to an 80 mm roll. In Android, pair the Classic Bluetooth printer, then open More → Printer. Grant Nearby devices access. A single matching CX80B is selected when no device is saved. If two are paired or a printer uses a different name, select the correct device manually and test it. The Android printer uses 576-dot ESC/POS raster output. The browser uses the system print dialog.
 - **Epson LQ-310** uses the complete invoice form on blank 5.5 × 11 inch continuous paper (139.7 × 279.4 mm, including tractor edges). Select this custom paper size in the driver. Use portrait, 100% scale, no added margins, and turn off browser headers and footers. Align the first perforation and check a second sheet for feed drift. Android requires an installed print service supporting this printer and paper. Alternatively use the system PDF destination and print from a connected computer.
 - The application selects the layout. The system print dialog controls the physical invoice destination and browser printer selection. Check the destination before confirming. The message that a request was sent does not confirm paper delivery. On training builds documents carry a training notice.
+
+## Multiple routes per salesperson
+
+In Sales settings and route assignments choose a salesperson and one vehicle. Pick
+the primary route and tick additional routes. The stop counts help check the areas.
+A route can belong to only one enabled salesperson. Select an existing seller to
+edit their routes without changing the vehicle. Have the seller sync and check out
+before removing access. Refresh options if another manager changed an assignment.
+
+At morning check-in, choose today's route. Connect to load a different area.
+Only the cached route can be used offline. Finish drafts and sync pending events
+before switching. The selected route stays fixed through checkout. A salesperson
+with one route can check in without choosing. After a manager changes the list,
+sync before checking in. Upgrade older mobile clients before enabling multiple routes.
+
+Apply the custom Route Assignment DocType update on both sites before serving
+the new code. With the updated app installed, run
+`bench --site SITE reload-doc field_sales doctype route_assignment`.
+The nullable additional_routes field holds the extra route names. Existing primary
+routes and warehouse assignments remain unchanged. Roll back to single routes
+before reverting to an older app version.

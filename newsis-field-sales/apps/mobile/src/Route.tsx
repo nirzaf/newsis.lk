@@ -184,8 +184,11 @@ export function Home() {
 }
 
 export function Attendance() {
-	const { state, queue, dispatch, done, busy, run } = useDesk();
+	const { state, queue, dispatch, done, busy, run, chooseRoute, online } = useDesk();
 	const closing = !!state.sessionId;
+	const [chosen, select] = useState("");
+	const multiple = !closing && (state.routes?.length ?? 0) > 1;
+	const locked = !!state.draft || queue.some(q => q.status !== "Synced") || !online;
 	const [fix, setFix] = useState<Fix>();
 	const [photo, setPhoto] = useState("");
 	const [stock, setStock] = useState<Record<string, string>>({});
@@ -216,6 +219,7 @@ export function Attendance() {
 	const difference = handover === null ? null : handover - totals.cash;
 	const needRemark = closing && (variance || !!difference);
 	const canSubmit =
+		(!multiple || chosen === state.route) &&
 		state.route &&
 		state.warehouse &&
 		confirmed &&
@@ -246,6 +250,7 @@ export function Attendance() {
 							});
 						} else
 							await dispatch("checkin", {
+								route: state.route,
 								...fix,
 								...(photo ? { photo } : {}),
 								stock: Object.fromEntries(
@@ -259,6 +264,27 @@ export function Attendance() {
 					});
 				}}
 			>
+				{multiple && (
+					<section className="nf-card nf-stack">
+						<label>Today's route
+							<select required disabled={busy} value={chosen === state.route ? chosen : ""}
+								onChange={e => {
+									const name = e.target.value;
+									select("");
+									setConfirmed(false);
+									if (name) run(async () => {
+										await chooseRoute(name);
+										select(name);
+									});
+								}}>
+								<option value="">Choose a route</option>
+								{state.routes?.map(name => <option key={name} disabled={locked && name !== state.route}>{name}</option>)}
+							</select>
+						</label>
+						<p>{state.route} · {state.customers.length} {state.customers.length === 1 ? "customer" : "customers"} loaded</p>
+						<small>{locked ? "Connect, clear any draft and sync to switch routes." : "Your selection stays locked until checkout."}</small>
+					</section>
+				)}
 				{closing && (
 					<div className="nf-card nf-stack">
 						<h2>Session summary</h2>

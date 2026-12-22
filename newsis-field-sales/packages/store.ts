@@ -102,6 +102,8 @@ export class FieldStore {
   }
   dispatch = <K extends Kind>(type: K, payload: Payloads[K]) =>
     this.serial(async () => {
+      if (type === 'checkin' && (this.data.state.routes?.length ?? 0) > 1)
+        requireRule((payload as Payloads['checkin']).route === this.data.state.route, 'Confirm today’s route again.')
       const event = newEvent(this.data.state, type, payload)
       const state = apply(this.data.state, event)
       await this.write(
@@ -109,6 +111,19 @@ export class FieldStore {
         event,
       )
       return event
+    })
+  chooseRoute = (name: string) =>
+    this.serial(async () => {
+      const {state, queue} = this.data
+      requireRule(!state.sessionId && state.routes?.includes(name), 'Choose an assigned route before check-in.')
+      if (name === state.route) return
+      requireRule(!state.draft && queue.every(q => q.status === 'Synced'), 'Finish your draft and sync all work before changing routes.')
+      requireRule(navigator.onLine, 'Connect to load another route.')
+      const fresh = setup(await download(this.session, name), this.session.deviceId)
+      requireRule(fresh.route === name && fresh.user === state.user && fresh.warehouse === state.warehouse &&
+        fresh.salesperson === state.salesperson, 'Assignment changed. Refresh and try again.')
+      await this.write({...this.data, state: {...fresh, events:state.events}, lastSync:Date.now()})
+      this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
     this.serial(() => this.write({ ...this.data, state: { ...this.data.state, draft } }))

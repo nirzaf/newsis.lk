@@ -36,7 +36,7 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
         discount: 0,
         free: false,
         vehicles: ['Vehicle'],
-        routes: ['South'],
+        routes: ['South', 'North'],
         customers: [],
         sellers: { Rep: { user: 'test', employee: 'E1' } },
       }
@@ -62,9 +62,10 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
   await page.locator('select[name=seller]').selectOption('Rep')
   await page.getByLabel('Vehicle warehouse').selectOption('Vehicle')
   await page.locator('select[name=route]').selectOption('South')
+  await page.getByRole('checkbox', {name:'North'}).check()
   await page.getByRole('button', { name: 'Assign route' }).click()
   await expect(page.getByText(/Route assigned/)).toBeVisible()
-  expect(records[1]).toEqual({ seller: 'Rep', vehicle: 'Vehicle', route: 'South', create: 0, customers: [] })
+  expect(records[1]).toEqual({ seller: 'Rep', vehicle: 'Vehicle', route: 'South', additional:['North'], create: 0, customers: [] })
 })
 
 for (const state of ['locked', 'enabled', 'manager']) {
@@ -111,3 +112,30 @@ for (const state of ['locked', 'enabled', 'manager']) {
     }
   })
 }
+
+test('salesperson downloads a second assigned route before check-in', async ({page}) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production','Production UI with simulated ERPNext')
+  const routes = ['DAG - KANDY','DAG - DIGANA']
+  await page.route('**/api/**', async request => {
+    const url = new URL(request.request().url())
+    const action = url.pathname.split('.').pop()
+    const route = url.searchParams.get('route') || routes[0]
+    const message = action === 'session' ? {user:'seller',roles:['Field Salesperson'],csrfToken:'test'}
+      : action === 'register' ? {status:'Active'} : action === 'bootstrap' ? {
+        user:'seller', salesperson:'Seller', routes, route, warehouse:'Van', invoices:[],
+        products:[{sku:'1',name:'Shampoo',unit:'pack',group:'Hair',price:100,stock:1}],
+        customers:[{id:route,name:route+' Salon',phone:'',address:'',creditLimit:0,outstanding:0}]
+      } : {}
+    await request.fulfill({json:{message}})
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('test')
+  await page.getByRole('button',{name:'Sign in'}).click()
+  await page.getByRole('button',{name:'Check in',exact:true}).click()
+  const picker=page.getByRole('combobox',{name:/Today's route/})
+  await expect(picker).toHaveValue('')
+  await picker.selectOption(routes[1])
+  await expect(picker).toHaveValue(routes[1])
+  await expect(page.getByText(/DAG - DIGANA · 1 customer loaded/)).toBeVisible()
+})

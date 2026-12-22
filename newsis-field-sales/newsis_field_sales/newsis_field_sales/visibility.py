@@ -24,7 +24,15 @@ def scope(user):
             )
         ):
             return []
-        filters["route"] = route
+        active = frappe.db.get_value("Field Sales Session", {"active_agent": user}, "route")
+        if active and active != route:
+            from .access import assigned_routes
+
+            if active not in assigned_routes(frappe.get_doc("Route Assignment", user)):
+                return []
+            if not frappe.db.get_value("Field Sales Route", active, "enabled"):
+                return []
+        filters["route"] = active or route
     return frappe.get_all("Field Route Stop", filters=filters, pluck="customer")
 
 

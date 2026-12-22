@@ -237,6 +237,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
           logout={() => exit()}
           print={(id, copy, kind) => printEvent(snapshot, id, copy, kind)}
           sync={() => sync()}
+          chooseRoute={store.chooseRoute}
           dispatch={store.dispatch}
           saveDraft={store.saveDraft}
           printerSettings={<PrinterSettings />}

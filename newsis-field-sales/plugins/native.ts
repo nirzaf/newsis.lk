@@ -24,7 +24,7 @@ export interface FieldSalesNative {
   resume(): Promise<NativeSession>
   biometric(options: {enabled?: boolean}): Promise<{enabled: boolean}>
   logout(): Promise<void>
-  bootstrap(options: {deviceId: string}): Promise<{data: string}>
+  bootstrap(options: {deviceId: string; route?: string}): Promise<{data: string}>
   load(): Promise<NativeSnapshot>
   commit(options: {
     version: number

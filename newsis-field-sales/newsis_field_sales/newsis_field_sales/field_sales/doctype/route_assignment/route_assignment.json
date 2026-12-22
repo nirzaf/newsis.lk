@@ -54,6 +54,13 @@
    "fieldname": "target",
    "label": "Target",
    "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "additional_routes",
+   "label": "Additional routes",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "field_order": [
@@ -62,10 +69,11 @@
   "sales_person",
   "route",
   "enabled",
-  "target"
+  "target",
+  "additional_routes"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-20 00:00:00.000000",
+ "modified": "2026-12-22 10:00:00.000000",
  "autoname": "field:agent"
 }

@@ -234,6 +234,45 @@ class TestRoute(IntegrationTestCase):
             pilot.REP_USER,
         )
 
+    def test_multiple_routes(self):
+        from newsis_field_sales import visibility
+        from newsis_field_sales.access import insert
+
+        frappe.set_user("Administrator")
+        options = v1.setup_options()
+        seller = next(iter(options["sellers"]))
+        old = options["assignments"][pilot.REP_USER]
+        primary = self.data["route"]
+        second = insert("Field Sales Route", route_name="Second route", enabled=1).name
+        shop = frappe.db.get_value("Customer", {"customer_name": "Training Shop 3"}, "name")
+        insert("Field Route Stop", route=second, customer=shop, shop_name="Training Shop 3")
+        args = (seller, pilot.WAREHOUSE, primary, [], 0, [second], old["revision"])
+        self.assertEqual(v1.assign_route(*args)["assigned"], pilot.REP_USER)
+        self.assertRaises(frappe.ValidationError, v1.assign_route, *args)
+        frappe.set_user(pilot.REP_USER)
+        self.assertRaises(frappe.ValidationError, v1.bootstrap, self.device, route="Other")
+        selected = v1.bootstrap(self.device, route=second)
+        self.assertEqual(set(selected["routes"]), {primary, second})
+        self.assertEqual([c["id"] for c in selected["customers"]], [shop])
+        self.assertRaises(frappe.ValidationError, v1.push, self.event(
+            "checkin", dict(stock=self.stock, route="Other", **evidence())))
+        self.send("checkin", dict(stock=self.stock, route=second, **evidence()))
+        self.assertEqual(v1.bootstrap(self.device)["route"], second)
+        self.assertEqual(visibility.scope(pilot.REP_USER), [shop])
+        self.send("visit", dict(customerId=shop, outcome="sale", arrival=timestamp(),
+                                remark="", **evidence()))
+        self.assertRaises(frappe.ValidationError, v1.bootstrap, self.device, route=primary)
+        frappe.set_user("Administrator")
+        report = v1.dashboard()["routes"][0]
+        self.assertEqual(report["route"], second)
+        self.assertEqual(report["customerCount"], 1)
+        rev = v1.setup_options()["assignments"][pilot.REP_USER]["revision"]
+        self.assertRaises(frappe.ValidationError, v1.assign_route, seller, pilot.WAREHOUSE,
+                          primary, [], 0, [], rev)
+        frappe.set_user(pilot.REP_USER)
+        self.send("checkout", dict(stock=self.stock, cash=0, **evidence()))
+        self.assertEqual(v1.bootstrap(self.device, route=primary)["route"], primary)
+
     def test_attendance(self):
         point = dict(latitude=7.29, longitude=80.63, accuracy=5)
         self.send("checkin", dict(stock=self.stock, **point))

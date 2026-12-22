@@ -11,10 +11,12 @@ In production, use Sales Management setup to select ERPNext mappings and assign 
 ## Prepare a route and approve a device
 
 1. A System Manager checks [Field Sales Settings](../17-system-configuration/README.md). Link the seller's user to an active Employee and a non-group Sales Person in the same company. Assign **Field Salesperson** and review native document permissions.
-2. In Desk search for **Field Sales Route**, add the enabled shops as **Field Route Stop** records and check one enabled **Route Assignment** and **Vehicle Assignment** for that seller. Make changes between settled shifts.
+2. Open **Sales settings and route assignments** in the Sales Management portal. Choose the salesperson, their vehicle and **Existing route**. Select the primary route, tick any additional routes and confirm **Assign route**. To edit, select the salesperson again and choose **Update routes**. Ensure all work has synced and the shift is closed before removing access.
 3. Sign in online on the intended device. When approval is requested, give the device identifier to the **Field Sales Manager** through a trusted channel.
 4. The manager opens **Devices**, searches for the seller, opens the pending request and compares the identifier directly with the operator. Choose **Approve** and review the confirmation. Verify **Active** before the seller signs in again.
 5. If there is already an active registration, keep it and use that browser. For an authorised replacement, reconcile pending work first. Verify the old ID, choose **Revoke** on that active registration and review the confirmation. Check **Revoked** before approving the new pending ID. Revocation is permanent for that device ID. Report lost devices immediately for revocation and reconcile from the last acknowledgement.
+
+At morning check-in, sellers with multiple routes must choose **Today's route**. Connect to download a different area, then confirm the vehicle stock. Only the loaded route is available offline. The selected route stays fixed until checkout. Sync before choosing another route. Single-route sellers can check in directly.
 
 ![A manager sees why a second device cannot be approved in the test dashboard](../../assets/field/device.png)
 
