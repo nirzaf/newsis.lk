@@ -1,5 +1,6 @@
 import pg from 'pg'
 import {Queue,Worker} from 'bullmq'
+import {Redis} from 'ioredis'
 import Fastify from 'fastify'
 import {createHmac,timingSafeEqual} from 'node:crypto'
 import {secret} from './api.ts'
@@ -9,6 +10,9 @@ await db.query(`create table if not exists runs(id bigserial primary key,reason 
 create table if not exists mappings(sku text primary key,template text,product_id text,variant_id text,inventory_id text,qty numeric,price numeric,last_seen timestamptz);
 create table if not exists changes(id bigserial primary key,run_id bigint references runs(id) on delete cascade,path text,fields text[],at timestamptz default now());`)
 const connection={host:'queue',port:6379}
+// Keep application keys and transactions independent of BullMQ's queue client.
+const redis=new Redis({...connection,maxRetriesPerRequest:2})
+redis.on('error',e=>console.error(e.message))
 const queue=new Queue('catalog',{connection,defaultJobOptions:{attempts:4,backoff:{type:'exponential',delay:10000},removeOnComplete:100,removeOnFail:250}})
 const schedule=reason=>queue.add(reason,{},reason==='webhook'?{delay:2500,deduplication:{id:'events',ttl:2000}}:{})
 const worker=new Worker('catalog',async job=>{
@@ -18,11 +22,11 @@ const worker=new Worker('catalog',async job=>{
   const {rows:[{id}]}=await client.query('insert into runs(reason) values($1) returning id',[job.name])
   let report
   try{
-    const snapshot=await (await queue.client).get('qts:projection')
+    const snapshot=await redis.get('qts:projection')
     if(!snapshot)throw Error('Order reconciliation missing or stale')
     const projection=JSON.parse(snapshot)
     report=await reconcile(client,id,projection,async()=>{
-      if(await (await queue.client).get('qts:projection')!==snapshot)throw Error('Order state changed, retry')
+      if(await redis.get('qts:projection')!==snapshot)throw Error('Order state changed, retry')
     })
     if(projection.errors)report.issues.push('Review QTS Sync Record exceptions: '+projection.errors)
   }
@@ -42,7 +46,6 @@ api.addContentTypeParser('*',{parseAs:'buffer'},(_,body,done)=>done(null,body))
 const hook=secret('hook')
 // Private wake-up only. No payload or request parameter can select a document.
 api.post('/orders-changed',async(_,reply)=>{
- const redis=await queue.client
  await redis.multi().del('qts:projection').lpush('qts:wake','1').ltrim('qts:wake',0,0).exec()
  return reply.code(202).send()
 })
@@ -61,4 +64,4 @@ api.get('/health',async(_,reply)=>{
 await api.listen({host:'0.0.0.0',port:3100})
 await queue.upsertJobScheduler('five-minutes',{every:300000},{name:'scheduled',data:{}})
 await schedule('startup')
-process.on('SIGTERM',async()=>{await api.close();await worker.close();await queue.close();await db.end()})
+process.on('SIGTERM',async()=>{await api.close();await worker.close();await queue.close();redis.disconnect();await db.end()})
