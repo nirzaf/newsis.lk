@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Use the field workspace's lockfile for security fixes.
+  - package-ecosystem: bun
+    directory: /newsis-field-sales
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0

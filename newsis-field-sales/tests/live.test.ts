@@ -50,3 +50,37 @@ it('exports numeric money and inert user text', async () => {
   expect(xml).toContain('office:value="12.5"')
   expect(xml).not.toContain('table:formula')
 })
+
+it('reuses unchanged server collections and never reuses edited local stock', async () => {
+  const { download } = await import('../packages/client')
+  const session = {
+    user: 'rep',
+    roles: ['Field Salesperson'],
+    deviceId: 'browser',
+    csrfToken: 'x',
+    expiresAt: Date.now() + 60000,
+  }
+  const head = { user: 'rep', salesperson: 'Rep', route: 'North', warehouse: 'Van' }
+  const message = (value: object) => new Response(JSON.stringify({ message: value }))
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce(
+      message({
+        ...head,
+        products: [{ sku: 'one', stock: 3 }],
+        customers: [],
+        invoices: [],
+        revisions: 'a.b.c',
+      }),
+    )
+    .mockResolvedValueOnce(message({ ...head, customers: [{ id: 'customer' }], revisions: 'a.d.c' }))
+    .mockResolvedValueOnce(message({ ...head, route: 'South', revisions: 'a.d.c' }))
+  vi.stubGlobal('fetch', api)
+  const original = await download(session)
+  original.products[0].stock = 0
+  const refreshed = await download(session)
+  expect(api.mock.calls[1][0]).toContain('revisions=a.b.c')
+  expect(refreshed.products[0].stock).toBe(3)
+  expect(refreshed.customers[0].id).toBe('customer')
+  await expect(download(session)).rejects.toThrow(/Incomplete route/)
+})

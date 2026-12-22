@@ -66,5 +66,5 @@ OD-001 is verified on the recorded versions. OD-005 uses visited without purchas
 
 - `tests/engine.test.ts`, `tests/sync.test.ts`, `tests/reconnect.test.tsx`, `tests/management.test.tsx` and `apps/mobile/src/Mobile.test.tsx` cover client behavior.
 - `tests/mobile.spec.ts` exercises 320, 393 and 1024 pixel layouts and checks isolation from real APIs.
-- `newsis_field_sales/newsis_field_sales/tests/test_route.py` contains fifteen isolated tests including live policy simulation and manager setup. The production UI scenario uses mocked ERP requests in tests/setup.spec.ts.
+- `newsis_field_sales/newsis_field_sales/tests/test_route.py` includes isolated tests including live policy simulation and manager setup. The production UI scenario uses mocked ERP requests in tests/setup.spec.ts. Additional coverage includes incomplete setup, section revisions and public thumbnail boundaries.
 - `apps/mobile/android/app/src/androidTest` and `apps/mobile/android/verify-reboot.sh` cover Android recovery and raster output.

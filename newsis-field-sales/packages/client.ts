@@ -58,6 +58,7 @@ const browserExpiry = production ? 'newsis-live-until' : 'newsis-login-until'
 const lifetime = (production ? 170 : 60 * 24) * 3600000
 
 export function logout(s: Session) {
+  masters.delete(s)
   if (s.demo) return Promise.resolve()
   if (isAndroid) return Native.logout()
   // Lock locally even if the server is unreachable during sign-out.
@@ -122,10 +123,39 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
   localStorage.setItem(browserExpiry, String(expiresAt))
   return session
 }
+// Keep the server snapshot separate from local sales, drafts and aliases.
+const masters = new WeakMap<Session, Bootstrap & { revisions: string }>()
 export async function download(s: Session): Promise<Bootstrap> {
   if (s.demo) return sample(true)
   if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId })).data)
-  return rpc<Bootstrap>('bootstrap?deviceId=' + encodeURIComponent(s.deviceId) + '&pricingVersion=2', s)
+  const prior = masters.get(s)
+  const path =
+    'bootstrap?deviceId=' +
+    encodeURIComponent(s.deviceId) +
+    '&pricingVersion=2&revisions=' +
+    encodeURIComponent(prior?.revisions ?? 'full')
+  const data = await rpc<Bootstrap & { revisions?: string }>(path, s)
+  if (!data.revisions) return data
+  if (data.user !== s.user) throw new Error('Download belongs to another salesperson.')
+  const merged = { ...data, revisions: data.revisions }
+  const next = data.revisions.split('.')
+  const previous = prior?.revisions.split('.')
+  for (const [i, key] of (['products', 'customers', 'invoices'] as const).entries()) {
+    if (Array.isArray(data[key])) continue
+    if (
+      !prior ||
+      prior.route !== data.route ||
+      prior.warehouse !== data.warehouse ||
+      !next[i] ||
+      next[i] !== previous?.[i]
+    ) {
+      masters.delete(s)
+      throw new Error('Incomplete route download. Retry to refresh all records.')
+    }
+    Object.assign(merged, { [key]: prior[key] })
+  }
+  masters.set(s, structuredClone(merged))
+  return merged
 }
 export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }>('push', s, { event })
 export function sample(withHistory = false): Bootstrap {
