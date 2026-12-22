@@ -5,7 +5,7 @@
     "check": "cd ../.. && scripts/docs/node_modules/.bin/markdownlint-cli2 --config scripts/docs/.markdownlint-cli2.jsonc \"docs/release-notes/**/*.md\" && node scripts/docs/check.mjs"
   },
   "dependencies": {
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.3.0",
     "markdownlint-cli2": "^0.18.1",
     "marked": "^15.0.12",
     "mermaid": "^11.12.2"
