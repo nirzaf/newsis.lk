@@ -1,0 +1,173 @@
+"""Manager-only configuration for the single field sales company."""
+
+import frappe
+
+from .access import authorized, configuration, insert, integer, require, text
+from .install import MANAGER
+
+FIELDS = ("cash_account", "bank_account", "damaged", "territory", "customer_group")
+
+
+def _settings(lock=False):
+    authorized(MANAGER)
+    if lock:
+        frappe.get_doc("Company", configuration().company, for_update=True)
+    return configuration()
+
+
+def _choices(s):
+    def names(dt, **filters):
+        return frappe.get_all(dt, filters=filters, pluck="name", order_by="name asc")
+
+    common = dict(company=s.company, disabled=0, is_group=0)
+    excluded = {s.finished, s.vehicle_one, s.vehicle_two, "FINISHED GOODS STORES - NCH"}
+    return dict(
+        cash_account=names(
+            "Account", account_type="Cash", account_currency="LKR", **common
+        ),
+        bank_account=names(
+            "Account", account_type="Bank", account_currency="LKR", **common
+        ),
+        damaged=[w for w in names("Warehouse", **common) if w not in excluded],
+        customer_group=names("Customer Group", is_group=0),
+        territory=names("Territory", is_group=0),
+    )
+
+
+def _sellers(s):
+    employees = {
+        d.name: d.user_id
+        for d in frappe.get_all(
+            "Employee",
+            filters=dict(status="Active", company=s.company),
+            fields=["name", "user_id"],
+        )
+        if d.user_id and d.user_id not in ("Administrator", "Guest")
+    }
+    users = set(frappe.get_all("User", filters=dict(enabled=1), pluck="name"))
+    return {
+        d.name: dict(employee=d.employee, user=employees[d.employee])
+        for d in frappe.get_all(
+            "Sales Person",
+            filters=dict(enabled=1, is_group=0),
+            fields=["name", "employee"],
+            order_by="name asc",
+        )
+        if employees.get(d.employee) in users
+    }
+
+
+def options():
+    s = _settings()
+    return dict(
+        company=s.company,
+        priceList=s.price_list,
+        revision=str(s.modified),
+        choices=_choices(s),
+        values={key: s.get(key) for key in FIELDS},
+        discount=s.max_discount_bps or 0,
+        free=bool(s.free_issue_allowed),
+        sellers=_sellers(s),
+        vehicles=[w for w in (s.vehicle_one, s.vehicle_two) if w],
+        routes=frappe.get_all(
+            "Field Sales Route", filters=dict(enabled=1), pluck="name"
+        ),
+        customers=frappe.get_list(
+            "Customer",
+            filters=dict(disabled=0),
+            fields=["name", "customer_name"],
+            order_by="customer_name asc",
+            limit=0,
+        ),
+        posting=bool(
+            frappe.conf.field_sales_pilot or frappe.conf.field_sales_posting == 1
+        ),
+    )
+
+
+def save(values, revision, discount, free):
+    s = _settings(lock=True)
+    require(str(s.modified) == revision, "Settings changed. Refresh before saving.")
+    require(isinstance(values, dict) and set(values) == set(FIELDS))
+    choices = _choices(s)
+    require(all(values[k] in choices[k] for k in FIELDS))
+    require(
+        not frappe.db.exists("Field Sales Session", {"active_agent": ["is", "set"]}),
+        "Close all shifts before changing settings",
+    )
+    s.update({key: values[key] for key in FIELDS})
+    s.max_discount_bps = integer(discount, 0, 10000)
+    s.free_issue_allowed = integer(free, 0, 1)
+    s.save(ignore_permissions=True)
+    s.add_comment("Comment", f"Field settings saved by {frappe.session.user}")
+    return {"saved": True}
+
+
+def assign(seller, vehicle, route, customers, create):
+    from .access import check_vehicle
+
+    s = _settings(lock=True)
+    check_vehicle(s, text(vehicle))
+    route = text(route)
+    link = _sellers(s).get(text(seller))
+    require(
+        link and link["user"] != frappe.session.user,
+        "Choose another active salesperson",
+    )
+    user = link["user"]
+    require(
+        not set(frappe.get_roles(user)).intersection(
+            {
+                "System Manager",
+                "Sales Manager",
+                MANAGER,
+                "Field Accounts Officer",
+                "Field Warehouse Officer",
+            }
+        )
+    )
+    integer(create, 0, 1)
+    require(isinstance(customers, list) and all(isinstance(x, str) for x in customers))
+    require(
+        not frappe.db.exists("Route Assignment", user)
+        and not frappe.db.exists("Vehicle Assignment", user)
+        and not frappe.db.exists(
+            "Vehicle Assignment", dict(warehouse=vehicle, enabled=1)
+        ),
+        "Review existing assignments before replacing them",
+    )
+    if create:
+        require(customers and not frappe.db.exists("Field Sales Route", route))
+        shops = frappe.get_list(
+            "Customer",
+            filters=dict(disabled=0, name=["in", customers]),
+            fields=["name", "customer_name"],
+            limit=0,
+        )
+        require(len(shops) == len(customers))
+        route = insert("Field Sales Route", route_name=route, enabled=1).name
+        for shop in shops:
+            insert(
+                "Field Route Stop",
+                route=route,
+                customer=shop.name,
+                shop_name=shop.customer_name,
+            )
+    else:
+        require(
+            not customers
+            and frappe.db.exists("Field Sales Route", dict(name=route, enabled=1))
+            and frappe.db.exists("Field Route Stop", dict(route=route))
+        )
+    require(not frappe.db.exists("Route Assignment", dict(route=route, enabled=1)))
+    insert(
+        "Route Assignment",
+        agent=user,
+        employee=link["employee"],
+        sales_person=seller,
+        route=route,
+        enabled=1,
+        target=0,
+    )
+    insert("Vehicle Assignment", agent=user, warehouse=vehicle, enabled=1)
+    return {"assigned": user}

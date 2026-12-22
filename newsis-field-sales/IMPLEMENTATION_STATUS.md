@@ -1,6 +1,12 @@
 # NEWSIS Field Sales implementation status
 
-**Partially Verified · 21 December 2026**. [The public training site](https://sales.newsis.lk) and debug-signed Android pilot were built for isolated evaluation. The site is separate from company ERPNext and has no live commerce or financial integration. Only synthetic data belongs here.
+**Partially verified · 22 December 2026**. [Live browser workspace](https://sales.newsis.lk) connects to the company ERP. [Training](https://saledemo.newsis.lk) and Android Demo 1.2 are isolated. Use synthetic data only in training.
+
+The browser now supports manager setup, assigned seller login, device registration, required live attendance photos, a visit plot, filtered ODS exports and a seven-day server validation incident view. See the [setup sequence](docs/OPERATIONS.md#production-setup). At rollout inspection there were no eligible linked sellers or active assignments. Company posting is gated separately.
+
+The disposable sales-test.local suite passed 15 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 32 unit tests and a production-mode manager scenario with synthetic RPC responses. This does not certify the hardware or a real route.
+
+## Historical 1.1 evidence
 
 [22 of 30 acceptance checks](REQUIREMENTS_TRACEABILITY.md) passed at their documented layers. Six were partial and two require printer hardware. The 73.3% figure covers the original acceptance checks. Hardware validation and production sign-off remain separate.
 
@@ -30,7 +36,7 @@ The new client requests pricing version 2. Older clients keep their existing dow
 
 - Test one managed Android handset on the authenticated route with actual GPS, selfie, camera, barcode and biometric hardware. Validate WorkManager delivery to ERPNext after network and process interruption. Test a future schema upgrade with an unsent sale. Pair the intended 58 or 80 mm printer, check all scripts and QR codes on paper and rehearse a failed print.
 - Supply the actual user, employee, salesperson, customer list, assignments, van counts and targets. Approve warehouse and account mappings, damaged stock process, bank, advance, refund and cheque policies. Reconcile physical stock and handover against finance before opening the next route. The pilot uses one LKR list, whole packs, no tax and manager-configured item discount limits. Multiple simultaneous tiers, advanced pricing, batch/serial items, general UOM conversion and full offline product-image sync remain incomplete.
-- Complete cross-device conflict resolution, incremental master updates, centralized failure review and supervised exceptions. Device retries preserve original IDs. The current portal covers scoped reports, CSV, print, location links, device controls, transfer and correction actions. Use restricted Desk for assignments and native correction workflows. A combined map, full audit and failed-sync dashboard, native spreadsheet export and full language packs remain open.
+- Complete cross-device conflict resolution, incremental master updates, durable cross-device failure history and supervised exceptions. Device retries preserve original IDs. The current portal covers scoped reports, CSV, print, location links, device controls, transfer and correction actions. Use restricted Desk for assignments and native correction workflows. A street basemap, full audit and full language packs remain open.
 - Approve data retention, GPS/photo consent, encrypted backup restoration, device replacement and secure disposal procedures. Confirm infrastructure capacity, monitoring, access reviews and recovery before scaling. Test customer-facing PDF access and approved message templates with a real provider. Both external integrations stay disabled.
 - Complete a controlled authenticated end-to-end run and parallel financial close with staff. Obtain specific rollout approval before touching the company deployment. Do not distribute the debug build to production users.
 

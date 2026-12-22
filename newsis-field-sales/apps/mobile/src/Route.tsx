@@ -1,3 +1,4 @@
+import { production } from "../../../packages/environment";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import {
@@ -218,6 +219,7 @@ export function Attendance() {
 		state.route &&
 		state.warehouse &&
 		confirmed &&
+		(!production || !!photo) &&
 		fix &&
 		(!closing ||
 			(countOk && handover !== null && (!needRemark || remark.trim())));
@@ -353,10 +355,10 @@ export function Attendance() {
 				<div className="nf-card nf-stack">
 					<h2>Attendance</h2>
 					<p>
-						GPS location is required. A selfie is optional.
+						{production ? "GPS location and a selfie are required." : "GPS location is required. A selfie is optional."}
 					</p>
 					<Photo
-						label="Take a selfie (optional)"
+						label={production ? "Take a selfie" : "Take a selfie (optional)"}
 						value={photo}
 						onChange={setPhoto}
 						selfie

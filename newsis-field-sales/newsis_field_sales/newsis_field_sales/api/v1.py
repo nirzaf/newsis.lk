@@ -35,7 +35,14 @@ HANDLERS = {
 @frappe.whitelist(methods=["GET"])
 def session():
     user = authorized(REP, MANAGER, ACCOUNTS, STOCK)
-    return dict(user=user, roles=frappe.get_roles(user), csrfToken=get_csrf_token())
+    roles = frappe.get_roles(user)
+    if not frappe.conf.field_sales_pilot:
+        roles = (
+            [MANAGER]
+            if user == "Administrator" or {MANAGER, "Sales Manager"}.intersection(roles)
+            else [REP]
+        )
+    return dict(user=user, roles=roles, csrfToken=get_csrf_token())
 
 
 @frappe.whitelist(methods=["POST"])
@@ -78,18 +85,43 @@ def device_status(deviceId: str, status: str):
 @frappe.whitelist(methods=["GET"])
 def bootstrap(deviceId: str, pricingVersion: str = "1"):
     require(pricingVersion in ("1", "2"))
-    return catalog.download(scope(deviceId), pricingVersion == "2")
+    ctx = scope(deviceId)
+    if not frappe.conf.field_sales_pilot and frappe.conf.field_sales_posting != 1:
+        raise frappe.PermissionError("Live route downloads require posting approval")
+    return catalog.download(ctx, pricingVersion == "2")
 
 
 @frappe.whitelist(methods=["POST"])
 def push(event: dict):
     require(isinstance(event, dict) and isinstance(event.get("payload"), dict))
+    if not frappe.conf.field_sales_pilot and frappe.conf.field_sales_posting != 1:
+        raise frappe.PermissionError("Live field posting is disabled")
     ctx = scope(event.get("deviceId"), lock=True)
     key = identity(event.get("id"))
     session_id = identity(event.get("sessionId"))
     kind = event.get("type")
     require(isinstance(kind, str) and kind in HANDLERS)
     timestamp(event.get("createdAt"))
+    try:
+        return _apply_event(ctx, event, key, session_id, kind)
+    except frappe.ValidationError:
+        # Keep only a short-lived incident pointer outside the rolled-back ledger.
+        frappe.cache.set_value(
+            f"field-sales:blocked:{ctx.device}",
+            dict(
+                event=key,
+                user=ctx.user,
+                type=kind,
+                observed=catalog.iso(frappe.utils.now_datetime()),
+            ),
+            expires_in_sec=7 * 86400,
+        )
+        raise
+
+
+def _apply_event(ctx, event, key, session_id, kind):
+    if not frappe.conf.field_sales_pilot and kind in ("checkin", "checkout"):
+        require(event["payload"].get("photo"), "Attendance requires a selfie")
     canonical = json.dumps(
         event, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
@@ -201,8 +233,13 @@ def attendance(sessionId: str):
     locations = {}
     for event in frappe.get_all(
         "Mobile Sync Transaction",
-        filters=dict(session_id=day.name, agent=day.agent, device=day.device,
-                     state="Synced", kind=["in", ["checkin", "checkout"]]),
+        filters=dict(
+            session_id=day.name,
+            agent=day.agent,
+            device=day.device,
+            state="Synced",
+            kind=["in", ["checkin", "checkout"]],
+        ),
         fields=["kind", "details"],
     ):
         data = json.loads(event.details or "{}")
@@ -214,7 +251,9 @@ def attendance(sessionId: str):
         for file in files:
             if file.file_name == f"{kind}-{day.name}.jpg":
                 content = frappe.get_doc("File", file.name).get_content()
-                entry["photo"] = "data:image/jpeg;base64," + base64.b64encode(content).decode()
+                entry["photo"] = (
+                    "data:image/jpeg;base64," + base64.b64encode(content).decode()
+                )
                 break
         result[kind] = entry
     return result
@@ -224,7 +263,7 @@ def attendance(sessionId: str):
 def dashboard():
     authorized(MANAGER, ACCOUNTS, STOCK)
     roles = set(frappe.get_roles())
-    manager = bool(roles.intersection({MANAGER, "System Manager"}))
+    manager = bool(roles.intersection({MANAGER, "System Manager", "Sales Manager"}))
     finance_access = manager or ACCOUNTS in roles
     warehouse_access = manager or STOCK in roles
     settings = configuration()
@@ -233,6 +272,7 @@ def dashboard():
         asOf=catalog.iso(frappe.utils.now_datetime()),
         transactions=[],
         devices=[],
+        incidents=[],
         sessions=[],
         visits=[],
         settlements=[],
@@ -245,6 +285,21 @@ def dashboard():
         for d in frappe.get_all(
             "Registered Mobile Device", fields=["name", "agent", "state"]
         ):
+            blocked = frappe.cache.get_value(f"field-sales:blocked:{d.name}")
+            if (
+                blocked
+                and blocked["user"] == d.agent
+                and not frappe.db.exists(
+                    "Mobile Sync Transaction",
+                    dict(
+                        name=blocked["event"],
+                        device=d.name,
+                        agent=d.agent,
+                        state="Synced",
+                    ),
+                )
+            ):
+                result["incidents"].append(blocked)
             result["devices"].append(
                 dict(deviceId=d.name, user=d.agent, status=d.state)
             )
@@ -424,14 +479,16 @@ def transfer(transferId: str, warehouse: str, direction: str, quantities: dict):
 def approve_adjustment(sessionId: str, reason: str):
     from ..stock import correct
 
-    return {"reference": correct(authorized(MANAGER), sessionId, reason)}
+    return {
+        "reference": correct(authorized(MANAGER, restricted=True), sessionId, reason)
+    }
 
 
 @frappe.whitelist(methods=["POST"])
 def issue_invoice(invoiceId: str, days: int):
     from ..invoices import issue
 
-    authorized(MANAGER, ACCOUNTS)
+    authorized(MANAGER, ACCOUNTS, restricted=True)
     return issue(invoiceId, days)
 
 
@@ -439,7 +496,7 @@ def issue_invoice(invoiceId: str, days: int):
 def revoke_invoice(linkId: str):
     from ..invoices import revoke
 
-    authorized(MANAGER, ACCOUNTS)
+    authorized(MANAGER, ACCOUNTS, restricted=True)
     return revoke(linkId)
 
 
@@ -447,5 +504,26 @@ def revoke_invoice(linkId: str):
 def invoice_pdf(token: str):
     from ..invoices import download
 
-    authorized(MANAGER, ACCOUNTS)
+    authorized(MANAGER, ACCOUNTS, restricted=True)
     download(token)
+
+
+@frappe.whitelist(methods=["GET"])
+def setup_options():
+    from ..setup_sales import options
+
+    return options()
+
+
+@frappe.whitelist(methods=["POST"])
+def save_setup(values: dict, revision: str, discount: int, free: int):
+    from ..setup_sales import save
+
+    return save(values, revision, discount, free)
+
+
+@frappe.whitelist(methods=["POST"])
+def assign_route(seller: str, vehicle: str, route: str, customers: list, create: int):
+    from ..setup_sales import assign
+
+    return assign(seller, vehicle, route, customers, create)

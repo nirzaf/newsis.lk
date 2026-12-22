@@ -1,8 +1,18 @@
 # Training guide
 
+## Production setup
+
+1. In ERPNext link an enabled login to an active Employee in the configured company. Set the Employee on an enabled non-group Sales Person. Use separate identities for managers and sellers.
+2. Sign in to sales.newsis.lk as Sales Manager, Field Sales Manager or Administrator. Expand **Sales settings and route assignments**. Select the company’s LKR cash and bank accounts, damaged stock warehouse, customer group and territory. Vehicle and finished warehouses cannot receive damaged stock. Set the maximum discount percentage and free issue policy. Save between shifts. Refresh options after a concurrent change.
+3. Select a Sales Person and configured vehicle warehouse. Pick an existing populated route or create one by entering a name and selecting ERPNext customers. Check the displayed employee and login before confirming. Existing assignments cannot be overwritten here. Use authorised Desk controls for changes after reconciling the previous shift.
+4. The salesperson signs in with their own login. Verify the pending device with the operator in **Devices** before approving. An approved device does not enable company posting. Live downloads and posting stay locked until the separate site switch is enabled. Live attendance requires GPS and a selfie at both ends of the shift.
+5. **Sync issues** shows the latest server validation failure per device for up to seven days. A cache reset can clear this view. The encrypted device queue remains authoritative for pending work. Resolve the cause and retry the same event on the original device. Never issue a replacement invoice just to clear an error.
+6. Open **Visits → Visit locations** for a relative plot of filtered coordinates. Opening a pin shares those coordinates with Google Maps. **Spreadsheet** exports filtered rows as OpenDocument with numeric LKR amounts. Protect any exports as company data.
+
+
 ## Choose a workspace
 
-[Production](https://sales.newsis.lk) uses the real ERPNext Administrator account. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.2 for training. Earlier builds target the retired training address.
+[Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.2 for training. Earlier builds target the retired training address.
 
 Managers can open **Attendance → View attendance** to see Sri Lanka times, elapsed hours, optional photos and separate Google Maps links. Select a photo to enlarge it. Active time runs to the last dashboard refresh. Hours include breaks. Keep employee photos private. A missing photo does not invalidate attendance.
 

@@ -1,6 +1,6 @@
 # NEWSIS Field Sales for ERPNext
 
-Version 0.2.0 of this Frappe application is a pilot for whole-pack van sales in Sri Lankan rupees. The tested versions are Frappe 16.67.1, ERPNext 16.64.0 and Python 3.14. It runs inside an ERPNext site, with no separate operational database and no changes to core or Medusa. An isolated training site holds synthetic records. A production connection requires separate review, a backup, tested recovery, approved accounts and warehouse mappings, and authorization.
+Version 0.3.0 of this Frappe application is a pilot for whole-pack van sales in Sri Lankan rupees. The tested versions are Frappe 16.67.1, ERPNext 16.64.0 and Python 3.14. It runs inside an ERPNext site, with no separate operational database and no changes to core or Medusa. An isolated training site holds synthetic records. A production connection requires separate review, a backup, tested recovery, approved accounts and warehouse mappings, and authorization.
 
 ## Installation
 

@@ -50,7 +50,7 @@ The attached developer workbook has 40 functional rows, 13 acceptance scenarios 
 | FR-022, AT-013 | Opt-in hourly SMS queue, duplicate prevention and mocked gateway. Provider receipts and approved templates remain open. |
 | FR-023–029, AT-009 | Customer registration, search, route stops, visit status, map links and distance exceptions. Simulated captures in 04–05. |
 | FR-030–034, AT-010 | Good and damaged returns, Stock Entry and stock deduction. See 14, 19–20 and 23–24. |
-| FR-035–038, AT-008 | Management reports and role boundaries in 01–03, 24 and 27. No central view of device-only errors. |
+| FR-035–038, AT-008 | Management reports and role boundaries in 01–03, 24 and 27. The manager sees recent server validation failures. Errors that never reach ERP remain device-only. |
 | FR-039–040 | Attachments follow the original outbox entry. Mobile Sync Transaction and native ERP documents provide audit history. See 10–14, 21–22 and 26. |
 
 OD-001 is verified on the recorded versions. OD-005 uses visited without purchase for yellow. OD-009 blocks overselling. OD-010 supports multiple allocations per the newer specification. Printer choice, financial rules, customer messaging, link access, privacy and retention decisions in OD-002–004 and OD-006–008 remain rollout gates.
@@ -66,5 +66,5 @@ OD-001 is verified on the recorded versions. OD-005 uses visited without purchas
 
 - `tests/engine.test.ts`, `tests/sync.test.ts`, `tests/reconnect.test.tsx`, `tests/management.test.tsx` and `apps/mobile/src/Mobile.test.tsx` cover client behavior.
 - `tests/mobile.spec.ts` exercises 320, 393 and 1024 pixel layouts and checks isolation from real APIs.
-- `newsis_field_sales/newsis_field_sales/tests/test_route.py` contains eleven isolated controller and ledger tests.
+- `newsis_field_sales/newsis_field_sales/tests/test_route.py` contains fifteen isolated tests including live policy simulation and manager setup. The production UI scenario uses mocked ERP requests in tests/setup.spec.ts.
 - `apps/mobile/android/app/src/androidTest` and `apps/mobile/android/verify-reboot.sh` cover Android recovery and raster output.

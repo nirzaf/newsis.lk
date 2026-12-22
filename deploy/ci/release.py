@@ -70,10 +70,18 @@ def receipt(number, attempt, result):
     atomic(assets / f"newsis-release-{number}-{attempt}.txt", (result + "\n").encode())
 
 
-def components(files):
+def components(files, src=None):
     selected = set()
     for name in files:
         path = Path(name)
+        # An operator must already have installed this exact proxy policy.
+        # Never install a proxy change from the repository.
+        if name == "newsis-field-sales/deploy/production.conf" and src is not None:
+            installed = ERP / "field-live/production.conf"
+            candidate = src / name
+            if (candidate.is_file() and not candidate.is_symlink()
+                    and installed.is_file() and installed.read_bytes() == candidate.read_bytes()):
+                continue
         if (
             path.suffix == ".md"
             or "tests" in path.parts
@@ -514,7 +522,7 @@ def release(sha, number, attempt):
         raise RuntimeError("Main changed while preparing the release")
     run("git", "merge-base", "--is-ancestor", last, sha, cwd=src)
     files = read("git", "diff", "--no-renames", "--name-only", "-z", last, sha, cwd=src)
-    selected = components(files.split("\0"))
+    selected = components(files.split("\0"), src)
     print("Releasing", sha, sorted(selected), flush=True)
     if any(p.is_symlink() for p in src.rglob("*")):
         raise ValueError("Symlinks require review")

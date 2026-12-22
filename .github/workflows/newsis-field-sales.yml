@@ -34,6 +34,8 @@ jobs:
       - run: bun run typecheck && bun run lint && bun run test
       - run: bun run build
       - run: bunx playwright install --with-deps chromium && bunx playwright test
+      - name: Verify live manager UI with mocked ERP responses
+        run: VITE_FIELD_ENV=production bunx playwright test tests/setup.spec.ts
       - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
       - run: docker compose -f deploy/compose.yaml config --quiet
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4

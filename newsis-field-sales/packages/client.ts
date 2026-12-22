@@ -73,10 +73,14 @@ export const management = (s: Session) =>
 export async function login(username: string, password: string): Promise<Session> {
   const deviceId = device()
   if (isAndroid) return Native.login({ username, password, deviceId })
-  if (production && username.toLowerCase() !== 'administrator')
-    throw new Error('Only the ERPNext Administrator can sign in at this time.')
   await request('login', { usr: username, pwd: password })
-  return openBrowserSession(deviceId, Date.now() + lifetime)
+  localStorage.setItem(browserExpiry, '0')
+  try {
+    return await openBrowserSession(deviceId, Date.now() + lifetime)
+  } catch (error) {
+    if (error instanceof ApiError) await request('logout', {}).catch(() => undefined)
+    throw error
+  }
 }
 
 export async function resumeBrowser(): Promise<Session | undefined> {
@@ -107,7 +111,7 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
   if (!management(session)) {
     const result = await rpc<{ status: string }>('register', session, { deviceId })
     if (result.status !== 'Active') {
-      await logout(session)
+      await logout(session).catch(() => undefined)
       throw Error(
         result.status === 'Pending'
           ? 'Device approval requested. Ask your manager to approve this device and sign in again.'
