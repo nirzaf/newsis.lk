@@ -24,8 +24,9 @@ jobs:
         run: bash deploy/ci/check.sh
       - name: Validate the NEWSIS handbook and coverage matrix
         run: |
-          npm ci --prefix scripts/docs --ignore-scripts --no-audit --no-fund
-          npm run check --prefix scripts/docs
+          corepack enable pnpm
+          pnpm --dir scripts/docs install --frozen-lockfile --ignore-scripts
+          pnpm --dir scripts/docs run check
 
   storefront:
     runs-on: ubuntu-latest
