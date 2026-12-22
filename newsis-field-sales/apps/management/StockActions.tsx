@@ -7,7 +7,17 @@ type Payload = {
   direction: string
   quantities: Record<string, number>
 }
-export function Transfer({ session, warehouse, sku }: { session: Session; warehouse: string; sku: string }) {
+export function Transfer({
+  session,
+  warehouse,
+  sku,
+  locked = false,
+}: {
+  session: Session
+  warehouse: string
+  sku: string
+  locked?: boolean
+}) {
   const client = useQueryClient()
   const [pending, setPending] = useState<Payload>()
   const move = useMutation({
@@ -25,7 +35,7 @@ export function Transfer({ session, warehouse, sku }: { session: Session; wareho
       className="movement"
       onSubmit={(e) => {
         e.preventDefault()
-        if (move.isPending) return
+        if (locked || move.isPending) return
         const form = new FormData(e.currentTarget)
         const body = pending ?? {
           transferId: crypto.randomUUID(),
@@ -50,15 +60,23 @@ export function Transfer({ session, warehouse, sku }: { session: Session; wareho
         }
       }}
     >
-      <select name="direction" aria-label="Movement" disabled={!!pending}>
+      <select name="direction" aria-label="Movement" disabled={locked || !!pending}>
         <option>Load</option>
         <option>Unload</option>
       </select>
       <label>
         Pieces
-        <input name="qty" required disabled={!!pending} type="number" min="1" max="100000" step="1" />
+        <input
+          name="qty"
+          required
+          disabled={locked || !!pending}
+          type="number"
+          min="1"
+          max="100000"
+          step="1"
+        />
       </label>
-      <button disabled={move.isPending} type="submit">
+      <button disabled={locked || move.isPending} type="submit">
         {pending ? 'Retry same transfer' : 'Transfer stock'}
       </button>
       {move.error && (

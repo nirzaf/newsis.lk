@@ -37,11 +37,12 @@ def session():
     user = authorized(REP, MANAGER, ACCOUNTS, STOCK)
     roles = frappe.get_roles(user)
     if not frappe.conf.field_sales_pilot:
-        roles = (
-            [MANAGER]
-            if user == "Administrator" or {MANAGER, "Sales Manager"}.intersection(roles)
-            else [REP]
-        )
+        if user == "Administrator":
+            roles = [MANAGER, ACCOUNTS, STOCK]
+        else:
+            roles = (
+                [MANAGER] if {MANAGER, "Sales Manager"}.intersection(roles) else [REP]
+            )
     return dict(user=user, roles=roles, csrfToken=get_csrf_token())
 
 
@@ -82,12 +83,20 @@ def device_status(deviceId: str, status: str):
     return {"status": doc.state}
 
 
-def _posting_ready(settings):
-    if frappe.conf.field_sales_pilot:
-        return
+def _can_post(settings):
     from ..setup_sales import FIELDS
 
-    if frappe.conf.field_sales_posting != 1 or not all(settings.get(k) for k in FIELDS):
+    return bool(
+        frappe.conf.field_sales_pilot
+        or (
+            frappe.conf.field_sales_posting == 1
+            and all(settings.get(k) for k in FIELDS)
+        )
+    )
+
+
+def _posting_ready(settings):
+    if not _can_post(settings):
         raise frappe.PermissionError(
             "Live field setup or posting approval is incomplete"
         )
@@ -207,6 +216,7 @@ def _apply_event(ctx, event, key, session_id, kind):
 @frappe.whitelist(methods=["POST"])
 def verify_collection(id: str, status: str):
     officer = authorized(ACCOUNTS)
+    _posting_ready(configuration())
     row = frappe.get_doc("Cheque Register", identity(id), for_update=True)
     require(row.method != "Cash" and officer != row.agent)
     if status != row.state:
@@ -292,6 +302,7 @@ def dashboard():
     vehicles = [w for w in [settings.vehicle_one, settings.vehicle_two] if w]
     result = dict(
         asOf=catalog.iso(frappe.utils.now_datetime()),
+        postingEnabled=_can_post(settings),
         transactions=[],
         devices=[],
         incidents=[],
@@ -490,9 +501,11 @@ def dashboard():
 def transfer(transferId: str, warehouse: str, direction: str, quantities: dict):
     from ..stock import transfer as transfer_goods
 
+    officer = authorized(STOCK)
+    _posting_ready(configuration())
     return {
         "reference": transfer_goods(
-            authorized(STOCK), transferId, warehouse, direction, quantities
+            officer, transferId, warehouse, direction, quantities
         )
     }
 
@@ -501,9 +514,9 @@ def transfer(transferId: str, warehouse: str, direction: str, quantities: dict):
 def approve_adjustment(sessionId: str, reason: str):
     from ..stock import correct
 
-    return {
-        "reference": correct(authorized(MANAGER, restricted=True), sessionId, reason)
-    }
+    manager = authorized(MANAGER, restricted=True)
+    _posting_ready(configuration())
+    return {"reference": correct(manager, sessionId, reason)}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -27,8 +27,10 @@ def authorized(*roles, restricted=False):
     assigned = set(frappe.get_roles(user))
     if frappe.conf.field_sales_pilot:
         allowed = assigned.intersection((*roles, "System Manager"))
-    elif user == "Administrator" or assigned.intersection({MANAGER, "Sales Manager"}):
-        allowed = MANAGER in roles and (not restricted or user == "Administrator")
+    elif user == "Administrator":
+        allowed = {MANAGER, ACCOUNTS, STOCK}.intersection(roles)
+    elif assigned.intersection({MANAGER, "Sales Manager"}):
+        allowed = MANAGER in roles and not restricted
     else:
         # Live sales identities must never inherit approval or finance privileges.
         allowed = (

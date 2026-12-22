@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { rpc, type Session } from '../../packages/client'
 type RecordRow = Record<string, unknown>
-type DashboardData = { asOf: string } & Record<string, RecordRow[]>
+type DashboardData = { asOf: string; postingEnabled?: boolean } & Record<string, RecordRow[]>
 const sections = {
   transactions: 'Sales activity',
   routes: 'Routes',
@@ -77,6 +77,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
   const manager = allows('Field Sales Manager')
   const accounts = allows('Field Accounts Officer')
   const warehouse = allows('Field Warehouse Officer')
+  const admin = production && session.user === 'Administrator'
   const permitted = (section: string) =>
     manager ||
     (section === 'stock'
@@ -88,6 +89,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     refetchInterval: 60000,
     retry: 1,
   })
+  const locked = production && data?.postingEnabled !== true
   const [key, tab] = useState<keyof typeof sections>(permitted('transactions') ? 'transactions' : 'stock'),
     [q, filter] = useState(''),
     [page, go] = useState(0),
@@ -190,7 +192,10 @@ export default function Dashboard({ session, logout }: { session: Session; logou
           </p>
           {production && (
             <p className="device-notice">
-              Live ERPNext · Approve only verified devices assigned to a salesperson.
+              Live ERPNext · {admin ? 'Administrator · All management roles' : 'Sales management'}
+              {admin &&
+                locked &&
+                ' · Posting is disabled. Stock movements, corrections and collection changes are locked.'}
             </p>
           )}
           {manager && production && <SalesSetup session={session} />}
@@ -365,8 +370,9 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                       View location
                                     </a>
                                   )}
-                                  {key === 'stock' && !production && warehouse && (
+                                  {key === 'stock' && (!production || admin) && warehouse && (
                                     <Transfer
+                                      locked={locked}
                                       key={String(item.warehouse) + String(item.sku)}
                                       warehouse={String(item.warehouse)}
                                       sku={String(item.sku)}
@@ -374,14 +380,14 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                     />
                                   )}
                                   {key === 'settlements' &&
-                                    !production &&
+                                    (!production || admin) &&
                                     manager &&
                                     item.status === 'Review' &&
                                     !item.adjustment &&
                                     Object.keys(item.variance ?? {}).length > 0 && (
                                       <button
                                         type="button"
-                                        disabled={action.isPending}
+                                        disabled={locked || action.isPending}
                                         onClick={() => {
                                           const reason = prompt(
                                             'Explain the confirmed stock discrepancy after recounting the vehicle.',
@@ -400,7 +406,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                       </button>
                                     )}
                                   {key === 'collections' &&
-                                    !production &&
+                                    (!production || admin) &&
                                     accounts &&
                                     item.method !== 'Cash' &&
                                     ['Received', 'Pending deposit', 'Deposited'].includes(
@@ -410,7 +416,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                       <button
                                         type="button"
                                         key={status}
-                                        disabled={action.isPending}
+                                        disabled={locked || action.isPending}
                                         onClick={() => submit('verify_collection', { id: item.id, status })}
                                       >
                                         {status}
