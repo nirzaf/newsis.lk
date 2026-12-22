@@ -5,6 +5,7 @@ import {
 	Banknote,
 	CalendarCheck,
 	CircleAlert,
+	CircleCheck,
 	CloudOff,
 	Ellipsis,
 	House,
@@ -17,7 +18,7 @@ import {
 	Users,
 	X,
 } from "lucide-react";
-import type { MobileProps } from "../../../packages/contracts";
+import type { Kind, MobileProps } from "../../../packages/contracts";
 import {
 	Context,
 	type Cart,
@@ -25,6 +26,7 @@ import {
 	type Page,
 	Empty,
 	Row,
+	shortRef,
 	Title,
 	useDesk,
 	when,
@@ -49,6 +51,15 @@ const nav = [
 	{ name: "Collections", Icon: Banknote },
 	{ name: "More", Icon: Ellipsis },
 ] as const;
+const kinds: Record<Kind, string> = {
+	checkin: "Check-in",
+	checkout: "Check-out",
+	customer: "New customer",
+	visit: "Visit",
+	sale: "Sale",
+	payment: "Collection",
+	return: "Return",
+};
 type View = { name: Page; id?: string; fresh?: boolean };
 
 function BiometricUnlock() {
@@ -184,14 +195,32 @@ function Sync() {
 				<section className="nf-list">
 					{[...queue].reverse().map((q) => {
 						const e = state.events.find((row) => row.id === q.id);
+						const customerId =
+							e && "customerId" in e.payload ? e.payload.customerId : undefined;
+						const customer = state.customers.find((c) => c.id === customerId);
 						return (
 							<Row
 								key={q.id}
-								icon={q.status === "Failed" ? CircleAlert : RefreshCw}
-								label={`${e?.type ?? "Record"} · ${q.status}`}
+								icon={
+									q.status === "Failed"
+										? CircleAlert
+										: q.status === "Synced"
+											? CircleCheck
+											: RefreshCw
+								}
+								tone={
+									q.status === "Failed"
+										? "red"
+										: q.status === "Synced"
+											? ""
+											: "amber"
+								}
+								label={`${e ? kinds[e.type] : "Record"} · ${q.status}`}
 								detail={
 									<>
-										{e && when(e.createdAt)} · {q.reference || q.id}
+										{customer && `${customer.name} · `}
+										{e && `${when(e.createdAt)} · `}
+										{shortRef(q.reference || q.id)}
 										{q.error && <span role="alert">{q.error}</span>}
 									</>
 								}
@@ -336,7 +365,7 @@ export default function Mobile(props: MobileProps) {
 				<header className="nf-top">
 					<div className="nf-width nf-row">
 						<div className="nf-brand">
-							<img src="/newsis.png" width="40" height="40" alt="" />
+							<img src="/newsis.png" width="34" height="34" alt="" />
 							<div>
 								<strong>NEWSIS</strong>
 								<small>{demo ? "Demo · Field sales" : "Field sales"}</small>
@@ -344,14 +373,25 @@ export default function Mobile(props: MobileProps) {
 						</div>
 						<button
 							type="button"
-							className={`nf-status${!online || failed ? " warn" : ""}`}
+							className={`nf-status${failed ? " failed" : !online || pending ? " waiting" : ""}`}
 							onClick={() => go("Sync")}
 						>
-							{online ? <RefreshCw size={16} /> : <CloudOff size={16} />}
+							{failed ? (
+								<CircleAlert size={18} />
+							) : online ? (
+								<RefreshCw size={18} className={syncing ? "nf-spin" : ""} />
+							) : (
+								<CloudOff size={18} />
+							)}
 							<span>
-								{syncing ? "Syncing" : online ? "Online" : "Offline"} ·{" "}
-								{failed ? `${failed} failed · ` : ""}
-								{pending} pending
+								{[
+									syncing ? "Syncing" : online ? "Online" : "Offline",
+									failed && `${failed} failed`,
+									(pending > failed || !failed) &&
+										`${pending - failed} pending`,
+								]
+									.filter(Boolean)
+									.join(" · ")}
 								<small>
 									{lastSync ? `Synced ${when(lastSync)}` : "No sync yet"}
 								</small>

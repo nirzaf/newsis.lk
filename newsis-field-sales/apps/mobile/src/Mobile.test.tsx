@@ -12,7 +12,7 @@ import { sample } from "../../../packages/client";
 import { apply, newEvent, setup } from "../../../packages/engine";
 import Mobile from "./Mobile";
 import { allocate } from "./Collections";
-import { cents, day } from "./desk";
+import { cents, day, shortRef } from "./desk";
 
 beforeEach(() => {
 	vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -137,9 +137,7 @@ it("matches vehicle stock by barcode and filters the assigned route", () => {
 	expect(screen.getByText(/Styling Powder/)).toBeTruthy();
 	expect(screen.queryByText(/Safe Hair/)).toBeNull();
 	click(/^Customers$/);
-	fireEvent.change(screen.getByLabelText("Filter customers"), {
-		target: { value: "Outstanding" },
-	});
+	click(/^Outstanding/);
 	expect(screen.getByText(/No customers match/)).toBeTruthy();
 });
 
@@ -248,4 +246,43 @@ it("shows exact ERP invoice amounts for fractional history without allowing piec
 	expect(screen.getByText("LKR 275.00")).toBeTruthy();
 	expect(screen.getByText("LKR 60.00")).toBeTruthy();
 	expect(screen.queryByRole("button", { name: "Return products" })).toBeNull();
+});
+
+it("names what still blocks check-in and shortens only provisional references", () => {
+	mount(false);
+	click(/^Check in$/);
+	expect(button(/Confirm check-in/).disabled).toBe(true);
+	expect(screen.getByText(/Still needed/).textContent).toBe(
+		"Still needed: stock confirmation, GPS location",
+	);
+	fireEvent.click(screen.getByRole("checkbox"));
+	click(/Capture GPS/);
+	expect(screen.queryByText(/Still needed/)).toBeNull();
+	expect(button(/Confirm check-in/).disabled).toBe(false);
+	expect(shortRef("NS-96DA57B5-94F8-4FDB-B01A-FCDC3ADE5BA4")).toBe(
+		"NS-96DA57B5",
+	);
+	expect(shortRef("ACC-SINV-2026-00042")).toBe("ACC-SINV-2026-00042");
+});
+
+it("resumes an open sale from Home and offers the visit after a new invoice", async () => {
+	mount();
+	expect(screen.queryByText("Continue open sale")).toBeNull();
+	click(/^Sell$/);
+	click(/Hilltop Salon/);
+	expect(screen.queryByRole("button", { name: /Review sale/ })).toBeNull();
+	click(/Add Safe Hair Oil/);
+	click(/^In cart/);
+	expect(screen.queryByText(/Styling Powder/)).toBeNull();
+	click(/^Home$/);
+	click(/Continue open sale/);
+	click(/Review sale/);
+	click(/Confirm sale/);
+	await screen.findByRole("heading", { name: "Invoice" });
+	click(/Record visit outcome/);
+	expect(screen.getByRole("heading", { name: "Record visit" })).toBeTruthy();
+	click(/^Home$/);
+	click(/^Invoices$/);
+	click(/Hilltop Salon/);
+	expect(screen.queryByText("Record visit outcome")).toBeNull();
 });
