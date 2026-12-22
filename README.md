@@ -8,7 +8,7 @@ The storefront at https://newsis.lk reads the QTS Commerce Store API at https://
 | apps/backend | QTS Commerce server, admin branding and gateway from /opt/medusa |
 | qts-sync | [ERPNext integration and operations](qts-sync/README.md) deployed in /opt/qts-sync |
 | newsis_sidebar | ERPNext sidebar extension |
-| src and public | Legacy Pages site and shared public assets |
+| public/assets, 7 and 8 | Shared storefront images and original photography |
 
 The proposed [NEWSIS Android field sales pilot](docs/field-sales.md) is deferred. The plan records the route sales workflow, pilot checks and open business decisions.
 
@@ -30,7 +30,7 @@ With Chrome and uv installed, run the read-only smoke test from a second termina
 
     uv run --with playwright python -X utf8 scripts/verify-shop.py http://localhost:5176
 
-Root pnpm build still builds the legacy Pages site. With all workspaces installed, pnpm build:all also builds the storefront and backend. Keep production environment files, database volumes and tunnel credentials outside Git. The backend branding scripts expect /opt/medusa and a pristine original-admin build. Keep the existing Compose project names and volumes when updating services.
+Root `pnpm dev`, `pnpm build` and `pnpm preview` target the storefront. With all workspaces installed, `pnpm build:all` builds the storefront and backend. Keep production environment files, database volumes and tunnel credentials outside Git. The backend branding scripts expect /opt/medusa and a pristine original-admin build. Keep the existing Compose project names and volumes when updating services.
 
 ## Continuous delivery
 
@@ -46,4 +46,4 @@ Deploy a reviewed revision of apps/storefront and public to /opt/newsis with the
 
 The newsis-storefront tunnel routes the apex and www to loopback port 5176. Verify https://newsis.lk/health and repeat the smoke test with https://newsis.lk as its argument. For normal releases use the main branch workflow. Check active Compose overrides before any manual recovery.
 
-To roll back, redeploy the previous working storefront revision. For legacy fallback verify https://newsis-lk.pages.dev first, reattach newsis.lk and www.newsis.lk as custom domains on the newsis-lk Pages project and restore both proxied CNAMEs to newsis-lk.pages.dev. Leave API, admin, ERP and mail records unchanged.
+To roll back, redeploy the previous working storefront revision with its matching public assets. Leave API, admin, ERP and mail records unchanged.
