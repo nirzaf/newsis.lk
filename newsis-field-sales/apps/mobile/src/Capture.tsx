@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Camera, CameraDirection } from "@capacitor/camera";
 import { Geolocation } from "@capacitor/geolocation";
-import { Camera as CameraIcon, Crosshair, ScanBarcode, X } from "lucide-react";
+import {
+	Camera as CameraIcon,
+	CircleCheck,
+	Crosshair,
+	ScanBarcode,
+	X,
+} from "lucide-react";
 
 import { useDesk } from "./desk";
 export type Fix = { latitude: number; longitude: number; accuracy: number };
@@ -181,6 +187,9 @@ export function Barcode({ onCode }: { onCode: (value: string) => void }) {
 	);
 }
 
+const retake = (label: string) =>
+	`Retake ${label.replace(/^(?:Take|Photograph) (?:a )?/, "").replace(" (optional)", "")}`;
+
 export function Photo({
 	value,
 	onChange,
@@ -227,7 +236,7 @@ export function Photo({
 	return (
 		<div>
 			<button
-				className="nf-capture"
+				className={`nf-capture${value ? " done" : ""}`}
 				type="button"
 				disabled={busy}
 				onClick={capture}
@@ -238,7 +247,8 @@ export function Photo({
 					<CameraIcon />
 				)}
 				{demo ? "Demo · " : ""}
-				{busy ? "Opening camera…" : value ? `Retake · ${label}` : label}
+				{busy ? "Opening camera…" : value ? retake(label) : label}
+				{value && !busy && <CircleCheck className="nf-tick" size={20} />}
 			</button>
 			{error && <p role="alert">{error}</p>}
 			{open && (
@@ -295,7 +305,7 @@ export function Location({
 	return (
 		<div>
 			<button
-				className="nf-capture"
+				className={`nf-capture${value ? " done" : ""}`}
 				type="button"
 				disabled={busy}
 				onClick={locate}
@@ -307,6 +317,7 @@ export function Location({
 					: value
 						? `Refresh location · ±${Math.ceil(value.accuracy)} m`
 						: "Capture GPS location"}
+				{value && !busy && <CircleCheck className="nf-tick" size={20} />}
 			</button>
 			{error && <p role="alert">{error}</p>}
 		</div>

@@ -2,17 +2,18 @@ import { useState } from "react";
 import {
 	Banknote,
 	ChevronRight,
+	MapPin,
 	Package,
 	Printer,
 	ReceiptText,
 	RotateCcw,
 	Save,
-	ShoppingBag,
 } from "lucide-react";
 import type { Line, Product, Invoice } from "../../../packages/contracts";
 import { balance, calculate, lineKey } from "../../../packages/engine";
 import {
 	Amount,
+	Chips,
 	invoiceStatus,
 	cents,
 	CustomerSelect,
@@ -22,6 +23,9 @@ import {
 	Lock,
 	money,
 	Row,
+	sessionTotals,
+	shortRef,
+	Submit,
 	Title,
 	useDesk,
 	when,
@@ -168,7 +172,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 						}}
 					/>
 				)}
-				<div className="nf-row">
+				<div className="nf-row nf-tools">
 					<Find
 						label="Search products or SKU"
 						value={search}
@@ -179,35 +183,25 @@ export function Catalog({ selling }: { selling: boolean }) {
 					/>
 					<Barcode onCode={scan} />
 				</div>
-				<div className="nf-row">
-					{groups.length > 0 && (
-						<select
-							value={category}
-							aria-label="Product group"
-							onChange={(e) => setCategory(e.target.value)}
-						>
-							<option value="">All groups</option>
-							{groups.map((g) => (
-								<option key={g}>{g}</option>
-							))}
-						</select>
-					)}
-					{selling && (
-						<button
-							type="button"
-							className="nf-link"
-							aria-pressed={cartOnly}
-							onClick={() => {
-								setCartOnly(!cartOnly);
-								setSearch("");
-								setCategory("");
-							}}
-						>
-							<ShoppingBag size={18} />
-							{cartOnly ? "All products" : `Cart (${count})`}
-						</button>
-					)}
-				</div>
+				{(groups.length > 0 || selling) && (
+					<Chips
+						label="Product group"
+						value={cartOnly ? "cart" : `group:${category}`}
+						change={(choice) => {
+							const inCart = choice === "cart";
+							if (inCart) setSearch("");
+							setCartOnly(inCart);
+							setCategory(inCart ? "" : choice.slice("group:".length));
+						}}
+						options={[
+							{ value: "group:", label: "All" },
+							...(selling && (count > 0 || cartOnly)
+								? [{ value: "cart", label: "In cart", count }]
+								: []),
+							...groups.map((g) => ({ value: `group:${g}`, label: g })),
+						]}
+					/>
+				)}
 				{message && <p role="alert">{message}</p>}
 				<section className="nf-catalog">
 					{items.map((p) => {
@@ -215,7 +209,10 @@ export function Catalog({ selling }: { selling: boolean }) {
 						const free = selected.get(lineKey({ sku: p.sku, freeIssue: true }));
 						const problem = unavailable(p, today);
 						return (
-							<article className="nf-product" key={p.sku}>
+							<article
+								className={`nf-product${paid || free ? " picked" : ""}`}
+								key={p.sku}
+							>
 								<div className="nf-row">
 									{p.image &&
 									/^(data:image\/(?:jpeg|png|webp);base64,|\/[^/]|https:\/\/([a-z0-9-]+\.)?newsis\.lk\/)/i.test(
@@ -239,21 +236,20 @@ export function Catalog({ selling }: { selling: boolean }) {
 										<small>
 											{p.sku} · {p.stock} {p.unit} {p.batch && ` · ${p.batch}`}
 											{p.expiry && ` · Exp ${p.expiry}`}
+											{!problem &&
+												!!p.maxDiscountBps &&
+												!paid &&
+												(p.maxDiscountBps >= 10000
+													? " · Discount available"
+													: ` · Up to ${p.maxDiscountBps / 100}% off`)}
 										</small>
 									</div>
 								</div>
-								<div className="nf-row">
-									<div className="nf-grow">
+								<div className="nf-offer-line">
+									<div className="nf-price">
 										<strong>
 											{p.price > 0 ? money(p.price) : "No retail price"}
 										</strong>
-										{!problem && !!p.maxDiscountBps && !paid && (
-											<small>
-												{p.maxDiscountBps >= 10000
-													? "Discount available"
-													: `Up to ${p.maxDiscountBps / 100}% off`}
-											</small>
-										)}
 										{!!p.taxBps && <small>{p.taxBps / 100}% tax</small>}
 									</div>
 									{problem ? (
@@ -268,16 +264,16 @@ export function Catalog({ selling }: { selling: boolean }) {
 											/>
 										)
 									)}
+									{selling && !problem && (
+										<Promotions
+											item={p}
+											paid={paid}
+											free={free}
+											change={(qty) => setQty(p, qty, true)}
+											save={saveLine}
+										/>
+									)}
 								</div>
-								{selling && !problem && (
-									<Promotions
-										item={p}
-										paid={paid}
-										free={free}
-										change={(qty) => setQty(p, qty, true)}
-										save={saveLine}
-									/>
-								)}
 							</article>
 						);
 					})}
@@ -287,14 +283,27 @@ export function Catalog({ selling }: { selling: boolean }) {
 						{state.products.length
 							? "No products match your filters."
 							: "No vehicle products available. Check your assignment and sync."}
+						{(search || category || cartOnly) && (
+							<button
+								type="button"
+								className="nf-link"
+								onClick={() => {
+									setSearch("");
+									setCategory("");
+									setCartOnly(false);
+								}}
+							>
+								Clear filters
+							</button>
+						)}
 					</Empty>
 				)}
-				{selling && (
+				{selling && count > 0 && (
 					<div className="nf-sticky">
 						<button
 							className="nf-primary"
 							type="button"
-							disabled={!count || busy}
+							disabled={busy}
 							onClick={() => go("Checkout")}
 						>
 							<span>Review sale · {count}</span>
@@ -346,16 +355,21 @@ function Summary({ lines, total }: { lines: Line[]; total?: number }) {
 			})}
 			{pricing && (
 				<>
-					<hr />
-					<div className="nf-row">
-						Subtotal<span>{money(pricing.subtotal)}</span>
-					</div>
-					<div className="nf-row">
-						Discount<span>− {money(pricing.discount)}</span>
-					</div>
-					<div className="nf-row">
-						Tax<span>{money(pricing.tax)}</span>
-					</div>
+					{(pricing.discount > 0 || pricing.tax > 0) && (
+						<div className="nf-row">
+							Subtotal<span>{money(pricing.subtotal)}</span>
+						</div>
+					)}
+					{pricing.discount > 0 && (
+						<div className="nf-row nf-saving">
+							Discount<span>− {money(pricing.discount)}</span>
+						</div>
+					)}
+					{pricing.tax > 0 && (
+						<div className="nf-row">
+							Tax<span>{money(pricing.tax)}</span>
+						</div>
+					)}
 				</>
 			)}
 			<div className="nf-row nf-total">
@@ -439,7 +453,12 @@ export function Checkout() {
 									Enter a cash amount between zero and the total.
 								</small>
 							)}
-							{valid && (
+							{method === "Cash" && (
+								<div className="nf-row">
+									Cash to collect<strong>{money(total)}</strong>
+								</div>
+							)}
+							{valid && method !== "Cash" && (
 								<div className="nf-row">
 									On credit<strong>{money(owing)}</strong>
 								</div>
@@ -457,15 +476,15 @@ export function Checkout() {
 						</>
 					)}
 				</section>
-				<div className="nf-sticky">
-					<button
-						type="submit"
-						className="nf-primary"
-						disabled={!valid || exceeds || busy}
-					>
-						Confirm sale · {money(total)}
-					</button>
-				</div>
+				<Submit
+					disabled={!valid || exceeds}
+					needs={[
+						method === "Mixed" && !input.trim() && "cash received",
+						exceeds && valid && "a payment within the credit limit",
+					]}
+				>
+					Confirm sale · {money(total)}
+				</Submit>
 			</form>
 		</>
 	);
@@ -498,11 +517,13 @@ export function History() {
 					{matches.map((i) => (
 						<Row
 							key={i.id}
-							label={i.customer || i.reference}
+							label={i.customer || shortRef(i.reference)}
 							detail={
 								<>
-									{i.reference} · {when(i.createdAt)}
-									<small>{invoiceStatus(i)}</small>
+									{shortRef(i.reference)} · {when(i.createdAt)}
+									<small className={balance(i) > 0 ? "nf-due" : ""}>
+										{invoiceStatus(i)}
+									</small>
 								</>
 							}
 							onClick={() => go("Receipt", i.id)}
@@ -551,6 +572,10 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	if (!invoice && !payment)
 		return <Empty>Record unavailable on this device.</Empty>;
 	const duplicate = !fresh || attempted;
+	const toVisit =
+		!!state.sessionId &&
+		!!customer &&
+		!sessionTotals(state).visited.has(customer.id);
 	return (
 		<>
 			<Title back sub={customer?.name}>
@@ -573,6 +598,71 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						</small>
 					)}
 				</section>
+				{event && (
+					<div className="nf-pair">
+						{event && (
+							<button
+								type="button"
+								className="nf-primary"
+								disabled={busy}
+								onClick={() => {
+									if (
+										duplicate &&
+										!window.confirm("Print a copy marked as a duplicate?")
+									)
+										return;
+									setAttempted(true);
+									setSent(false);
+									run(async () => {
+										await print(source, duplicate);
+										setSent(true);
+									});
+								}}
+							>
+								<Printer size={20} />
+								{duplicate ? "Reprint copy" : "Print receipt"}
+							</button>
+						)}
+						{event?.type === "sale" && (
+							<button
+								type="button"
+								className="nf-secondary"
+								disabled={busy}
+								onClick={() => {
+									const copy = !fresh || invoiceAttempt;
+									if (copy && !window.confirm("Print a duplicate invoice?"))
+										return;
+									setInvoiceAttempt(true);
+									setSent(false);
+									run(async () => {
+										await print(source, copy, "invoice");
+										setSent(true);
+									});
+								}}
+							>
+								<Printer size={20} />
+								{!fresh || invoiceAttempt ? "Reprint invoice" : "Print invoice"}
+							</button>
+						)}
+					</div>
+				)}
+				{event && (
+					<small>
+						Receipt · CX80B 80 mm
+						{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}
+					</small>
+				)}
+				{sent && <p role="status">Print request sent.</p>}
+				{fresh && customer && toVisit && (
+					<button
+						type="button"
+						className="nf-secondary"
+						onClick={() => go("Visit", customer.id)}
+					>
+						<MapPin size={20} />
+						Record visit outcome
+					</button>
+				)}
 				{invoice && (
 					<>
 						<Summary lines={invoice.lines} total={invoice.total} />
@@ -637,46 +727,6 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						)}
 					</section>
 				)}
-				{event && (
-					<button
-						type="button"
-						className="nf-primary"
-						disabled={busy}
-						onClick={() => {
-							if (
-								duplicate &&
-								!window.confirm("Print a copy marked as a duplicate?")
-							)
-								return;
-							setAttempted(true);
-							setSent(false);
-							run(async () => {
-								await print(source, duplicate);
-								setSent(true);
-							});
-						}}
-					>
-						<Printer size={20} />
-						{duplicate ? "Reprint copy" : "Print receipt"}
-					</button>
-				)}
-				{event?.type === "sale" && (
-					<button type="button" className="nf-secondary" disabled={busy}
-						onClick={() => {
-							const copy = !fresh || invoiceAttempt;
-							if (copy && !window.confirm("Print a duplicate invoice?")) return;
-							setInvoiceAttempt(true);
-							setSent(false);
-							run(async () => {
-								await print(source, copy, "invoice");
-								setSent(true);
-							});
-						}}>
-						<Printer size={20} />{(!fresh || invoiceAttempt) ? "Reprint invoice" : "Print invoice"}
-					</button>
-				)}
-				{event && <small>Receipt · CX80B 80 mm{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}</small>}
-				{sent && <p role="status">Print request sent.</p>}
 				{invoice && state.sessionId && balance(invoice) > 0 && (
 					<button
 						type="button"
@@ -720,7 +770,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 }
 
 export function ReturnPage({ id }: { id: string }) {
-	const { state, run, busy, dispatch, done } = useDesk();
+	const { state, run, dispatch, done } = useDesk();
 	const invoice = state.invoices.find((i) => i.id === id);
 	const [key, setKey] = useState("");
 	const [qty, setQty] = useState("1");
@@ -739,11 +789,11 @@ export function ReturnPage({ id }: { id: string }) {
 		(!damaged || photo);
 	return (
 		<>
-			<Title back sub={invoice.reference}>
+			<Title back sub={shortRef(invoice.reference)}>
 				Record return
 			</Title>
 			<form
-				className="nf-card nf-stack"
+				className="nf-stack"
 				onSubmit={(e) => {
 					e.preventDefault();
 					if (!canSubmit) return;
@@ -761,76 +811,88 @@ export function ReturnPage({ id }: { id: string }) {
 					});
 				}}
 			>
-				<label>
-					Product
-					<select
-						value={key}
-						onChange={(e) => {
-							setKey(e.target.value);
-							setQty("1");
-						}}
-						required
-					>
-						<option value="">Select a line</option>
-						{invoice.lines.map((l) => (
-							<option
-								key={lineKey(l)}
-								value={lineKey(l)}
-								disabled={remaining(l) <= 0}
-							>
-								{l.sku} ·{" "}
-								{l.freeIssue
-									? "Free issue · "
-									: discountLabel(l)
-										? `${discountLabel(l)} · `
-										: ""}
-								{l.itemName ||
-									state.products.find((p) => p.sku === l.sku)?.name}{" "}
-								· {remaining(l)} eligible
-							</option>
-						))}
-					</select>
-				</label>
-				<label>
-					Quantity
-					<input
-						type="number"
-						inputMode="numeric"
-						required
-						min="1"
-						step="1"
-						max={line ? remaining(line) : undefined}
-						value={qty}
-						onChange={(e) => setQty(e.target.value)}
-					/>
-				</label>
-				<label>
-					Reason
-					<textarea
-						required
-						maxLength={500}
-						value={reason}
-						onChange={(e) => setReason(e.target.value)}
-					/>
-				</label>
-				<label className="nf-check">
-					<input
-						type="checkbox"
-						checked={damaged}
-						onChange={(e) => setDamaged(e.target.checked)}
-					/>
-					Damaged · hold for inspection
-				</label>
-				{damaged && (
-					<Photo label="Photograph damage" value={photo} onChange={setPhoto} />
-				)}
-				<button
-					type="submit"
-					className="nf-primary"
-					disabled={busy || !canSubmit}
+				<div className="nf-card nf-stack">
+					<label>
+						Product
+						<select
+							value={key}
+							onChange={(e) => {
+								setKey(e.target.value);
+								setQty("1");
+							}}
+							required
+						>
+							<option value="">Select a line</option>
+							{invoice.lines.map((l) => (
+								<option
+									key={lineKey(l)}
+									value={lineKey(l)}
+									disabled={remaining(l) <= 0}
+								>
+									{l.sku} ·{" "}
+									{l.freeIssue
+										? "Free issue · "
+										: discountLabel(l)
+											? `${discountLabel(l)} · `
+											: ""}
+									{l.itemName ||
+										state.products.find((p) => p.sku === l.sku)?.name}{" "}
+									· {remaining(l)} eligible
+								</option>
+							))}
+						</select>
+					</label>
+					<label>
+						Quantity
+						<input
+							type="number"
+							inputMode="numeric"
+							required
+							min="1"
+							step="1"
+							max={line ? remaining(line) : undefined}
+							value={qty}
+							onChange={(e) => setQty(e.target.value)}
+						/>
+					</label>
+					<label>
+						Reason
+						<textarea
+							required
+							maxLength={500}
+							value={reason}
+							onChange={(e) => setReason(e.target.value)}
+						/>
+					</label>
+					<label className="nf-check">
+						<input
+							type="checkbox"
+							checked={damaged}
+							onChange={(e) => setDamaged(e.target.checked)}
+						/>
+						Damaged · hold for inspection
+					</label>
+					{damaged && (
+						<Photo
+							label="Photograph damage"
+							value={photo}
+							onChange={setPhoto}
+						/>
+					)}
+				</div>
+				<Submit
+					disabled={!canSubmit}
+					needs={[
+						!line && "product",
+						line &&
+							!(Number(qty) > 0 && Number(qty) <= remaining(line)) &&
+							`a quantity from 1 to ${remaining(line)}`,
+						!reason.trim() && "reason",
+						damaged && !photo && "damage photo",
+					]}
 				>
 					Confirm return
-				</button>
+				</Submit>
 			</form>
 		</>
 	);
