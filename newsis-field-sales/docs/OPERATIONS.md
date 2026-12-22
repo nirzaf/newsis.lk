@@ -1,5 +1,9 @@
 # Training guide
 
+## ERP Administrator
+
+Sign in with the built-in ERPNext Administrator identity. The portal combines manager, accounts and warehouse controls for this identity only. Review collections in **Collections**, load or unload vehicles in **Van stock**, and review variances in **Settlements**. Device approval, attendance, setup, reporting and exports remain available during a posting freeze. The company posting switch and complete mappings are required for financial or stock changes. The Administrator cannot impersonate a salesperson or check in on their behalf. Sign out and back in after an access change.
+
 ## Production setup
 
 1. In ERPNext assign the **Field Salesperson** role to an enabled, dedicated sales login. Link the login to an active Employee in the configured company. Set the Employee on an enabled non-group Sales Person. Use separate identities for managers and sellers.

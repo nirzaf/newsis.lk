@@ -111,6 +111,43 @@ class TestRoute(IntegrationTestCase):
             frappe.set_user(pilot.REP_USER)
             self.send("checkin", dict(stock=self.stock, **evidence()))
 
+    def test_production_admin_management(self):
+        from unittest.mock import patch
+        from newsis_field_sales.access import authorized
+        from newsis_field_sales.install import ACCOUNTS, MANAGER, STOCK
+
+        with patch.dict(frappe.conf, field_sales_pilot=0, field_sales_posting=0):
+            frappe.set_user("Administrator")
+            self.assertEqual(set(v1.session()["roles"]), {MANAGER, ACCOUNTS, STOCK})
+            for role in (MANAGER, ACCOUNTS, STOCK):
+                self.assertEqual(authorized(role), "Administrator")
+            self.assertFalse(v1.dashboard()["postingEnabled"])
+            request = (key(), pilot.WAREHOUSE, "Unload", {self.sku: 1})
+            self.assertRaises(frappe.PermissionError, v1.transfer, *request)
+            self.assertRaises(
+                frappe.PermissionError, v1.verify_collection, key(), "Cleared"
+            )
+            self.assertRaises(
+                frappe.PermissionError, v1.approve_adjustment, self.session_id, "Review"
+            )
+            self.assertRaises(frappe.PermissionError, v1.register, self.device)
+            frappe.conf.field_sales_posting = 1
+            self.assertTrue(v1.dashboard()["postingEnabled"])
+            result = v1.transfer(*request)
+            self.assertEqual(result, v1.transfer(*request))
+            for user in (pilot.MANAGER_USER, pilot.REP_USER):
+                frappe.set_user(user)
+                self.assertRaises(frappe.PermissionError, v1.transfer, *request)
+                self.assertRaises(
+                    frappe.PermissionError, v1.verify_collection, key(), "Cleared"
+                )
+                self.assertRaises(
+                    frappe.PermissionError,
+                    v1.approve_adjustment,
+                    self.session_id,
+                    "Review",
+                )
+
     def test_master_refresh(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

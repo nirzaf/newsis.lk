@@ -4,7 +4,7 @@
 
 The browser now supports manager setup, assigned seller login, device registration, required live attendance photos, a visit plot, filtered ODS exports and a seven-day server validation incident view. See the [setup sequence](docs/OPERATIONS.md#production-setup). At rollout inspection there were no eligible linked sellers or active assignments. Company posting is gated separately.
 
-The expanded disposable sales-test.local suite passed 17 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 33 unit tests, 11 training browser scenarios and a production-mode manager scenario with synthetic RPC responses. This does not certify the hardware or a real route.
+The expanded disposable sales-test.local suite passed 18 tests on Frappe 16.67.1, ERPNext 16.64.0 and field app 0.3.0. The client passed 33 unit tests, 11 training browser scenarios and four production-mode management scenarios with synthetic RPC responses. This does not certify the hardware or a real route.
 
 ## Browser refresh and offline data
 

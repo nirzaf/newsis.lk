@@ -66,3 +66,48 @@ test('live manager loads permitted choices and confirms exact ERPNext mappings',
   await expect(page.getByText(/Route assigned/)).toBeVisible()
   expect(records[1]).toEqual({ seller: 'Rep', vehicle: 'Vehicle', route: 'South', create: 0, customers: [] })
 })
+
+for (const state of ['locked', 'enabled', 'manager']) {
+  test('production management actions · ' + state, async ({ page }) => {
+    test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Mocked live role controls')
+    const admin = state !== 'manager'
+    const roles = ['Field Sales Manager']
+    if (admin) roles.push('Field Accounts Officer', 'Field Warehouse Officer')
+    await page.route('**/api/**', async (route) => {
+      const action = route.request().url().split('.').pop()
+      const message =
+        action === 'session'
+          ? { user: admin ? 'Administrator' : 'manager', roles, csrfToken: 'fixture' }
+          : {
+              asOf: new Date().toISOString(),
+              postingEnabled: state !== 'locked',
+              routes: [],
+              transactions: [],
+              visits: [],
+              sessions: [],
+              devices: [],
+              stock: [{ warehouse: 'Van', sku: 'N001', stock: 4 }],
+              collections: [{ id: 'C1', method: 'Bank', status: 'Received' }],
+              settlements: [{ sessionId: 'S1', status: 'Review', variance: { N001: 1 } }],
+            }
+      await route.fulfill({ json: { message } })
+    })
+    await page.goto('/')
+    await page.locator('[name=username]').fill('fixture')
+    await page.locator('[name=password]').fill('fixture')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByText('Sales settings and route assignments')).toBeVisible()
+    for (const [tab, button] of [
+      ['Van stock', 'Transfer stock'],
+      ['Collections', 'Cleared'],
+      ['Settlements', 'Approve correction'],
+    ]) {
+      await page.getByRole('button', { name: tab, exact: true }).click()
+      await page.locator('summary').filter({ hasText: 'Review' }).first().click()
+      const control = page.getByRole('button', { name: button, exact: true })
+      if (!admin) await expect(control).toHaveCount(0)
+      else if (state === 'locked') await expect(control).toBeDisabled()
+      else await expect(control).toBeEnabled()
+    }
+  })
+}
