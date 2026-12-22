@@ -17,22 +17,29 @@ interface AddressStepProps {
 
 const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   const setAddressesMutation = useSetCartAddresses()
-  const [sameAsBilling, setSameAsBilling] = useState(true)
+  const [sameAsBilling, setSameAsBilling] = useState(() => {
+    const billing = cart.billing_address
+    const shipping = cart.shipping_address
+    return !billing || !shipping || Object.keys(billing).filter(key =>
+      ["first_name","last_name","company","address_1","address_2","country_code","province","city","postal_code","phone"].includes(key)
+    ).every(key => (billing[key as keyof typeof billing] || "") === (shipping[key as keyof typeof shipping] || ""))
+  })
+  const [notes,setNotes] = useState(typeof cart.metadata?.notes==="string" ? cart.metadata.notes : "")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isShippingAddressValid, setIsShippingAddressValid] = useState(false)
   const [isBillingAddressValid, setIsBillingAddressValid] = useState(false)
   const [email, setEmail] = useState(cart.email || "")
   const storedCountryCode = getStoredCountryCode()
 
-  // Fetch all regions and countries for worldwide shipping
+  // Limit shipping to the countries offered by this cart’s region.
   const { data: allCountries } = useQuery({
-    queryKey: ["regions", "all-countries"],
+    queryKey: ["regions", cart.region_id, "countries"],
+    enabled: !cart.region?.countries?.length,
     queryFn: async () => {
       const { regions } = await sdk.store.region.list({
         fields: "countries.*",
       })
-      // Flatten all countries from all regions
-      const countries = regions?.flatMap((region: HttpTypes.StoreRegion) => region.countries || []) || []
+      const countries = regions.find(region=>region.id===cart.region_id)?.countries || []
       return countries
     },
   })
@@ -78,7 +85,8 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
       const submitData = new FormData()
 
       // Add email
-      submitData.append("email", email)
+      submitData.append("email", email.trim())
+      submitData.append("notes",notes.trim())
 
       // Add shipping address
       Object.entries(shippingAddress).forEach(([key, value]) => {
@@ -115,6 +123,24 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   return (
     <div className="flex flex-col gap-8">
       <form onSubmit={handleSubmit} className="flex flex-col gap-8">
+        {/* Email */}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="email" className="block text-sm font-medium">
+            Email Address
+          </label>
+          <Input
+            id="email" autoComplete="email" required
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="your@email.com"
+            className="w-full"
+          />
+          <p className="text-xs text-zinc-600">
+            You'll receive order updates to this email.
+          </p>
+        </div>
+
         <div className="flex flex-col gap-2">
           <h3 className="text-zinc-900 !text-base font-semibold">
             Shipping Address
@@ -123,7 +149,7 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
           <AddressForm
             addressFormData={shippingAddress}
             setAddressFormData={setShippingAddress}
-            countries={allCountries}
+            countries={cart.region?.countries?.length ? cart.region.countries : allCountries}
             setIsFormValid={setIsShippingAddressValid}
           />
         </div>
@@ -148,35 +174,23 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
               Billing Address
             </h3>
             <AddressForm
+              idPrefix="billing-"
               addressFormData={billingAddress}
               setAddressFormData={setBillingAddress}
-              countries={allCountries}
+              countries={cart.region?.countries?.length ? cart.region.countries : allCountries}
               setIsFormValid={setIsBillingAddressValid}
             />
           </div>
         )}
 
-        {/* Email */}
-        <div className="flex flex-col gap-2">
-          <label htmlFor="email" className="block text-sm font-medium">
-            Email Address
-          </label>
-          <Input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="your@email.com"
-            className="w-full"
-          />
-          <p className="text-xs text-zinc-600">
-            You'll receive order updates to this email.
-          </p>
-        </div>
-
+        <label className="purchase-notes">Order notes (optional)
+          <textarea value={notes} maxLength={500} onChange={e=>setNotes(e.target.value)}
+            rows={2} placeholder="Delivery instructions or landmarks"/>
+        </label>
+        {setAddressesMutation.isError && <p role="alert">Couldn’t save your details. Check your address and try again.</p>}
         <div className="flex">
           <Button type="submit" disabled={!isFormValid() || isSubmitting}>
-            Next
+            Continue to delivery
           </Button>
         </div>
       </form>

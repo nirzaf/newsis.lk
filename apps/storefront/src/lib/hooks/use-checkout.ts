@@ -48,13 +48,14 @@ export const useSetCartAddresses = () => {
       const { cart } = await sdk.store.cart.update(cartId, {
         shipping_address: shippingAddress,
         billing_address: billingAddress,
+        metadata: { notes: String(data.notes ?? "") },
         email,
       }, { fields: DEFAULT_CART_FIELDS })
 
       return cart
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
     },
   })
 }
@@ -97,7 +98,7 @@ export const useSetCartShippingMethod = () => {
       return cart
     },
     onSuccess: async (cart) => {
-      queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
+      await queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
       queryClient.invalidateQueries({ queryKey: queryKeys.shipping.options(cart.id) })
     },
   })
@@ -151,8 +152,8 @@ export const useInitiateCartPaymentSession = () => {
       )
       return payment_collection
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ predicate: queryKeys.cart.predicate })
     },
   })
 }

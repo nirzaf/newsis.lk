@@ -14,7 +14,7 @@ interface DeliveryStepProps {
 }
 
 const DeliveryStep = ({ cart, onNext, onBack }: DeliveryStepProps) => {
-  const { data: shippingOptions } = useShippingOptions({ cart_id: cart.id })
+  const { data: shippingOptions, isLoading, isError } = useShippingOptions({ cart_id: cart.id })
   const setShippingMethodMutation = useSetCartShippingMethod()
   const [selectedOptionId, setSelectedOptionId] = useState<string>(
     cart.shipping_methods?.[0]?.shipping_option_id || ""
@@ -32,7 +32,7 @@ const DeliveryStep = ({ cart, onNext, onBack }: DeliveryStepProps) => {
     if (!selectedOptionId || isSubmitting) return
 
     setIsSubmitting(true)
-    await setShippingMethodMutation.mutateAsync(
+    setShippingMethodMutation.mutate(
       {
         shipping_option_id: selectedOptionId,
       },
@@ -61,6 +61,10 @@ const DeliveryStep = ({ cart, onNext, onBack }: DeliveryStepProps) => {
         ))}
       </div>
 
+      {isLoading && <p role="status">Checking delivery options…</p>}
+      {isError && <p role="alert">Couldn’t load delivery options. Please try again.</p>}
+      {shippingOptions?.length===0 && <p role="status">No delivery options for this address. Go back to check your details.</p>}
+      {setShippingMethodMutation.isError && <p role="alert">Couldn’t save your delivery method. Please try again.</p>}
       <div className="flex items-center gap-4">
         <Button variant="secondary" onClick={onBack} disabled={isSubmitting}>
           Back
@@ -69,7 +73,7 @@ const DeliveryStep = ({ cart, onNext, onBack }: DeliveryStepProps) => {
           onClick={handleSubmit}
           disabled={!selectedOptionId || isSubmitting}
         >
-          Next
+          Continue to payment
         </Button>
       </div>
     </div>

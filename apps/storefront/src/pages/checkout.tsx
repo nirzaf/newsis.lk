@@ -1,4 +1,5 @@
-import CheckoutProgress from "@/components/checkout-progress"
+import { CartPromo } from "@/components/cart"
+import { isPaidWithGiftCard } from "@/lib/utils/checkout"
 import { CartEmpty } from "@/components/cart"
 import { StripeElementsProvider } from "@/components/stripe-elements-provider"
 import { Loading } from "@/components/ui/loading"
@@ -29,13 +30,13 @@ const Checkout = () => {
     return [
       {
         key: CheckoutStepKey.ADDRESSES,
-        title: "Addresses",
+        title: "Your details",
         description: "Enter your shipping and billing addresses.",
         completed: !!(cart?.shipping_address && cart?.billing_address),
       },
       {
         key: CheckoutStepKey.DELIVERY,
-        title: "Delivery",
+        title: "Delivery method",
         description: "Select a shipping method.",
         completed: !!cart?.shipping_methods?.length,
       },
@@ -44,11 +45,11 @@ const Checkout = () => {
         title: "Payment",
         description:
           "Select a payment method. You won't be charged until you place your order.",
-        completed: !!cart?.payment_collection?.payment_sessions?.length,
+        completed: !!cart && (isPaidWithGiftCard(cart) || !!cart.payment_collection?.payment_sessions?.length),
       },
       {
         key: CheckoutStepKey.REVIEW,
-        title: "Review",
+        title: "Review & place order",
         description: "Review your order details before placing your order.",
         completed: false,
       },
@@ -121,30 +122,34 @@ const Checkout = () => {
   const isPaymentOrReview =
     step === CheckoutStepKey.PAYMENT || step === CheckoutStepKey.REVIEW
 
+  useEffect(() => {
+    document.getElementById("purchase-step")?.focus({preventScroll:true})
+    window.scrollTo({top:0})
+  }, [step])
+
+  if (cartLoading) return <div className="purchase-page"><Loading /></div>
+  if (!cart?.items?.length) return <div className="purchase-page"><CartEmpty /></div>
+
   return (
-    <div className="content-container pt-40 pb-8 flex flex-col gap-8">
-      {/* Progress Steps */}
-      <CheckoutProgress
-        steps={steps}
-        currentStepIndex={currentStepIndex}
-        handleStepChange={goToStep}
-      />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-24">
-        <div className="flex flex-col gap-1 lg:col-span-2">
-          <h2 className="text-zinc-900 text-xl">
-            {steps[currentStepIndex].title}
-          </h2>
-          <p className="text-base font-medium text-zinc-600">
-            {steps[currentStepIndex].description}
-          </p>
-        </div>
-        <div className="flex flex-col gap-1">
-          <h2 className="text-zinc-900 text-xl">Order Summary</h2>
-        </div>
+    <div className="shop-width purchase-page">
+      <div className="purchase-heading">
+        <h1>Checkout</h1>
+        <a href={location.pathname.replace(/checkout\/?$/, "cart")}>Edit cart</a>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-24">
-        {/* Left Column - Checkout Steps */}
-        <div className="space-y-6 lg:col-span-2">
+      <div className="purchase-grid">
+        <section className="purchase-form">
+          {currentStepIndex === 0 && <CartPromo cart={cart}/>}
+          {steps.slice(0,currentStepIndex).map((previous,index) =>
+            <button key={previous.key} className="purchase-done" type="button" onClick={()=>goToStep(previous.key)}>
+              <span>✓</span><strong>{previous.title}</strong>
+              <small>{index===0 ? [cart.shipping_address?.first_name,cart.shipping_address?.city].filter(Boolean).join(" · ") :
+                index===1 ? cart.shipping_methods?.[0]?.name : ""}</small>
+              <u>Edit</u>
+            </button>
+          )}
+          <div className="purchase-active">
+            <h2 tabIndex={-1} id="purchase-step"><span>{currentStepIndex+1}</span>{steps[currentStepIndex].title}</h2>
+            <p>{steps[currentStepIndex].description}</p>
           <Suspense fallback={<Loading />}>
             {cartLoading && <Loading />}
             {cart && (
@@ -193,14 +198,14 @@ const Checkout = () => {
               </>
             )}
           </Suspense>
-        </div>
-
-        {/* Right Column - Order Summary */}
-        <Suspense fallback={<Loading />}>
-          {cartLoading && <Loading />}
-          {cart && <CheckoutSummary cart={cart} />}
-          {!cart && !cartLoading && <CartEmpty />}
-        </Suspense>
+          </div>
+          {steps.slice(currentStepIndex+1).map((next,index)=>
+            <div className="purchase-later" key={next.key}><span>{currentStepIndex+index+2}</span>{next.title}</div>)}
+        </section>
+        <aside className="purchase-review">
+          <h2>Your order</h2>
+          <Suspense fallback={<Loading />}><CheckoutSummary cart={cart}/></Suspense>
+        </aside>
       </div>
     </div>
   )

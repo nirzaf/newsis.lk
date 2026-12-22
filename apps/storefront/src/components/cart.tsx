@@ -9,7 +9,6 @@ import {
 } from "@/components/ui/drawer"
 import { Minus, Plus, ShoppingBag, Trash, XMark } from "@medusajs/icons"
 import { Input } from "@/components/ui/input"
-import { Loading } from "@/components/ui/loading"
 import { Price } from "@/components/ui/price"
 import { Thumbnail } from "@/components/ui/thumbnail"
 import {
@@ -21,12 +20,15 @@ import {
 } from "@/lib/hooks/use-cart"
 import { sortCartItems } from "@/lib/utils/cart"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
-import { getPricePercentageDiff } from "@/lib/utils/price"
+import { formatPrice, getPricePercentageDiff } from "@/lib/utils/price"
 import { useCartDrawer } from "@/lib/hooks/use-cart-drawer"
 import { HttpTypes } from "@medusajs/types"
 import { Link, useLocation } from "@tanstack/react-router"
 import { clsx } from "clsx"
 import { useState } from "react"
+import { useIsMutating } from "@tanstack/react-query"
+import { CheckoutStepKey } from "@/lib/types/global"
+import "../styles/purchase.css"
 
 
 type LineItemPriceProps = {
@@ -164,7 +166,7 @@ const CompactCartLineItem = ({ item, cart, fields }: CartLineItemProps) => {
         <div className="flex items-start justify-between">
           <div className="flex-1">
             <h4 className="text-base font-medium text-zinc-900">
-              {item.product_title}
+              {item.product_title || item.title}
             </h4>
             <div className="text-sm text-zinc-600">
               {item.variant_title && item.variant_title !== "Default Variant" && (
@@ -175,6 +177,7 @@ const CompactCartLineItem = ({ item, cart, fields }: CartLineItemProps) => {
           <CartDeleteItem item={item} fields={fields} />
         </div>
 
+        <UnitPrice item={item} cart={cart} />
         <div className="bag-line-tools flex items-center justify-between mt-2">
           <CartItemQuantitySelector item={item} fields={fields} />
           <Price price={item.total || 0} currencyCode={cart.currency_code} textSize="small" />
@@ -198,7 +201,7 @@ const DisplayCartLineItem = ({ item, cart, className }: CartLineItemProps) => {
         className="w-16 h-16"
       />
       <div className="flex-1">
-        <p className="text-base font-semibold text-zinc-900">{item.product_title}</p>
+        <p className="text-base font-semibold text-zinc-900">{item.product_title || item.title}</p>
         {item.variant_title && item.variant_title !== "Default Variant" && (
           <p className="text-sm text-zinc-600">{item.variant_title}</p>
         )}
@@ -233,12 +236,13 @@ export const CartLineItem = ({
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col gap-y-1">
-        <span className="text-zinc-900 text-base font-semibold">{item.product_title}</span>
+        <span className="text-zinc-900 text-base font-semibold">{item.product_title || item.title}</span>
         {item.variant_title && item.variant_title !== "Default Variant" && (
           <span className="text-zinc-600 text-sm">{item.variant_title}</span>
         )}
       </div>
 
+      <UnitPrice item={item} cart={cart} />
       <div className="flex items-center gap-4">
         <CartItemQuantitySelector item={item} fields={fields} />
 
@@ -253,137 +257,95 @@ export const CartLineItem = ({
 }
 
 
-interface CartSummaryProps {
-  cart: HttpTypes.StoreCart
+function UnitPrice({item,cart}: CartLineItemProps) {
+  if (item.unit_price == null) return null
+  return <div className="unit-price"><Price price={item.unit_price} currencyCode={cart.currency_code} /> each</div>
 }
 
-export const CartSummary = ({ cart }: CartSummaryProps) => {
-  if ("isOptimistic" in cart && cart.isOptimistic) {
-    return <Loading />
-  }
-  return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex justify-between text-sm">
-          <span className="text-zinc-600">Subtotal</span>
-          <Price
-            price={cart.subtotal}
-            currencyCode={cart.currency_code}
-            className="text-zinc-600"
-          />
-        </div>
+type CartProps = { cart: HttpTypes.StoreCart }
 
-        <div className="flex justify-between text-sm">
-          <span className="text-zinc-600">Shipping</span>
-          <Price
-            price={cart.shipping_total}
-            currencyCode={cart.currency_code}
-            className="text-zinc-600"
-          />
-        </div>
-
-        <div className="flex justify-between text-sm">
-          <span className="text-zinc-600">Discount</span>
-          <Price
-            price={cart.discount_total}
-            currencyCode={cart.currency_code}
-            type="discount"
-            className="text-zinc-600"
-          />
-        </div>
-
-        <div className="flex justify-between text-sm">
-          <span className="text-zinc-600">Tax</span>
-          <Price
-            price={cart.tax_total}
-            currencyCode={cart.currency_code}
-            className="text-zinc-600"
-          />
-        </div>
-      </div>
-
-      <hr className="bg-zinc-200" />
-
-      <div className="flex justify-between text-sm">
-        <span className="text-zinc-900">Total</span>
-        <Price price={cart.total} currencyCode={cart.currency_code} className="text-zinc-900" />
-      </div>
+export const CartSummary = ({ cart }: CartProps) => {
+  if ("isOptimistic" in cart && cart.isOptimistic) return <p role="status">Updating totals…</p>
+  const delivery = cart.shipping_methods?.[0]
+  return <div className="purchase-totals" aria-live="polite">
+    <div>Subtotal <Price price={cart.item_subtotal ?? cart.subtotal} currencyCode={cart.currency_code}/></div>
+    {!!cart.discount_total && <div>Discount <Price price={cart.discount_total} type="discount" currencyCode={cart.currency_code}/></div>}
+    <div><span>{delivery?.name || "Delivery"}</span>
+      {delivery || cart.shipping_total ? <Price price={cart.shipping_total} currencyCode={cart.currency_code}/> : <small>Calculated at checkout</small>}
     </div>
-  )
+    {!!cart.tax_total && <div>Tax <Price price={cart.tax_total} currencyCode={cart.currency_code}/></div>}
+    <div>{delivery ? "Total" : "Estimated total"} <Price price={cart.total} currencyCode={cart.currency_code}/></div>
+  </div>
 }
 
-
-type CartPromoProps = {
-  cart: HttpTypes.StoreCart
+export function CartPromo({ cart }: CartProps) {
+  const [code,setCode] = useState("")
+  const [message,setMessage] = useState("")
+  const apply = useApplyPromoCode()
+  const remove = useRemovePromoCode()
+  const busy = apply.isPending || remove.isPending
+  return <div className="purchase-coupon">
+    {cart.promotions?.filter(p=>p.code && !p.is_automatic).map(p=>
+      <button type="button" className="coupon-tag" key={p.id} disabled={busy}
+        aria-label={"Remove coupon "+p.code} onClick={()=>{setMessage("");remove.mutate({code:p.code!})}}>
+        {p.code} <XMark/>
+      </button>)}
+    <details>
+      <summary>Have a promo code?</summary>
+      <form className="cart-promo flex gap-2" onSubmit={async e=>{
+        e.preventDefault()
+        if (!code.trim() || busy) return
+        setMessage("")
+        try {
+          const result=await apply.mutateAsync({code:code.trim()})
+          if (!result.promotions?.some(p=>p.code?.toLowerCase()===code.trim().toLowerCase())) {
+            setMessage("This code doesn’t apply to your cart.")
+            return
+          }
+          setCode("")
+          setMessage("Coupon applied.")
+        } catch { setMessage("Couldn’t apply the code. Check it and try again.") }
+      }}>
+        <Input aria-label="Coupon code" placeholder="Coupon code" value={code} disabled={busy} onChange={e=>setCode(e.target.value)}/>
+        <button type="submit" disabled={!code.trim() || busy}>Apply</button>
+      </form>
+    </details>
+    <small role="status">{remove.isError ? "Couldn’t remove the coupon. Try again." : message}</small>
+  </div>
 }
 
-export const CartPromo = ({ cart }: CartPromoProps) => {
-  const [showInput, setShowInput] = useState(false)
-  const [promoCode, setPromoCode] = useState("")
-  const applyPromoCodeMutation = useApplyPromoCode()
-  const removePromoCodeMutation = useRemovePromoCode()
-
-  const handleRemove = (code: string) => {
-    removePromoCodeMutation.mutate({ code })
+export function CartActions({cart, close}: CartProps & {close?:()=>void}) {
+  const countryCode = getCountryCodeFromPath(useLocation().pathname) || "lk"
+  const [confirm,setConfirm] = useState(false)
+  const [clearing,setClearing] = useState(false)
+  const [failed,setFailed] = useState(false)
+  const deletion = useDeleteLineItem({fields:DEFAULT_CART_DROPDOWN_FIELDS})
+  const busy = useIsMutating({mutationKey:["basket"]}) > 0 || clearing || Boolean("isOptimistic" in cart && cart.isOptimistic)
+  async function clear() {
+    setClearing(true)
+    setFailed(false)
+    try {
+      for (const item of cart.items || []) await deletion.mutateAsync({line_id:item.id})
+      setConfirm(false)
+    } catch {setFailed(true)}
+    finally {setClearing(false)}
   }
-
-  const handleApply = () => {
-    applyPromoCodeMutation.mutate(
-      { code: promoCode },
-      {
-        onSuccess: () => {
-          setShowInput(false)
-          setPromoCode("")
-        },
-      }
-    )
-  }
-
-  return (
-    <div className="flex flex-col gap-2 w-full">
-      {cart.promotions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {cart.promotions.map((promotion) => (
-            <Button key={promotion.code} variant="secondary" size="fit">
-              {promotion.code}
-              <XMark
-                onClick={() => handleRemove(promotion.code || "")}
-                className="ml-2 text-zinc-600 hover:text-zinc-500 cursor-pointer"
-              />
-            </Button>
-          ))}
-        </div>
-      )}
-
-      {!showInput && (
-        <button
-          onClick={() => setShowInput(true)}
-          className="text-zinc-600 p-0 underline hover:text-zinc-500 text-left w-fit bg-transparent"
-        >
-          Add promo code
-        </button>
-      )}
-
-      {showInput && (
-        <div className="cart-promo flex gap-2">
-          <Input
-            placeholder="Enter code"
-            name="promoCode"
-            value={promoCode}
-            onChange={(e) => setPromoCode(e.target.value)}
-          />
-          <Button onClick={handleApply} variant="primary" size="fit">
-            Apply
-          </Button>
-          <Button onClick={() => setShowInput(false)} variant="secondary" size="fit">
-            Cancel
-          </Button>
-        </div>
-      )}
+  return <div className="purchase-actions">
+    <Link className="shop-link purchase-checkout" to="/$countryCode/checkout"
+      search={{step:CheckoutStepKey.ADDRESSES}} params={{countryCode}} disabled={busy}
+      onClick={close}>{close ? "Checkout" : "Proceed to checkout"} <b>{formatPrice({amount:cart.total,currency_code:cart.currency_code})}</b></Link>
+    <div className="purchase-links">
+      {close && <Link to="/$countryCode/cart" params={{countryCode}} onClick={close}>Go to cart</Link>}
+      {close && <button type="button" onClick={close}>Continue shopping</button>}
+      {!confirm && <button type="button" disabled={busy} onClick={()=>setConfirm(true)}>Empty cart</button>}
     </div>
-  )
+    {confirm && <div className="purchase-links">Remove all items?
+      <button type="button" disabled={busy} onClick={clear}>Yes, empty cart</button>
+      <button type="button" disabled={busy} onClick={()=>{setConfirm(false);setFailed(false)}}>Cancel</button>
+    </div>}
+    {failed && <small role="alert">Some items couldn’t be removed. Please try again.</small>}
+  </div>
 }
-
 
 export const CartEmpty = () => {
   const location = useLocation()
@@ -401,7 +363,7 @@ export const CartEmpty = () => {
 }
 
 
-export const DEFAULT_CART_DROPDOWN_FIELDS = "id, *items, total, currency_code, item_subtotal"
+export const DEFAULT_CART_DROPDOWN_FIELDS = "id, *items, total, currency_code, item_subtotal, subtotal, shipping_total, discount_total, tax_total, *shipping_methods, *promotions, metadata"
 
 export const CartDropdown = () => {
   const { isOpen, openCart, closeCart } = useCartDrawer()
@@ -428,7 +390,7 @@ export const CartDropdown = () => {
 
       <DrawerContent className="shop-bag flex flex-col">
         <DrawerHeader>
-          <DrawerTitle>Shopping Cart</DrawerTitle>
+          <DrawerTitle>Shopping Cart <small>({itemCount})</small></DrawerTitle>
         </DrawerHeader>
 
         {/* Empty Cart */}
@@ -456,17 +418,11 @@ export const CartDropdown = () => {
                   fields={DEFAULT_CART_DROPDOWN_FIELDS}
                 />
               ))}
+              <CartPromo cart={cart}/>
             </div>
-
             <DrawerFooter>
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-base font-medium text-zinc-600">Subtotal</span>
-                <Price price={cart.item_subtotal} currencyCode={cart.currency_code} />
-              </div>
-
-              <Link className="shop-link" to="/$countryCode/cart" params={{ countryCode: countryCode || "lk" }} onClick={closeCart}>
-                Go to cart
-              </Link>
+              <CartSummary cart={cart}/>
+              <CartActions cart={cart} close={closeCart}/>
             </DrawerFooter>
           </>
         )}

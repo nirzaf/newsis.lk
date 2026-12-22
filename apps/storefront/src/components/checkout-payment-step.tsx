@@ -16,7 +16,7 @@ interface PaymentStepProps {
 }
 
 const PaymentStep = ({ cart, onNext, onBack }: PaymentStepProps) => {
-  const { data: availablePaymentMethods = [] } = useCartPaymentMethods({
+  const { data: availablePaymentMethods = [], isLoading, isError } = useCartPaymentMethods({
     region_id: cart.region?.id,
   })
   const initiatePaymentSessionMutation = useInitiateCartPaymentSession()
@@ -36,7 +36,7 @@ const PaymentStep = ({ cart, onNext, onBack }: PaymentStepProps) => {
 
   const initiatePaymentSession = useCallback(
     async (method: string) => {
-      initiatePaymentSessionMutation.mutateAsync(
+      return initiatePaymentSessionMutation.mutateAsync(
         { provider_id: method },
         {
           onError: (error) => {
@@ -56,7 +56,7 @@ const PaymentStep = ({ cart, onNext, onBack }: PaymentStepProps) => {
       setSelectedPaymentMethod(method)
       setIsPaymentDetailsComplete(false)
 
-      initiatePaymentSession(method)
+      void initiatePaymentSession(method).catch(()=>undefined)
     },
     [initiatePaymentSession]
   )
@@ -70,24 +70,23 @@ const PaymentStep = ({ cart, onNext, onBack }: PaymentStepProps) => {
   }, [availablePaymentMethods, selectedPaymentMethod, handlePaymentMethodChange])
 
   const handleSubmit = useCallback(async () => {
+    if (paidByGiftcard) return onNext()
     if (!selectedPaymentMethod) return
 
-    if (!activeSession) {
-      await initiatePaymentSession(selectedPaymentMethod)
+    if (activeSession?.provider_id !== selectedPaymentMethod) {
+      try { await initiatePaymentSession(selectedPaymentMethod) } catch { return }
     }
 
     onNext()
-  }, [selectedPaymentMethod, activeSession, onNext, initiatePaymentSession])
+  }, [selectedPaymentMethod, activeSession, onNext, initiatePaymentSession, paidByGiftcard])
 
   return (
     <div className="flex flex-col gap-8">
-      {!paidByGiftcard && (availablePaymentMethods?.length ?? 0) > 0 && (
+      {isLoading && <p role="status">Loading payment options…</p>}
+      {!paidByGiftcard && !isLoading && (isError || !availablePaymentMethods.length) &&
+        <p role="alert">No payment methods are available. Check your address or try again later.</p>}
+      {!paidByGiftcard && availablePaymentMethods.length > 0 && (
         <>
-          {availablePaymentMethods.length === 0 && (
-            <p className="text-base font-medium text-zinc-600">
-              No payment methods available
-            </p>
-          )}
           {availablePaymentMethods.map((paymentMethod) => (
             <div key={paymentMethod.id}>
               <PaymentContainer
@@ -150,7 +149,7 @@ const PaymentStep = ({ cart, onNext, onBack }: PaymentStepProps) => {
         >
           {!activeSession && isStripeFunc(selectedPaymentMethod)
             ? "Enter card details"
-            : "Next"}
+            : "Review order"}
         </Button>
       </div>
     </div>

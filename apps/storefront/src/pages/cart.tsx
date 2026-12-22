@@ -2,28 +2,18 @@ import {
   CartLineItem,
   CartSummary,
   CartEmpty,
-  CartPromo,
+  CartPromo, CartActions, DEFAULT_CART_DROPDOWN_FIELDS,
 } from "@/components/cart"
 import ProductCard from "@/components/product-card"
 import { Loading } from "@/components/ui/loading"
-import { useCart, useCreateCart } from "@/lib/hooks/use-cart"
+import { useCart } from "@/lib/hooks/use-cart"
 import { useProducts } from "@/lib/hooks/use-products"
 import { sortCartItems } from "@/lib/utils/cart"
-import { useLoaderData } from "@tanstack/react-router"
-import { useState, useEffect } from "react"
+import { ClientOnly, useLoaderData } from "@tanstack/react-router"
 
-const DEFAULT_CART_FIELDS =
-  "id, *items, total, currency_code, subtotal, shipping_total, discount_total, tax_total, *promotions, metadata"
 
-/**
- * Enhanced Cart Page
- *
- * Features:
- * - Cart notes/special instructions
- * - Cross-sell product suggestions
- * - Promo code application
- * - Order summary
- */
+const DEFAULT_CART_FIELDS = DEFAULT_CART_DROPDOWN_FIELDS
+
 const Cart = () => {
   const { region, countryCode } = useLoaderData({
     from: "/$countryCode/cart",
@@ -33,17 +23,6 @@ const Cart = () => {
   const { data: cart, isLoading: cartLoading } = useCart({
     fields: DEFAULT_CART_FIELDS,
   })
-  const createCartMutation = useCreateCart()
-
-  const [cartNotes, setCartNotes] = useState("")
-
-  // Sync cart notes when cart data loads
-  useEffect(() => {
-    if (cart?.metadata?.notes) {
-      setCartNotes(cart.metadata.notes as string)
-    }
-  }, [cart?.metadata?.notes])
-
   // Fetch cross-sell products
   const { data: crossSellData } = useProducts({
     query_params: {
@@ -53,14 +32,11 @@ const Cart = () => {
     region_id: region.id,
   })
 
-  const crossSellProducts = crossSellData?.pages.flatMap((page) => page.products) || []
 
-  // Auto-create cart if none exists
-  if (!cart && !cartLoading && !createCartMutation.isPending) {
-    createCartMutation.mutate({ region_id: region.id })
-  }
 
   const cartItems = sortCartItems(cart?.items || [])
+  const crossSellProducts = (crossSellData?.pages.flatMap(page => page.products) || [])
+    .filter(product => !cartItems.some(item => item.product_id === product.id)).slice(0, 4)
 
   return (
     <div className="shop-width cart-page pt-32 pb-12">
@@ -102,34 +78,14 @@ const Cart = () => {
                 ))}
               </div>
 
-              {/* Cart Notes */}
-              <div className="mb-8">
-                <label
-                  htmlFor="cart-notes"
-                  className="block text-sm font-semibold text-neutral-900 mb-2 uppercase tracking-wide"
-                >
-                  Order Notes (Optional)
-                </label>
-                <textarea
-                  id="cart-notes"
-                  value={cartNotes}
-                  onChange={(e) => setCartNotes(e.target.value)}
-                  placeholder="Special instructions for your order..."
-                  className="w-full px-4 py-3 border border-neutral-300 bg-white focus:outline-none focus:border-neutral-900 transition-colors resize-none"
-                  rows={4}
-                />
-                <p className="text-xs text-neutral-500 mt-2">
-                  Add any special requests or delivery instructions
-                </p>
-              </div>
             </div>
 
-            {/* Right: Order Summary */}
+            {/* Right: Cart totals */}
             {cart && (
               <div className="xl:w-96 flex-shrink-0">
                 <div className="cart-summary p-5 md:p-8 sticky top-36">
                   <h2 className="text-lg font-display font-semibold text-neutral-900 mb-6 uppercase tracking-wide">
-                    Order Summary
+                    Cart totals
                   </h2>
 
                   <div className="mb-6">
@@ -140,10 +96,10 @@ const Cart = () => {
                     <CartPromo cart={cart} />
                   </div>
 
-                  <a className="shop-link" href={`${baseHref}/checkout`}>Proceed to checkout</a>
+                  <CartActions cart={cart}/>
 
                   <p className="text-xs text-neutral-600 mt-4 text-center">
-                    Delivery options are shown at checkout.
+                    Quantities update automatically. Delivery is confirmed at checkout.
                   </p>
                 </div>
               </div>
@@ -157,7 +113,7 @@ const Cart = () => {
                 More from Newsis
               </h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 lg:gap-5">
-                {crossSellProducts.slice(0, 4).map((product) => (
+                {crossSellProducts.map((product) => (
                   <ProductCard key={product.id} product={product}/>
                 ))}
               </div>
@@ -169,4 +125,8 @@ const Cart = () => {
   )
 }
 
-export default Cart
+// The basket belongs to this browser. The header may finish fetching it before
+// this lazy route hydrates, so use the same fallback until the client mounts.
+export default function CartPage() {
+  return <ClientOnly fallback={<Loading />}><Cart /></ClientOnly>
+}

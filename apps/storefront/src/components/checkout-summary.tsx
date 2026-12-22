@@ -1,4 +1,4 @@
-import { CartLineItem, CartSummary, CartPromo } from "@/components/cart"
+import { CartLineItem, CartSummary } from "@/components/cart"
 import { Loading } from "@/components/ui/loading"
 import { HttpTypes } from "@medusajs/types"
 import { Suspense } from "react"
@@ -9,7 +9,7 @@ interface CheckoutSummaryProps {
 
 const CheckoutSummary = ({ cart }: CheckoutSummaryProps) => {
   return (
-    <div className="h-fit sticky lg:top-20">
+    <div className="h-fit">
       <div className="flex flex-col gap-8">
         <Suspense fallback={<Loading />}>
           <div className="space-y-4">
@@ -23,9 +23,8 @@ const CheckoutSummary = ({ cart }: CheckoutSummaryProps) => {
           <CartSummary cart={cart} />
         </Suspense>
 
-        <Suspense fallback={<Loading />}>
-          <CartPromo cart={cart} />
-        </Suspense>
+        {typeof cart.metadata?.notes === "string" && cart.metadata.notes &&
+          <p className="purchase-note">Order notes · {cart.metadata.notes}</p>}
       </div>
     </div>
   )

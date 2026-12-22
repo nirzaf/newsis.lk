@@ -34,6 +34,7 @@ export const useCart = ({ fields }: { fields?: string } = {}) => {
 export const useUpdateCart = () => {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async ({
       fields = DEFAULT_CART_FIELDS,
       ...updates
@@ -53,6 +54,7 @@ export const useUpdateCart = () => {
 export const useCreateCart = () => {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async ({
       region_id,
       fields = DEFAULT_CART_FIELDS,
@@ -74,6 +76,7 @@ export const useAddToCart = ({ fields }: { fields?: string } = {}) => {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async (variables: {
       variant_id: string;
       quantity: number;
@@ -149,6 +152,7 @@ export const useUpdateLineItem = ({ fields }: { fields?: string } = {}) => {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async (variables: { line_id: string; quantity: number }) => {
       const cartId = getStoredCart()
       if (!cartId) throw new Error("No cart found")
@@ -190,6 +194,7 @@ export const useDeleteLineItem = ({ fields }: { fields?: string } = {}) => {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async (variables: { line_id: string }) => {
       const cartId = getStoredCart()
       if (!cartId) throw new Error("No cart found")
@@ -225,6 +230,7 @@ export const useApplyPromoCode = () => {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async ({ code }: { code: string }) => {
       const cartId = getStoredCart()
       if (!cartId) throw new Error("No cart found")
@@ -247,6 +253,7 @@ export const useRemovePromoCode = () => {
   const queryClient = useQueryClient()
 
   return useMutation({
+    mutationKey: ["basket"],
     mutationFn: async ({ code }: { code: string }) => {
       const cartId = getStoredCart()
       if (!cartId) throw new Error("No cart found")

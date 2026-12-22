@@ -1,0 +1,70 @@
+/* Shared cart and checkout controls */
+.purchase-page,.cart-page.shop-width {padding-top:clamp(38px,5vw,76px);padding-bottom:80px;color:var(--plum)}
+.purchase-heading,.purchase-links,.purchase-totals>div,.purchase-done,.purchase-later,.purchase-active h2,.unit-price,.coupon-tag {display:flex;align-items:center;gap:10px}
+.purchase-heading,.purchase-links,.purchase-totals>div {justify-content:space-between}
+.purchase-heading {margin-bottom:28px}
+.purchase-heading h1,.cart-page h1 {font:normal clamp(32px,4vw,50px)/1.15 Georgia,serif;color:var(--plum)}
+.purchase-heading a,.purchase-links :is(button,a),.purchase-coupon summary {text-decoration:underline;text-underline-offset:4px;font-size:14px;cursor:pointer;color:var(--plum)}
+.purchase-grid {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(345px,1fr);gap:clamp(24px,5vw,72px);align-items:start}
+.purchase-review,.purchase-active,.purchase-later,.purchase-done {border:1px solid #e7dfe4;border-radius:14px;padding:clamp(16px,2vw,30px);min-width:0}
+.purchase-review {background:var(--soft);position:sticky;top:100px;max-height:calc(100dvh - 115px);overflow:auto}
+.purchase-review h2,.purchase-active h2,.cart-page .cart-summary h2 {font:normal 26px/1.2 Georgia,serif;color:var(--plum);margin-bottom:16px;text-transform:none;letter-spacing:0}
+.purchase-review p,.purchase-note,.purchase-done small,.shop-bag h4 {overflow-wrap:anywhere}
+.purchase-review .flex-1,.purchase-form,.purchase-active input {min-width:0}
+.purchase-form {display:grid;gap:14px}
+.purchase-active {background:white}
+.purchase-active h2:focus {outline:none}
+.purchase-active>p {color:#655964;margin:-5px 0 22px;font-size:14px}
+.purchase-active h2 span,.purchase-done>span,.purchase-later span {width:30px;height:30px;flex:none;border-radius:50%;display:grid;place-items:center;font:600 14px system-ui;background:var(--plum);color:white}
+.purchase-later,.purchase-done {padding-block:16px;width:100%;text-align:left}
+.purchase-later {color:#746572}
+.purchase-later span {background:var(--soft);color:var(--plum)}
+.purchase-done {cursor:pointer;background:var(--soft)}
+.purchase-done>span {background:#286957}
+.purchase-done u {margin-left:auto;font-size:13px;text-underline-offset:3px}
+.purchase-active form {gap:20px}
+.purchase-active input:not([type=checkbox],[type=radio]),.purchase-notes textarea {border:1px solid #d8cfd7;border-radius:7px;background:white;padding:12px;width:100%;font-size:16px;color:#322832}
+.purchase-active input:focus,.purchase-notes textarea:focus {outline:2px solid var(--plum);outline-offset:1px}
+.purchase-notes {display:grid;gap:7px;font-size:14px}
+.purchase-active :is(button[type=submit],button[data-testid=submit-payment-button]) {background:var(--plum);color:white;border-radius:8px;min-height:48px;padding:12px 20px}
+.purchase-active button:disabled,.purchase-coupon button:disabled,.purchase-checkout[aria-disabled=true] {opacity:.55;cursor:wait}
+.purchase-coupon {color:var(--plum);font-size:14px}
+.purchase-coupon summary {min-height:42px;display:flex;align-items:center;gap:8px}
+.purchase-coupon summary:before {content:"+";font-size:18px}
+.purchase-coupon details[open] summary:before {content:"−"}
+.purchase-coupon .cart-promo {margin-bottom:8px}
+.purchase-coupon .cart-promo input {background:white;padding:10px;font-size:16px;border:1px solid #cec3cc;border-radius:6px}
+.purchase-coupon .cart-promo button {background:var(--plum);color:white;padding:8px 16px;border-radius:6px}
+.purchase-coupon .coupon-tag {display:inline-flex;border-radius:6px;background:white;border:1px solid #d8cfd7;padding:8px}
+.purchase-totals {font-size:14px;color:#574653}
+.purchase-totals>div {padding:6px 0;flex-wrap:wrap}
+.purchase-totals>div:last-child {font-size:17px;font-weight:600;color:var(--plum);border-top:1px solid #dccfd8;padding-top:14px;margin-top:8px}
+.purchase-totals>div:last-child span {font-size:18px;font-weight:600}
+.purchase-actions .purchase-checkout.shop-link {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:13px 8px;margin-top:14px;width:100%;letter-spacing:.02em}
+.purchase-checkout b {color:inherit;font-size:inherit;font-weight:600}
+.purchase-links {flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:14px}
+.purchase-links :is(button,a) {display:inline-flex;align-items:center;min-height:42px;font-size:13px}
+.unit-price {font-size:13px;color:#786874;gap:4px;flex-wrap:wrap}
+.unit-price span {font-size:13px}
+.shop-bag {height:100dvh;max-height:100dvh}
+.shop-bag>div:has(>.purchase-totals) {background:var(--soft);padding:12px 20px;overflow-y:auto;max-height:55dvh;flex-shrink:0}
+.shop-bag .purchase-totals>div {padding-block:4px}
+.shop-bag .purchase-links button {display:inline-flex;min-width:0}
+.shop-bag .purchase-links {gap:0 12px}
+.shop-bag h2 small {font:14px system-ui}
+.shop-bag .purchase-coupon {border-top:1px solid #e7dfe4}
+@media(max-width:900px){
+ .purchase-grid {grid-template-columns:minmax(0,1fr)}
+ .purchase-review {position:static;max-height:none;overflow:visible}
+ .purchase-active .flex.items-center.gap-4 {flex-wrap:wrap}
+ .purchase-page,.cart-page.shop-width {padding-top:24px}
+ .purchase-done small {display:none}
+ .purchase-active h2,.purchase-review h2 {font-size:22px}
+}
+@media(max-width:740px){
+ .cart-line>.unit-price {grid-column:2}
+ .shop-bag>div:has(>.purchase-totals) {padding:10px 14px}
+ .purchase-review .flex.items-center.gap-4 {flex-wrap:wrap}
+ .purchase-review .flex-1 {min-width:105px}
+ .purchase-links {gap:0 10px}
+}
