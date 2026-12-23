@@ -24,8 +24,8 @@ The [NEWSIS delivery workflow](../../.github/workflows/newsis.yml) runs checks o
 | qts-sync/orders.py or checkout.py | Recreate the two Python services |
 | qts-sync bridge code | Replace the bridge image |
 | ERPNext custom app code | Rebuild the custom application image and refresh dependent services |
-| Field Sales web | Release the separate training and live builds |
-| Android | Build artifacts only |
+| Field Sales web, including the shared screens in apps/mobile/src | Release the separate training and live builds |
+| Field Sales native project in apps/mobile/android | Build artifacts only |
 | Documentation or CI configuration | Run checks without restarting application services |
 
 Schema changes, patches, infrastructure, mail configuration and migration files require separate operator handling. Never remove the gate to clear a failed release. Review and apply the exceptional change separately, verify the deployed revision and reconcile the release baseline before continuing. An application rollback cannot undo a database migration.

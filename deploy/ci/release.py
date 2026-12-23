@@ -126,8 +126,9 @@ def components(files, src=None):
             ("newsis_sidebar/newsis_sidebar/", "newsis-field-sales/newsis_field_sales/")
         ):
             selected.update(("erp", "orders"))
+        # The web app bundles apps/mobile/src, so only the native project is skipped.
         elif name.startswith("newsis-field-sales/") and not name.startswith(
-            "newsis-field-sales/apps/mobile/"
+            "newsis-field-sales/apps/mobile/android/"
         ):
             selected.add("field")
     return selected

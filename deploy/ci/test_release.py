@@ -52,6 +52,19 @@ class Delivery(unittest.TestCase):
         self.assertEqual(
             release.components(["newsis-field-sales/src/App.tsx"]), {"field"}
         )
+        self.assertEqual(
+            release.components(["newsis-field-sales/apps/mobile/src/Billing.tsx"]),
+            {"field"},
+        )
+        self.assertEqual(
+            release.components(
+                [
+                    "newsis-field-sales/apps/mobile/android/app/build.gradle",
+                    "newsis-field-sales/docs/OPERATIONS.md",
+                ]
+            ),
+            set(),
+        )
         for path in (
             "apps/backend/src/migrations/file.ts",
             "newsis_sidebar/newsis_sidebar/patches.txt",
