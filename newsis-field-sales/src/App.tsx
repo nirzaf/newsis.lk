@@ -18,6 +18,7 @@ import { Native, isAndroid } from '../plugins/native'
 import { login, logout, resumeBrowser, management, ApiError, type Session } from '../packages/client'
 import { FieldStore, type Snapshot } from '../packages/store'
 import { printEvent, PrinterSettings } from '../packages/receipt'
+// The web app ships these screens too, so changes there need a Field Sales web release.
 import Mobile from '../apps/mobile/src/Mobile'
 const Manager = lazy(() => import('../apps/management/Dashboard'))
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Unable to complete this request.')
