@@ -21,7 +21,7 @@ with sync_playwright() as pw:
             path = "/lk/" + slug
             response = page.goto("http://127.0.0.1:5194" + path)
             assert response and response.status == 200 and page.url.endswith(path), path
-            expect(page).to_have_title(title + " | Newsis")
+            expect(page).to_have_title(title + " | NEWSIS Sri Lanka")
             article = page.locator("main article")
             expect(article.get_by_role("heading", level=1)).to_have_text(title)
             for detail in details:
