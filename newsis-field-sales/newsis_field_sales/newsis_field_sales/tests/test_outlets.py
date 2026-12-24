@@ -36,6 +36,7 @@ class TestOutlets(IntegrationTestCase):
             "customer",
             dict(
                 name="Approval outlet",
+                contactName="Owner",
                 address="Training street",
                 town="Kandy",
                 category="Store",
@@ -117,6 +118,7 @@ class TestOutlets(IntegrationTestCase):
             mobile="0770000111",
             email="another@example.com",
         )
+        self.options["duplicateApproval"] = False
         for duplicate in (
             dict(phone="0810000101"),
             dict(phone="+94770000012"),
@@ -128,7 +130,8 @@ class TestOutlets(IntegrationTestCase):
             customerId=key,
             arrival=test_route.timestamp(),
             outcome="closed",
-            remark="",
+            remark="Closed for training",
+            sequenceReason="New customer visit",
             **test_route.evidence(),
         )
         _, ref = self.route.send("visit", visit)
@@ -140,7 +143,13 @@ class TestOutlets(IntegrationTestCase):
             arrival=test_route.timestamp(),
             outcome="non_usable",
             remark="Temporary closure",
-            competitor=dict(product="Sample", price=12345, stock=2),
+            competitor=dict(
+                brand="Example",
+                product="Sample",
+                price=12345,
+                stock=2,
+                promotion="None",
+            ),
             survey=[dict(question="Preferred product?", answer="Sample")],
             displays=["Shelf labels"],
             **test_route.evidence(),

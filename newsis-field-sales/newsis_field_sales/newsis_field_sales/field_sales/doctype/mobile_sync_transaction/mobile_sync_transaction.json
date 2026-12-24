@@ -109,6 +109,12 @@
    "fieldname": "reason",
    "label": "Reason",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "evidence_expired",
+   "label": "Evidence Expired",
+   "fieldtype": "Check",
+   "read_only": 1
   }
  ],
  "field_order": [
@@ -127,10 +133,11 @@
   "customer",
   "state",
   "details",
-  "reason"
+  "reason",
+  "evidence_expired"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-20 00:00:00.000000",
+ "modified": "2026-12-24 00:00:00.000000",
  "autoname": "field:event_id"
 }

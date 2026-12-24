@@ -13,6 +13,10 @@ from newsis_field_sales import finance, payments, policy
 
 class TestPayments(TestCase):
     def setUp(self):
+        # Standalone validation tests have no Redis translation cache or Frappe site.
+        self.enterContext(
+            patch("newsis_field_sales.access._", side_effect=lambda text: text)
+        )
         self.options = dict(
             splitPayments=True,
             checkoutMethods=["Bank", "Cheque", "Card"],
@@ -30,7 +34,7 @@ class TestPayments(TestCase):
             name="83ccf49a-4649-40a9-90aa-41632affd5e3",
             digest="fixture",
             session_id="shift",
-            occurred="2026-12-24",
+            occurred="2026-12-24T04:00:00+00:00",
         )
         self.db = Mock()
         self.db.exists.return_value = True
@@ -44,6 +48,15 @@ class TestPayments(TestCase):
         self.erp.get_all.return_value = ["Card clearing"]
         for module in (finance, policy, payments):
             self.enterContext(patch.object(module, "frappe", self.erp))
+            self.enterContext(patch.object(module, "config", return_value=self.options))
+        self.enterContext(patch.object(payments, "reservations", return_value={}))
+        self.bank = dict(
+            method="Bank",
+            amount=500,
+            referenceNo="T-1",
+            bankId="Example Bank",
+            photo="proof",
+        )
         self.card = dict(method="Card", amount=500, referenceNo="T-1")
         self.cheque = dict(
             method="Cheque",
@@ -61,13 +74,21 @@ class TestPayments(TestCase):
             self.ctx.settings,
             dict(cash=cash, total=1000, payments=list(lines)),
             checkout=True,
+            occurred=self.record.occurred,
         )
 
     def test_closed_until_explicit_approval(self):
-        self.assertEqual(self.prepare(self.card)[0][2], {"cheque_no": "T-1"})
+        self.assertRaises(frappe.ValidationError, self.prepare, self.card)
+        self.assertRaises(
+            frappe.ValidationError, payments.prepare, self.ctx.settings, self.card
+        )
+        self.assertEqual(
+            self.prepare(self.bank)[0][2], {"bank": "Example Bank", "cheque_no": "T-1"}
+        )
         self.options["splitPayments"] = 1
-        self.assertRaises(frappe.ValidationError, self.prepare, self.card, cash=1)
+        self.assertRaises(frappe.ValidationError, self.prepare, self.bank, cash=1)
         self.options["checkoutMethods"] = []
+        self.assertRaises(frappe.ValidationError, self.prepare, self.bank)
         self.assertRaises(frappe.ValidationError, self.prepare, self.card)
         for mode in (None, ["!=", ""], "Cash", " "):
             self.options["cardMode"] = mode
@@ -81,8 +102,35 @@ class TestPayments(TestCase):
                 frappe.ValidationError, payments.prepare, self.ctx.settings, self.card
             )
 
+    def test_colombo_date_boundary_and_policy(self):
+        # Colombo is already 1 Jan. Replaying after midnight must use the original event.
+        stamp = "2025-12-31T18:30:00Z"
+        self.assertEqual(
+            payments.check_cheque_day("2026-05-01", stamp).isoformat(), "2026-05-01"
+        )
+        self.assertRaises(
+            frappe.ValidationError, payments.check_cheque_day, "2026-05-02", stamp
+        )
+        self.options["chequeDays"] = 0
+        self.assertRaises(
+            frappe.ValidationError, payments.check_cheque_day, "2026-01-02", stamp
+        )
+        self.assertRaises(
+            frappe.ValidationError,
+            payments.check_cheque_day,
+            "2026-01-01",
+            "2026-01-01",
+        )
+        self.options["chequeDays"] = 121
+        self.assertRaises(frappe.ValidationError, self.prepare, self.cheque)
+
     def test_rejects_tampering_and_duplicate_references(self):
         for line in (
+            self.bank | dict(amount=True),
+            self.bank | dict(amount=1001),
+            self.bank | dict(photo=""),
+            self.bank | dict(referenceNo=""),
+            self.bank | dict(paid_to="Till"),
             self.card | dict(amount=True),
             self.card | dict(amount=1001),
             self.card | dict(photo="no"),
@@ -93,12 +141,16 @@ class TestPayments(TestCase):
             self.cheque | dict(branch=[]),
         ):
             self.assertRaises(frappe.ValidationError, self.prepare, line)
-        self.assertRaises(frappe.ValidationError, self.prepare, self.card, self.card)
+        self.assertRaises(frappe.ValidationError, self.prepare, self.bank, self.bank)
         self.assertRaises(
-            frappe.ValidationError, self.prepare, self.card, self.cheque, cash=101
+            frappe.ValidationError, self.prepare, self.bank, self.cheque, cash=101
         )
-        self.db.get_value.side_effect = lambda *a, **kw: "existing"
-        self.assertRaises(frappe.ValidationError, self.prepare, self.card)
+        self.db.get_value.side_effect = (
+            lambda dt, *a, **kw: "Example Bank"
+            if dt == "Bank"
+            else ("existing" if dt == "Cheque Register" else None)
+        )
+        self.assertRaises(frappe.ValidationError, self.prepare, self.bank)
 
     def test_company_account_and_clearance_recheck(self):
         self.erp.get_doc.side_effect = lambda dt, *a, **kw: (
@@ -118,7 +170,7 @@ class TestPayments(TestCase):
         def entry(dt, **fields):
             self.assertEqual(dt, "Payment Entry")
             fields["references"] = [Row(**r) for r in fields["references"]]
-            return Row(**fields, docstatus=1)
+            return Row(**fields, docstatus=1, unallocated_amount=0)
 
         with (
             patch.object(finance, "submit", side_effect=entry) as submit,
@@ -129,14 +181,14 @@ class TestPayments(TestCase):
                 "Shop",
                 500,
                 {"INV": 500},
-                "Card",
+                "Bank",
                 "T-1",
                 "2026-12-24",
             )
             pe = finance.receive(*args)
             self.assertEqual(
                 (pe.paid_to, pe.mode_of_payment, pe.reference_no),
-                ("Card clearing", "Terminal", "T-1"),
+                ("Deposit", "Wire Transfer", "T-1"),
             )
             self.assertRaises(
                 frappe.ValidationError,
@@ -145,7 +197,10 @@ class TestPayments(TestCase):
                 {"INV": 501},
                 *args[4:],
             )
-            self.options.clear()
+            self.assertRaises(
+                frappe.ValidationError, finance.receive, *args[:4], "Card", *args[5:]
+            )
+            self.db.exists.return_value = False
             self.assertRaises(frappe.ValidationError, finance.receive, *args)
             submit.assert_called_once()
 
@@ -161,7 +216,7 @@ class TestPayments(TestCase):
             customerId=customer,
             amount=900,
             method="Split",
-            payments=[self.card, self.cheque],
+            payments=[self.bank, self.cheque],
             allocations=[
                 dict(invoiceId="A", amount=200),
                 dict(invoiceId="B", amount=700),
@@ -185,7 +240,7 @@ class TestPayments(TestCase):
             )
             submit.assert_not_called()
             self.assertEqual(
-                [c.args[2] for c in photo.call_args_list], ["proof", "reverse"]
+                [c.args[2] for c in photo.call_args_list], ["proof", "proof", "reverse"]
             )
         (kind, first), (_, second), (child_kind, tx) = inserted
         self.assertEqual(
@@ -199,3 +254,78 @@ class TestPayments(TestCase):
         )
         self.assertEqual(tx["event_id"], second["collection_id"])
         self.assertEqual(self.record.amount + tx["amount"], 9)
+
+    def test_legacy_reference_waits_for_bank_lock_and_rechecks_current_rows(self):
+        settings = self.ctx.settings
+        legacy = dict(method="Bank", amount=500, bank="Example Bank", photo="proof")
+        self.assertEqual(
+            payments.prepare(settings, legacy)[0][2], {"bank": "Example Bank"}
+        )
+        key = self.record.name
+        for bad in ("", key, True, ["!=", ""], "X" * 41):
+            self.assertRaises(
+                frappe.ValidationError,
+                payments._bank_reference,
+                settings,
+                legacy["bank"],
+                bad,
+                receipt=key,
+            )
+        self.db.get_value.reset_mock()
+        number = payments._bank_reference(
+            settings, legacy["bank"], " TRANSFER-9 ", receipt=key
+        )
+        self.assertEqual(number, "TRANSFER-9")
+        bank, receipt = self.db.get_value.call_args_list
+        self.assertEqual(bank.args[:2], ("Bank", {"name": "Example Bank"}))
+        self.assertTrue(bank.kwargs["for_update"])
+        self.assertEqual(
+            receipt.args[:2],
+            (
+                "Cheque Register",
+                {
+                    "method": "Bank",
+                    "bank": "Example Bank",
+                    "cheque_no": number,
+                    "state": ["!=", "Cancelled"],
+                    "name": ["!=", key],
+                },
+            ),
+        )
+        self.assertTrue(receipt.kwargs["for_update"])
+        self.db.get_value.side_effect = (
+            lambda dt, *a, **kw: "Example Bank" if dt == "Bank" else "other"
+        )
+        self.assertRaises(
+            frappe.ValidationError,
+            payments._bank_reference,
+            settings,
+            legacy["bank"],
+            number,
+            receipt=key,
+        )
+
+    def test_pre_master_bank_lock_is_scoped_to_company_account(self):
+        self.db.get_value.side_effect = (
+            lambda dt, *a, **kw: "Deposit" if dt == "Account" else None
+        )
+        self.db.exists.return_value = False
+        settings = self.ctx.settings
+        key = self.record.name
+        self.assertEqual(
+            payments._bank_reference(settings, "Old name", "TR-7", receipt=key), "TR-7"
+        )
+        bank, account, receipt = self.db.get_value.call_args_list
+        self.assertEqual(bank.args[0], "Bank")
+        self.assertEqual(account.args[0], "Account")
+        self.assertTrue(account.kwargs["for_update"])
+        self.assertEqual(account.args[1]["company"], settings.company)
+        self.assertNotIn("bank", receipt.args[1])
+        self.assertTrue(receipt.kwargs["for_update"])
+        self.assertRaises(
+            frappe.ValidationError,
+            payments._bank_reference,
+            settings,
+            "Old name",
+            "TR-8",
+        )

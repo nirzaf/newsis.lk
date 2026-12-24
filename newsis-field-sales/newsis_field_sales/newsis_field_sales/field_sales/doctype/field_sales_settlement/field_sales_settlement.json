@@ -81,6 +81,18 @@
    "fieldname": "reason",
    "label": "Adjustment Reason",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "cash_confirmed_by",
+   "label": "Cash Confirmed By",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cash_confirmed_at",
+   "label": "Cash Confirmed At",
+   "fieldtype": "Datetime",
+   "read_only": 1
   }
  ],
  "field_order": [
@@ -95,10 +107,12 @@
   "expected_stock",
   "reconciliation",
   "approved_by",
-  "reason"
+  "reason",
+  "cash_confirmed_by",
+  "cash_confirmed_at"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-21 00:00:00.000000",
+ "modified": "2026-12-24 00:00:00.000000",
  "autoname": "hash"
 }

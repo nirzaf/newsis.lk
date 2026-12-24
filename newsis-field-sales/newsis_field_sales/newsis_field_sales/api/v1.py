@@ -16,13 +16,41 @@ from ..access import (
     require,
     scope,
     timestamp,
+    text,
     cents,
     consistent,
 )
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
 from .. import catalog, operations, finance, notifications, policy, reporting, tour
 
+from ..stock import request_transfer as request_transfer
+from ..settings import (
+    business_settings as business_settings,
+    save_business_settings as save_business_settings,
+)
+from ..approvals import (
+    approval_evidence as approval_evidence,
+    approval_inbox as approval_inbox,
+    decide_request as decide_request,
+)
+from ..payments import (
+    collection_desk as collection_desk,
+    allocate_advance as allocate_advance,
+    collection_proof as collection_proof,
+)
+from ..recovery import (
+    backup_pending as backup_pending,
+    restore_pending as restore_pending,
+)
+from ..reporting import (
+    management_reports as management_reports,
+    export_reports as export_reports,
+)
+from ..sales_approval import sales_exposure as sales_exposure
+from ..field_requests import outlet_identity as outlet_identity
+
 HANDLERS = {
+    "transfer": operations.vehicle_transfer,
     "checkin": operations.checkin,
     "checkout": operations.checkout,
     "visit": operations.visit,
@@ -42,50 +70,66 @@ def session():
         if user == "Administrator":
             roles = [MANAGER, ACCOUNTS, STOCK]
         else:
-            roles = (
-                [MANAGER] if {MANAGER, "Sales Manager"}.intersection(roles) else [REP]
-            )
+            office = set(roles).intersection({MANAGER, ACCOUNTS, STOCK})
+            if office.intersection({MANAGER}) or "Sales Manager" in roles:
+                office = {MANAGER}
+            roles = sorted(office) or [REP]
     return dict(user=user, roles=roles, csrfToken=get_csrf_token())
 
 
 @frappe.whitelist(methods=["POST"])
 def register(deviceId: str):
+    from ..recovery import registered
+
     user = authorized(REP)
     key = device_id(deviceId)
     if frappe.db.exists("Registered Mobile Device", key):
-        doc = frappe.get_doc("Registered Mobile Device", key)
+        doc = frappe.get_doc("Registered Mobile Device", key, for_update=True)
         if doc.agent != user:
             raise frappe.PermissionError
     else:
         doc = insert(
             "Registered Mobile Device", agent=user, device_id=key, state="Pending"
         )
-    return {"status": doc.state, "readOnly": doc.state != "Active" or not _can_post(configuration())}
+    return {
+        "status": doc.state,
+        "readOnly": doc.state != "Active" or not _can_post(configuration()),
+        **registered(doc),
+    }
 
 
 @frappe.whitelist(methods=["POST"])
 def device_status(deviceId: str, status: str, reapproveRevision: str = ""):
-    authorized(MANAGER)
+    from ..recovery import approve_device
+
+    manager = authorized(MANAGER)
     doc = frappe.get_doc(
         "Registered Mobile Device", device_id(deviceId), for_update=True
     )
-    require(status in ("Active", "Revoked"))
+    require(status in ("Active", "Revoked") and manager != doc.agent)
     if doc.state != status:
         if status == "Active":
             frappe.get_doc("Route Assignment", doc.agent, for_update=True)
             require(
                 (
                     (doc.state == "Pending" and not reapproveRevision)
-                    or (doc.state == "Revoked" and reapproveRevision == str(doc.modified))
+                    or (
+                        doc.state == "Revoked"
+                        and reapproveRevision == str(doc.modified)
+                    )
                 )
                 and not frappe.db.get_value(
-                    "Registered Mobile Device", dict(agent=doc.agent, state="Active"), for_update=True
+                    "Registered Mobile Device",
+                    dict(agent=doc.agent, state="Active"),
+                    for_update=True,
                 ),
                 "Review existing device",
             )
-        doc.state = status
-        doc.save(ignore_permissions=True)
-    return {"status": doc.state}
+            approve_device(doc)
+        else:
+            doc.state = status
+            doc.save(ignore_permissions=True)
+    return {"status": status}
 
 
 def _can_post(settings):
@@ -108,7 +152,13 @@ def _posting_ready(settings):
 
 
 @frappe.whitelist(methods=["GET"])
-def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", route: str = "", browse: str = "0"):
+def bootstrap(
+    deviceId: str,
+    pricingVersion: str = "1",
+    revisions: str = "",
+    route: str = "",
+    browse: str = "0",
+):
     require(pricingVersion in ("1", "2"))
     ctx = scope(deviceId, selected=route)
     if browse != "1" or pricingVersion != "2":
@@ -119,7 +169,13 @@ def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", rou
     result["routes"] = ctx.routes
     if pricingVersion == "2" and not read_only:
         result["customers"] = tour.ordered_customers(ctx, result["customers"])
+        from .. import payments, returns
+
+        payments.enrich(ctx, result)
         result["policy"] = policy.options(ctx)
+        result["policy"].update(
+            returns.snapshot(ctx, [c["id"] for c in result["customers"]])
+        )
         result["report"] = reporting.download(ctx, result)
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
@@ -147,7 +203,11 @@ def push(event: dict):
     require(isinstance(kind, str) and kind in HANDLERS)
     timestamp(event.get("createdAt"))
     try:
-        return _apply_event(ctx, event, key, session_id, kind)
+        from .. import recovery
+
+        return recovery.deliver(
+            ctx, event, lambda: _apply_event(ctx, event, key, session_id, kind)
+        )
     except frappe.ValidationError:
         # Keep only a short-lived incident pointer outside the rolled-back ledger.
         frappe.cache.set_value(
@@ -164,8 +224,6 @@ def push(event: dict):
 
 
 def _apply_event(ctx, event, key, session_id, kind):
-    if not frappe.conf.field_sales_pilot and kind in ("checkin", "checkout"):
-        require(event["payload"].get("photo"), "Attendance requires a selfie")
     canonical = json.dumps(
         event, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
@@ -181,14 +239,33 @@ def _apply_event(ctx, event, key, session_id, kind):
             "Transaction ID conflict",
         )
         return {"reference": existing.reference}
+    # Replay legacy receipts before enforcing new evidence requirements. An unsent
+    # legacy transaction stays in the queue for review, never invent a GPS fix.
     payload = event["payload"]
+    if kind in ("checkin", "checkout"):
+        consistent(payload.get("photo"), "Attendance requires a selfie")
+    point = None
+    if kind in ("sale", "return", "payment", "order", "transfer"):
+        from ..access import gps
+
+        point = event.get("location")
+        consistent(
+            isinstance(point, dict),
+            "Missing transaction GPS. Preserve the original and contact your supervisor.",
+        )
+        lat, lng = gps(point)
     if kind == "checkin":
         chosen = payload.get("route")
         if chosen is not None or len(ctx.routes) > 1:
-            require(chosen in ctx.routes, "Choose one of your assigned routes before check-in.")
+            require(
+                chosen in ctx.routes,
+                "Choose one of your assigned routes before check-in.",
+            )
             ctx.route = chosen
-        require(not frappe.db.exists("Field Sales Session", {"active_agent": ctx.user}),
-                "Close the open shift first.")
+        require(
+            not frappe.db.exists("Field Sales Session", {"active_agent": ctx.user}),
+            "Close the open shift first.",
+        )
     details = {
         k: v
         for k, v in payload.items()
@@ -226,6 +303,10 @@ def _apply_event(ctx, event, key, session_id, kind):
     if kind not in ("checkin", "checkout"):
         operations.active_session(ctx, record)
     record.reference = HANDLERS[kind](ctx, payload, record)
+    if point is not None:
+        details = json.loads(record.details or "{}")
+        details.update(latitude=lat, longitude=lng, accuracy=point["accuracy"])
+        record.details = frappe.as_json(details)
     record.state = "Synced"
     record.save(ignore_permissions=True)
     if kind == "sale":
@@ -236,37 +317,27 @@ def _apply_event(ctx, event, key, session_id, kind):
 
 
 @frappe.whitelist(methods=["POST"])
-def verify_collection(id: str, status: str):
-    officer = authorized(ACCOUNTS)
-    _posting_ready(configuration())
-    row = frappe.get_doc("Cheque Register", identity(id), for_update=True)
-    require(row.method != "Cash" and officer != row.agent)
-    if status != row.state:
-        allowed = {
-            "Received": ["Pending deposit", "Cancelled"],
-            "Pending deposit": ["Deposited", "Cancelled"],
-            "Deposited": ["Cleared", "Bounced"],
-        }
-        if row.method in ("Bank", "Card"):
-            allowed = {"Received": ["Cleared", "Cancelled"]}
-        require(status in allowed.get(row.state, []), "Invalid collection transition")
-        if status == "Cleared":
-            require(not row.payment_entry)
-            pe = finance.receive(
-                configuration(),
-                row.customer,
-                cents(row.amount),
-                json.loads(row.allocations),
-                row.method,
-                row.cheque_no or row.name,
-                row.cheque_date or frappe.utils.today(),
-            )
-            row.payment_entry = pe.name
-            notifications.queue(row.collection_id, row.customer, "payment")
-        row.state = status
-        row.reviewed_by = officer
-        row.save(ignore_permissions=True)
-    return {"status": row.state, "reference": row.payment_entry or row.name}
+def verify_collection(
+    id: str, status: str, reference: str = "", prior: str = "", reason: str = ""
+):
+    from ..payments import verify
+
+    officer = (
+        authorized(MANAGER, ACCOUNTS)
+        if status == "Request review"
+        else authorized(ACCOUNTS)
+    )
+    settings = configuration()
+    _posting_ready(settings)
+    return verify(
+        settings,
+        officer,
+        identity(id),
+        status,
+        reference=reference,
+        prior=prior,
+        reason=reason,
+    )
 
 
 @frappe.whitelist(methods=["POST"])
@@ -290,7 +361,6 @@ def attendance(sessionId: str):
         filters=dict(
             session_id=day.name,
             agent=day.agent,
-            device=day.device,
             state="Synced",
             kind=["in", ["checkin", "checkout"]],
         ),
@@ -316,7 +386,7 @@ def attendance(sessionId: str):
 @frappe.whitelist(methods=["GET"])
 def dashboard():
     authorized(MANAGER, ACCOUNTS, STOCK)
-    roles = set(frappe.get_roles())
+    roles = set(session()["roles"])
     manager = bool(roles.intersection({MANAGER, "System Manager", "Sales Manager"}))
     finance_access = manager or ACCOUNTS in roles
     warehouse_access = manager or STOCK in roles
@@ -356,7 +426,12 @@ def dashboard():
             ):
                 result["incidents"].append(blocked)
             result["devices"].append(
-                dict(deviceId=d.name, user=d.agent, status=d.state, revision=str(d.modified))
+                dict(
+                    deviceId=d.name,
+                    user=d.agent,
+                    status=d.state,
+                    revision=str(d.modified),
+                )
             )
         for d in frappe.get_all(
             "Field Sales Session",
@@ -367,6 +442,8 @@ def dashboard():
                 "warehouse",
                 "started_at",
                 "ended_at",
+                "hr_sync",
+                "attendance_reference",
                 "state",
             ],
         ):
@@ -378,6 +455,8 @@ def dashboard():
                     warehouse=d.warehouse,
                     startedAt=d.started_at,
                     endedAt=d.ended_at,
+                    hrSync=d.hr_sync or "",
+                    attendanceReference=d.attendance_reference or "",
                     status=d.state,
                 )
             )
@@ -418,9 +497,14 @@ def dashboard():
 
         from ..access import assigned_routes
 
-        active_routes = {a.active_agent: a.route for a in frappe.get_all(
-            "Field Sales Session", filters={"active_agent": ["is", "set"]},
-            fields=["active_agent", "route"])}
+        active_routes = {
+            a.active_agent: a.route
+            for a in frappe.get_all(
+                "Field Sales Session",
+                filters={"active_agent": ["is", "set"]},
+                fields=["active_agent", "route"],
+            )
+        }
         counts = Counter(frappe.get_all("Field Route Stop", pluck="route"))
         for d in frappe.get_all(
             "Route Assignment",
@@ -520,7 +604,7 @@ def dashboard():
         for warehouse in vehicles:
             result["stock"].extend(
                 dict(warehouse=warehouse, sku=k, stock=v)
-                for k, v in catalog.inventory(warehouse).items()
+                for k, v in catalog.inventory(warehouse, physical=True).items()
             )
     return result
 
@@ -544,6 +628,18 @@ def approve_adjustment(sessionId: str, reason: str):
 
     manager = authorized(MANAGER, restricted=True)
     _posting_ready(configuration())
+    # New closing variances use one decision lock, including requests from older clients.
+    for row in frappe.get_all(
+        "Field Approval",
+        filters=dict(kind="stock_discrepancy", subject=identity(sessionId)),
+        fields=["name", "data"],
+    ):
+        if not json.loads(row.data).get("opening"):
+            return {
+                "reference": decide_request(row.name, "Approved", text(reason, 500))[
+                    "result"
+                ]
+            }
     return {"reference": correct(manager, sessionId, reason)}
 
 
@@ -586,8 +682,15 @@ def save_setup(values: dict, revision: str, discount: int, free: int):
 
 
 @frappe.whitelist(methods=["POST"])
-def assign_route(seller: str, vehicle: str, route: str, customers: list, create: int,
-                 additional: list | None = None, revision: str = ""):
+def assign_route(
+    seller: str,
+    vehicle: str,
+    route: str,
+    customers: list,
+    create: int,
+    additional: list | None = None,
+    revision: str = "",
+):
     from ..setup_sales import assign
 
     return assign(seller, vehicle, route, customers, create, additional, revision)

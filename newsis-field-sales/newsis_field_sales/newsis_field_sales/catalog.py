@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.utils import getdate, today
 from .access import cents, require
+from .policy import config
 
 
 def iso(stamp):
@@ -56,7 +57,59 @@ def credit(company, customers):
     }
 
 
-def inventory(warehouse, lock=False):
+def overdue_customers(company, customers):
+    if not customers:
+        return set()
+    return set(
+        frappe.get_all(
+            "Sales Invoice",
+            filters=dict(
+                company=company,
+                customer=["in", customers],
+                docstatus=1,
+                is_return=0,
+                currency="LKR",
+                outstanding_amount=[">", 0],
+                due_date=["<", today()],
+            ),
+            pluck="customer",
+            distinct=True,
+        )
+    )
+
+
+def locked_credit(company, customer):
+    """Read current credit after locking Customer, even with an older transaction snapshot."""
+    limit = frappe.db.get_value(
+        "Customer Credit Limit",
+        dict(company=company, parenttype="Customer", parent=customer),
+        "credit_limit",
+        for_update=True,
+    )
+    invoices = frappe.db.get_values(
+        "Sales Invoice",
+        dict(
+            company=company,
+            customer=customer,
+            docstatus=1,
+            currency="LKR",
+            outstanding_amount=[">", 0],
+        ),
+        ["outstanding_amount", "is_return", "due_date"],
+        order_by="name",
+        as_dict=True,
+        for_update=True,
+    )
+    day = getdate(today())
+    overdue = any(
+        not row.is_return and row.due_date and getdate(row.due_date) < day
+        for row in invoices
+    )
+    return cents(limit), sum(cents(row.outstanding_amount) for row in invoices), overdue
+
+
+def inventory(warehouse, lock=False, *, physical=False):
+    """A submitted order reserves availability but never changes the physical count."""
     table = frappe.qb.DocType("Bin")
     query = (
         frappe.qb.from_(table)
@@ -75,32 +128,54 @@ def inventory(warehouse, lock=False):
         .orderby(table.name)
     )
     bins = (query.for_update() if lock else query).run(as_dict=True)
+    if physical:
+        return {b.item_code: int(b.actual_qty) for b in bins}
     return {
-        b.item_code: max(
-            0,
-            int(
-                b.actual_qty
-                - max(
-                    b.reserved_stock or 0,
-                    sum(
-                        b.get(k) or 0
-                        for k in (
-                            "reserved_qty",
-                            "reserved_qty_for_production",
-                            "reserved_qty_for_sub_contract",
-                            "reserved_qty_for_production_plan",
-                        )
-                    ),
-                )
-            ),
+        b.item_code: int(
+            b.actual_qty
+            - max(
+                b.reserved_stock or 0,
+                sum(
+                    b.get(k) or 0
+                    for k in (
+                        "reserved_qty",
+                        "reserved_qty_for_production",
+                        "reserved_qty_for_sub_contract",
+                        "reserved_qty_for_production_plan",
+                    )
+                ),
+            )
         )
         for b in bins
     }
 
 
+def sales_tax(company):
+    """Preview additive default ERP tax only. Inclusive taxes are already in the rate."""
+    template = frappe.db.get_value(
+        "Sales Taxes and Charges Template",
+        dict(company=company, is_default=1, disabled=0),
+    )
+    if not template:
+        return 0
+    rows = frappe.get_all(
+        "Sales Taxes and Charges",
+        filters=dict(parent=template, parenttype="Sales Taxes and Charges Template"),
+        fields=["rate", "charge_type", "included_in_print_rate"],
+    )
+    if any(row.charge_type != "On Net Total" or row.rate < 0 for row in rows):
+        return (
+            0  # ERPNext checks the exact total before posting more complex templates.
+        )
+    return sum(cents(row.rate) for row in rows if not row.included_in_print_rate)
+
+
 def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
-    stock = inventory(ctx.warehouse, lock)
+    stock = inventory(ctx.warehouse, lock, physical=True)
     settings = ctx.settings
+    rules = config()
+    discounts, issues = rules.get("discountLimits", {}), rules.get("freeLimits", {})
+    taxes = sales_tax(settings.company)
     require(
         frappe.db.exists(
             "Price List",
@@ -125,6 +200,7 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
             "has_variants",
             "has_batch_no",
             "has_serial_no",
+            "max_discount",
             "end_of_life",
         ],
         order_by="name",
@@ -168,7 +244,9 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
     if full:
         for pack in frappe.get_all(
             "UOM Conversion Detail",
-            filters=dict(parenttype="Item", parent=["in", names], uom=["in", ["Case", "CS"]]),
+            filters=dict(
+                parenttype="Item", parent=["in", names], uom=["in", ["Case", "CS"]]
+            ),
             fields=["parent", "conversion_factor"],
         ):
             packs[pack.parent].add(pack.conversion_factor)
@@ -188,12 +266,15 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
             if candidate.uom == item.stock_uom:
                 offers[candidate.customer or ""].append(candidate)
         rates = {
-            buyer: 0 if len(active) > 1 and active[0].valid_from == active[1].valid_from
+            buyer: 0
+            if len(active) > 1 and active[0].valid_from == active[1].valid_from
             else max(0, cents(active[0].price_list_rate))
             for buyer, active in offers.items()
         }
         price = rates.get(customer, rates.get("", 0))
-        personal = {name: rate for name, rate in rates.items() if name and name in assigned}
+        personal = {
+            name: rate for name, rate in rates.items() if name and name in assigned
+        }
         eligible = bool(
             (price or any(personal.values()))
             and item.is_stock_item
@@ -213,13 +294,22 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
             stock=stock.get(item.name, 0),
             price=price,
             discountBps=0,
-            taxBps=0,
+            taxBps=taxes,
         )
         if full:
+            limit = discounts.get(
+                item.name, 0 if discounts else settings.max_discount_bps or 0
+            )
+            if item.max_discount:
+                limit = min(limit, cents(item.max_discount))
+            free_limit = issues.get(
+                item.name, 0 if issues or not settings.free_issue_allowed else 100000
+            )
             row.update(
                 catalogOnly=not eligible,
-                maxDiscountBps=(settings.max_discount_bps or 0) if eligible else 0,
-                freeIssueAllowed=bool(eligible and settings.free_issue_allowed),
+                maxDiscountBps=limit if eligible else 0,
+                freeIssueAllowed=bool(eligible and free_limit > 0),
+                freeLimit=free_limit if eligible else 0,
             )
         if item.image and item.image.startswith("/files/"):
             row["image"] = item.image
@@ -303,6 +393,16 @@ def customers(ctx, full, read_only=False):
     )
     due = {} if read_only else balances(ctx.settings.company, list(records))
     limits = {} if read_only else credit(ctx.settings.company, list(records))
+    overdue = (
+        overdue_customers(ctx.settings.company, list(records))
+        if full and not read_only
+        else set()
+    )
+    reviews = {}
+    if full and not read_only:
+        from .sales_approval import progress
+
+        reviews = progress(ctx, list(records))
     entries = []
     for stop in stops:
         doc = records.get(stop.customer)
@@ -317,6 +417,11 @@ def customers(ctx, full, read_only=False):
             outstanding=due.get(stop.customer, 0),
         )
         if full:
+            entry.update(
+                creditApproved=limits.get(stop.customer, 0) > 0,
+                overdue=stop.customer in overdue,
+                saleReviews=reviews.get(stop.customer, []),
+            )
             person = contacts.get(doc.customer_primary_contact, frappe._dict())
             address = addresses.get(doc.customer_primary_address, frappe._dict())
             formatted = ", ".join(
@@ -555,9 +660,11 @@ def _offline_images(items):
 
 def download(ctx, full=False, read_only=False):
     directory = customers(ctx, full, read_only)
-    products = catalogue(ctx, full=full, assigned=(
-        [c["id"] for c in directory] if full and not read_only else ()
-    ))
+    products = catalogue(
+        ctx,
+        full=full,
+        assigned=([c["id"] for c in directory] if full and not read_only else ()),
+    )
     if full:
         _offline_images(products)
     return dict(

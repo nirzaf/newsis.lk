@@ -1,0 +1,22 @@
+{
+ "doctype": "DocType",
+ "name": "Field Pending Upload",
+ "module": "Field Sales",
+ "autoname": "field:event_id",
+ "engine": "InnoDB",
+ "modified": "2026-12-24 00:00:00.000000",
+ "permissions": [],
+ "field_order": [
+  "event_id", "agent", "device", "source_device", "fingerprint", "sealed_event", "review", "state"
+ ],
+ "fields": [
+  {"fieldname":"event_id","label":"Event ID","fieldtype":"Data","reqd":1,"unique":1},
+  {"fieldname":"agent","label":"Agent","fieldtype":"Link","options":"User","reqd":1,"search_index":1},
+  {"fieldname":"device","label":"Approved device","fieldtype":"Link","options":"Registered Mobile Device","reqd":1,"search_index":1},
+  {"fieldname":"source_device","label":"Original device","fieldtype":"Link","options":"Registered Mobile Device","reqd":1},
+  {"fieldname":"fingerprint","label":"Event fingerprint","fieldtype":"Data","reqd":1},
+  {"fieldname":"sealed_event","label":"Encrypted event","fieldtype":"Long Text","hidden":1,"no_copy":1},
+  {"fieldname":"review","label":"Approval reference","fieldtype":"Data"},
+  {"fieldname":"state","label":"State","fieldtype":"Select","options":"Saved\nPending\nApproved\nRejected","reqd":1}
+ ]
+}

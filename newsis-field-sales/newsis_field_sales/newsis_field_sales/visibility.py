@@ -39,7 +39,8 @@ def scope(user):
 def allowed(doc, user=None, permission_type=None, **kwargs):
     names = scope(user)
     if names is None:
-        return None
+        # Let native ERP role and document permissions decide for non-field users.
+        return True
     if doc.doctype == "Customer":
         return doc.name in names
     return doc.customer in names and doc.company == frappe.db.get_single_value(

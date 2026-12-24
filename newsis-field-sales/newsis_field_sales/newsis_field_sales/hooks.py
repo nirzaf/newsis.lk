@@ -7,7 +7,21 @@ app_license = "Proprietary"
 required_apps = ["erpnext"]
 after_install = "newsis_field_sales.install.configure_roles"
 after_migrate = "newsis_field_sales.install.configure_roles"
-scheduler_events = {"hourly": ["newsis_field_sales.notifications.retry_pending"]}
+scheduler_events = {
+    "hourly": [
+        "newsis_field_sales.notifications.retry_pending",
+        "newsis_field_sales.attendance.sync_hr",
+    ],
+    "daily": [
+        "newsis_field_sales.attendance.expire_evidence",
+        "newsis_field_sales.payments.deposit_reminders",
+    ],
+    "cron": {"*/5 * * * *": ["newsis_field_sales.reporting.send_daily_reports"]},
+}
+extend_doctype_class = {
+    "Sales Invoice": ["newsis_field_sales.sales_approval.FieldCredit"],
+    "Sales Order": ["newsis_field_sales.sales_approval.FieldCredit"],
+}
 permission_query_conditions = {
     "Customer": "newsis_field_sales.visibility.customers",
     "Sales Invoice": "newsis_field_sales.visibility.invoices",

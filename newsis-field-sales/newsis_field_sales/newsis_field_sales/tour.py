@@ -67,3 +67,84 @@ def record_attendance(ctx, payload: dict, record, *, started_at: str | None = No
         )
         details.update(qrVerified=True, qrScannedAt=proof["scannedAt"])
     record.details = json.dumps(details)
+
+
+def route_permissions(ctx):
+    """One current-session visit grant never confers sales or account access."""
+    import frappe
+
+    allowed = dict(approvedVisits=[])
+    day = frappe.db.get_value(
+        "Field Sales Session",
+        dict(active_agent=ctx.user, state="Open", route=ctx.route),
+        ["name", "creation", "device"],
+        as_dict=True,
+    )
+    if not day or day.device != ctx.device:
+        return allowed
+    reviews = frappe.get_all(
+        "Field Approval",
+        filters=dict(
+            requester=ctx.user,
+            state="Approved",
+            creation=[">=", day.creation],
+            kind=["in", ["out_of_route", "route_change"]],
+        ),
+        fields=["subject", "kind", "data"],
+        order_by="modified desc",
+    )
+    visited = (
+        set(
+            frappe.get_all(
+                "Customer Visit", filters=dict(workday=day.name), pluck="customer"
+            )
+        )
+        if reviews
+        else set()
+    )
+    for row in reviews:
+        data = json.loads(row.data)
+        if data.get("session") != day.name:
+            continue
+        if row.kind == "route_change":
+            if row.subject == ctx.route and "routeSwitch" not in allowed:
+                allowed["routeSwitch"] = {
+                    "sessionId": day.name,
+                    "from": data["route"],
+                    "to": ctx.route,
+                }
+        elif data["route"] == ctx.route and row.subject not in visited:
+            allowed["approvedVisits"].append(row.subject)
+            visited.add(row.subject)
+    return allowed
+
+
+def verify_sequence(ctx, record, payload, shop: str):
+    import frappe
+
+    stops = frappe.qb.DocType("Field Route Stop")
+    customer = frappe.qb.DocType("Customer")
+    ranked = (
+        frappe.qb.from_(stops)
+        .join(customer)
+        .on(stops.customer == customer.name)
+        .where((stops.route == ctx.route) & (customer.disabled == 0))
+        .select(stops.customer.as_("id"))
+        .orderby(stops.shop_name)
+        .run(as_dict=True)
+    )
+    visited = set(
+        frappe.get_all(
+            "Customer Visit", filters=dict(workday=record.session_id), pluck="customer"
+        )
+    )
+    expected = next(
+        (c["id"] for c in ordered_customers(ctx, ranked) if c["id"] not in visited),
+        None,
+    )
+    if expected and expected != shop:
+        require(
+            isinstance(payload.get("sequenceReason"), str)
+            and payload["sequenceReason"].strip(),
+            "Explain why you changed the visit sequence",
+        )

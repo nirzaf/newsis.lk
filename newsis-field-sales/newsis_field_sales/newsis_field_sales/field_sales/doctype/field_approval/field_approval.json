@@ -1,0 +1,85 @@
+{
+ "doctype": "DocType",
+ "name": "Field Approval",
+ "module": "Field Sales",
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "request_id",
+   "label": "Request Id",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "Kind",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "subject",
+   "label": "Subject",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "requester",
+   "label": "Requester",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "data",
+   "label": "Data",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "state",
+   "label": "State",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "Reviewer",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "resolution",
+   "label": "Resolution",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "result",
+   "label": "Result",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "history",
+   "label": "History",
+   "fieldtype": "Long Text"
+  }
+ ],
+ "field_order": [
+  "request_id",
+  "kind",
+  "subject",
+  "requester",
+  "reason",
+  "data",
+  "state",
+  "reviewer",
+  "resolution",
+  "result",
+  "history"
+ ],
+ "engine": "InnoDB",
+ "modified": "2026-12-24 00:00:00.000000",
+ "autoname": "field:request_id"
+}
