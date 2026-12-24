@@ -8,8 +8,8 @@ Choose the right workspace before handling orders. Every employee needs an indiv
 | --- | --- | --- |
 | [NEWSIS.lk shop](https://newsis.lk/lk/store) | Customers and support | Sri Lankan catalogue and LKR prices |
 | [QTS Commerce Admin](https://admin.newsis.lk/app/guides) | Invited commerce staff | **Guides** and the tasks permitted for your account |
-| [ERPNext staff login](https://portal.newsis.lk/login) | Named ERP users | [Staff portal](https://portal.newsis.lk/newsis) and assigned areas |
-| [ERPNext administration](https://erp.newsis.lk/login) | The built-in Administrator | Correct company before any changes |
+| [ERPNext staff login](https://portal.newsis.lk/login) | Staff and other named ERP users | [Staff portal](https://portal.newsis.lk/newsis) and assigned areas |
+| [ERPNext administration](https://erp.newsis.lk/login) | Built-in Administrator and the designated System Manager | Correct company before any changes |
 | [Field Sales training](https://saledemo.newsis.lk) | Learners and authorised trainers | Training or sample route |
 | [Field Sales production](https://sales.newsis.lk) | Administrator under the recorded rollout | Live dashboard only. Never practise here. |
 
