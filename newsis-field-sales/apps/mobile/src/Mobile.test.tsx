@@ -287,6 +287,29 @@ it("resumes an open sale from Home and offers the visit after a new invoice", as
 	expect(screen.queryByText("Record visit outcome")).toBeNull();
 });
 
+it("uses imported locality suffixes offline and prefers a recorded city", () => {
+	mount(true, ({ customers }) => {
+		customers[0].name = "Shop - Branch - New Town";
+		delete customers[0].area;
+		customers[1].name = "Store - NEW TOWN";
+		customers[1].area = " ";
+		customers[2].name = "Pharmacy - New Town";
+		customers[2].area = "Kandy";
+		customers[3].name = "Rose-Studio";
+		delete customers[3].area;
+	});
+	click(/^Sell$/);
+	const area = screen.getByRole("combobox", { name: "Area" });
+	fireEvent.change(area, { target: { value: "city:new town" } });
+	expect(button(/Shop - Branch/)).toBeTruthy();
+	expect(button(/Store - NEW TOWN/)).toBeTruthy();
+	expect(screen.queryByText("Pharmacy - New Town")).toBeNull();
+	fireEvent.change(area, { target: { value: "city:kandy" } });
+	expect(button(/Pharmacy - New Town/)).toBeTruthy();
+	fireEvent.change(area, { target: { value: "city:" } });
+	expect(button(/Rose-Studio/)).toBeTruthy();
+});
+
 it("groups city variants, keeps old records accessible and filters counts by area", () => {
 	mount(true, ({ customers }) => {
 		customers[0].area = "  New   Town ";

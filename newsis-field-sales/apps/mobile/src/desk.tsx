@@ -395,7 +395,10 @@ export function invoiceStatus(i: Invoice) {
 }
 
 function areaName(customer: Customer) {
-	return customer.area?.trim().replace(/\s+/g, " ") ?? "";
+	// Imported stops use "Shop name - Locality", including in older offline routes.
+	const separator = customer.name.lastIndexOf(" - ");
+	const locality = separator > 0 ? customer.name.slice(separator + 3) : "";
+	return (customer.area?.trim() || locality.trim()).replace(/\s+/g, " ");
 }
 
 export function useCustomerSearch(label: string) {
