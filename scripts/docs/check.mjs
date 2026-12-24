@@ -22,7 +22,8 @@ globalThis.window = dom.window
 globalThis.document = dom.window.document
 const { default: mermaid } = await import('mermaid')
 mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
-for (const file of files(root, /\.md$/)) {
+// The SEO pages follow the same rules, except for the handbook's footer.
+for (const file of [...files(root, /\.md$/), ...files(resolve('docs/seo'), /\.md$/)]) {
   const document = JSDOM.fragment(marked.parse(read(file)))
   assert.equal(document.querySelectorAll('h1').length, 1, file)
   for (const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
@@ -40,7 +41,7 @@ for (const file of files(root, /\.md$/)) {
 
 for (const [file, document] of docs) {
   const nav = [...document.querySelectorAll('a')].map(a => a.textContent)
-  for (const label of ['← Previous', 'Next ·', 'Back to User Guide', 'Back to Release Notes']) {
+  if (file.startsWith(root)) for (const label of ['← Previous', 'Next ·', 'Back to User Guide', 'Back to Release Notes']) {
     assert(nav.some(text => text.startsWith(label)), file + ' missing ' + label)
   }
   for (const el of document.querySelectorAll('a, img')) {

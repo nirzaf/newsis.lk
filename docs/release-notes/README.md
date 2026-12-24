@@ -15,6 +15,7 @@ Start with the [guide for your job](user-guide/roles/README.md). If you are help
 | Pack units and catalogue publication | [Product checklist](user-guide/04-product-management/README.md) |
 | Field Sales 1.2 and Frappe app 0.3.0 | [Check your workspace](user-guide/15-field-sales/README.md) |
 | Checkout stock checks and finance review | [Order processing](user-guide/08-order-management/README.md) and [cash matching](user-guide/09-payment-management/README.md) |
+| Search engines, AI assistants and list pages in the shop | [Search and AI discovery](../seo/README.md) and [its open points](../seo/implementation-checklist.md) |
 | Automatic delivery from main | [Release and recovery](user-guide/18-maintenance-and-backup/README.md) |
 
 ## Before you begin

@@ -11,7 +11,7 @@ export const sorts = [
   ["low", "Price low to high"], ["high", "Price high to low"],
 ]
 
-// Named fields keep ERP metadata out of the page and halve its size. A card needs nothing else.
+// Named fields keep ERP metadata out of the page and the response smaller. A card needs nothing else.
 export const LISTING_FIELDS =
   "id,title,handle,thumbnail,images.id,images.url,variants.id,variants.title,variants.thumbnail,*variants.images,*variants.calculated_price,variants.inventory_quantity,variants.manage_inventory,variants.allow_backorder"
 
