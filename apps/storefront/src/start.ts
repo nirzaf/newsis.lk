@@ -1,11 +1,12 @@
+import { CACHE, PRIVATE_PATH } from "@/lib/seo/config"
 import { renderProductMarkdown } from "@/lib/utils/product-markdown"
 import { createMiddleware, createStart } from "@tanstack/react-start"
 
 const PRODUCT_PATH = /^\/([a-z]{2})\/products\/([^/.]+)\/?$/
 
 const agentDiscoveryMiddleware = createMiddleware().server(async ({ next, request }) => {
+  const { pathname } = new URL(request.url)
   if (request.method === "GET") {
-    const { pathname } = new URL(request.url)
     const productMatch = pathname.match(PRODUCT_PATH)
     if (productMatch && request.headers.get("accept")?.includes("text/markdown")) {
       return renderProductMarkdown(request, productMatch[1], productMatch[2])
@@ -13,8 +14,15 @@ const agentDiscoveryMiddleware = createMiddleware().server(async ({ next, reques
   }
 
   const result = await next()
-  if (result.response.headers.get("content-type")?.includes("text/html")) {
-    result.response.headers.append("Link", '</.well-known/ucp>; rel="ucp"')
+  const { headers, status } = result.response
+  if (PRIVATE_PATH.test(pathname)) {
+    headers.set("X-Robots-Tag", "noindex, nofollow")
+    headers.set("Cache-Control", CACHE.none)
+  }
+  if (headers.get("content-type")?.includes("text/html")) {
+    headers.append("Link", '</.well-known/ucp>; rel="ucp"')
+    // An outage or a missing page must not outlive its cause in any cache.
+    if (status >= 400) headers.set("Cache-Control", CACHE.none)
   }
   return result
 })
