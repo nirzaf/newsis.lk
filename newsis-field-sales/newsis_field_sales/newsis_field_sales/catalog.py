@@ -98,7 +98,7 @@ def inventory(warehouse, lock=False):
     }
 
 
-def catalogue(ctx, lock=False, customer=None, full=True):
+def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
     stock = inventory(ctx.warehouse, lock)
     settings = ctx.settings
     require(
@@ -133,6 +133,7 @@ def catalogue(ctx, lock=False, customer=None, full=True):
         return []
     names = [i.name for i in items]
     prices = defaultdict(list)
+    assigned = set(assigned)
     current = getdate(today())
     for row in frappe.get_all(
         "Item Price",
@@ -152,7 +153,7 @@ def catalogue(ctx, lock=False, customer=None, full=True):
         order_by="valid_from desc",
     ):
         if (
-            (row.customer and row.customer != customer)
+            (row.customer and row.customer != customer and row.customer not in assigned)
             or row.batch_no
             or (row.packing_unit or 0) > 1
         ):
@@ -162,6 +163,15 @@ def catalogue(ctx, lock=False, customer=None, full=True):
         ):
             continue
         prices[row.item_code].append(row)
+    # Offer CS entry only for an unambiguous integer conversion into stock pieces.
+    packs = defaultdict(set)
+    if full:
+        for pack in frappe.get_all(
+            "UOM Conversion Detail",
+            filters=dict(parenttype="Item", parent=["in", names], uom=["in", ["Case", "CS"]]),
+            fields=["parent", "conversion_factor"],
+        ):
+            packs[pack.parent].add(pack.conversion_factor)
     barcodes = {
         b.parent: b.barcode
         for b in frappe.get_all(
@@ -173,14 +183,19 @@ def catalogue(ctx, lock=False, customer=None, full=True):
     }
     rows = []
     for item in items:
-        active = [p for p in prices[item.name] if p.uom == item.stock_uom]
-        active = [p for p in active if p.customer] or active
-        ambiguous = len(active) > 1 and active[0].valid_from == active[1].valid_from
-        price = (
-            max(0, cents(active[0].price_list_rate)) if active and not ambiguous else 0
-        )
+        offers = defaultdict(list)
+        for candidate in prices[item.name]:
+            if candidate.uom == item.stock_uom:
+                offers[candidate.customer or ""].append(candidate)
+        rates = {
+            buyer: 0 if len(active) > 1 and active[0].valid_from == active[1].valid_from
+            else max(0, cents(active[0].price_list_rate))
+            for buyer, active in offers.items()
+        }
+        price = rates.get(customer, rates.get("", 0))
+        personal = {name: rate for name, rate in rates.items() if name and name in assigned}
         eligible = bool(
-            price
+            (price or any(personal.values()))
             and item.is_stock_item
             and not item.has_variants
             and not item.has_batch_no
@@ -208,6 +223,12 @@ def catalogue(ctx, lock=False, customer=None, full=True):
             )
         if item.image and item.image.startswith("/files/"):
             row["image"] = item.image
+        if eligible and personal:
+            row["customerPrices"] = personal
+        if eligible and len(packs[item.name]) == 1:
+            size = next(iter(packs[item.name]))
+            if size and 1 < size <= 100000 and int(size) == size:
+                row["caseSize"] = int(size)
         if item.name in barcodes:
             row["barcode"] = barcodes[item.name]
         rows.append(row)
@@ -382,6 +403,7 @@ def history(ctx, active, full):
             "grand_total",
             "rounded_total",
             "outstanding_amount",
+            "due_date",
             "selling_price_list",
             "update_stock",
         ],
@@ -484,6 +506,8 @@ def history(ctx, active, full):
         )
         if full:
             entry["outstanding"] = outstanding
+            if row.due_date:
+                entry["dueDate"] = str(row.due_date)
             entry["returnEligible"] = bool(
                 row.name in eligible
                 and row.update_stock
@@ -531,7 +555,9 @@ def _offline_images(items):
 
 def download(ctx, full=False, read_only=False):
     directory = customers(ctx, full, read_only)
-    products = catalogue(ctx, full=full)
+    products = catalogue(ctx, full=full, assigned=(
+        [c["id"] for c in directory] if full and not read_only else ()
+    ))
     if full:
         _offline_images(products)
     return dict(

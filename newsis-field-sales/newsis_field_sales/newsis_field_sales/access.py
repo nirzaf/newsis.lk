@@ -20,6 +20,17 @@ def require(condition, message="Invalid field sales request"):
         raise frappe.ValidationError(_(message))
 
 
+class FieldConflict(frappe.ValidationError):
+    """Retry the same event only after a supervisor reviews the stale snapshot."""
+
+    http_status_code = 409
+
+
+def consistent(condition, message):
+    if not condition:
+        raise FieldConflict(_(message))
+
+
 def authorized(*roles, restricted=False):
     user = frappe.session.user
     if not user or user == "Guest":

@@ -66,6 +66,11 @@ export class FieldStore {
         )
         // Saved demo routes never download updates. Only backfill the built-in shops.
         if (this.session.demo) {
+          state.policy = sample().policy
+          for (const p of sample().products) {
+            const item = state.products.find((i) => i.sku === p.sku)
+            if (item && p.caseSize) item.caseSize = p.caseSize
+          }
           for (const shop of sample().customers) {
             const current = state.customers.find((c) => c.id === shop.id)
             if (current) current.area ??= shop.area
@@ -114,7 +119,10 @@ export class FieldStore {
   dispatch = <K extends Kind>(type: K, payload: Payloads[K]) =>
     this.serial(async () => {
       if (type === 'checkin' && (this.data.state.routes?.length ?? 0) > 1)
-        requireRule((payload as Payloads['checkin']).route === this.data.state.route, 'Confirm today’s route again.')
+        requireRule(
+          (payload as Payloads['checkin']).route === this.data.state.route,
+          'Confirm today’s route again.',
+        )
       const event = newEvent(this.data.state, type, payload)
       const state = apply(this.data.state, event)
       await this.write(
@@ -125,21 +133,85 @@ export class FieldStore {
     })
   chooseRoute = (name: string) =>
     this.serial(async () => {
-      const {state, queue} = this.data
-      requireRule(!state.sessionId && state.routes?.includes(name), 'Choose an assigned route before check-in.')
+      const { state, queue } = this.data
+      requireRule(
+        !state.sessionId && state.routes?.includes(name),
+        'Choose an assigned route before check-in.',
+      )
       if (name === state.route) return
-      requireRule(!state.draft && queue.every(q => q.status === 'Synced'), 'Finish your draft and sync all work before changing routes.')
+      requireRule(
+        !state.draft && queue.every((q) => q.status === 'Synced'),
+        'Finish your draft and sync all work before changing routes.',
+      )
       requireRule(navigator.onLine, 'Connect to load another route.')
       const fresh = setup(await download(this.session, name), this.session.deviceId)
-      requireRule(fresh.route === name && fresh.user === state.user && fresh.warehouse === state.warehouse &&
-        fresh.salesperson === state.salesperson, 'Assignment changed. Refresh and try again.')
-      await this.write({...this.data, state: {...fresh, events:state.events}, lastSync:Date.now()})
+      requireRule(
+        fresh.route === name &&
+          fresh.user === state.user &&
+          fresh.warehouse === state.warehouse &&
+          fresh.salesperson === state.salesperson,
+        'Assignment changed. Refresh and try again.',
+      )
+      await this.write({ ...this.data, state: { ...fresh, events: state.events }, lastSync: Date.now() })
       this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
     this.serial(() => {
       requireRule(!this.data.state.readOnly, 'Posting disabled')
       return this.write({ ...this.data, state: { ...this.data.state, draft } })
+    })
+  recoverDraft = (restore: boolean) =>
+    this.serial(async () => {
+      const { state } = this.data
+      requireRule(
+        !state.readOnly &&
+          state.sessionId &&
+          state.policy?.recovery &&
+          !this.session.demo &&
+          navigator.onLine,
+        'An active, approved device and online support authorisation are required',
+      )
+      // Ask ERPNext again. A cached grant cannot authorise offline recovery.
+      const current = await download(this.session, state.route)
+      requireRule(
+        current.policy?.recovery &&
+          !current.readOnly &&
+          current.user === state.user &&
+          current.route === state.route &&
+          current.warehouse === state.warehouse &&
+          current.salesperson === state.salesperson,
+        'Support access has changed. Contact your administrator.',
+      )
+      const lastEvent = state.events.at(-1)?.id
+      requireRule(lastEvent, 'Check in first')
+      if (!restore) {
+        requireRule(state.draft?.lines.length, 'Save a cart first')
+        const recovery = {
+          draft: structuredClone(state.draft),
+          createdAt: Date.now(),
+          sessionId: state.sessionId,
+          route: state.route,
+          lastEvent,
+        }
+        await this.write({ ...this.data, state: { ...state, recovery } })
+        return
+      }
+      const { recovery } = state
+      requireRule(
+        !state.draft &&
+          recovery &&
+          recovery.route === state.route &&
+          recovery.lastEvent === lastEvent &&
+          recovery.sessionId === state.sessionId,
+        'Start with an empty cart in the original shift',
+      )
+      const draft = recovery.draft
+      requireRule(
+        state.customers.some((c) => c.id === draft.customerId),
+        'Original outlet is unavailable',
+      )
+      await this.write({ ...this.data, state: { ...state, draft, recovery: undefined } })
+      return draft
     })
   async refresh() {
     if (this.browser) return
@@ -189,7 +261,11 @@ export class FieldStore {
       for (const entry of this.data.queue) {
         const row = entry as QueueRow & { retryAt?: number; attempts?: number }
         if (row.status === 'Synced') continue
-        if (!manual && (row.status === 'Failed' || (row.retryAt ?? 0) > Date.now())) break
+        if (
+          !manual &&
+          (row.status === 'Failed' || row.status === 'Conflict' || (row.retryAt ?? 0) > Date.now())
+        )
+          break
         const event = this.data.state.events.find((e) => e.id === row.id)
         requireRule(event, 'Transaction payload unavailable. Contact support.')
         const change = (patch: Partial<typeof row>) =>
@@ -209,7 +285,7 @@ export class FieldStore {
           const permanent = e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code)
           const attempts = (row.attempts ?? 0) + 1
           await change({
-            status: permanent ? 'Failed' : 'Pending',
+            status: e instanceof ApiError && e.code === 409 ? 'Conflict' : permanent ? 'Failed' : 'Pending',
             error: e instanceof ApiError ? e.message : 'Network unavailable. Retry scheduled.',
             attempts,
             retryAt: Date.now() + Math.min(900000, 2000 * 2 ** Math.min(attempts, 9)) + Math.random() * 1500,
@@ -256,12 +332,19 @@ export class FieldStore {
       const aliases = (ids: string[]) => new Map(ids.map((id) => [references.get(id) ?? id, id]))
       const customers = aliases(current.customers.map((c) => c.id))
       const invoices = aliases(current.invoices.map((i) => i.id))
+      for (const product of updated.products) {
+        if (product.customerPrices)
+          product.customerPrices = Object.fromEntries(
+            Object.entries(product.customerPrices).map(([id, price]) => [customers.get(id) ?? id, price]),
+          )
+      }
       for (const shop of updated.customers) shop.id = customers.get(shop.id) ?? shop.id
       for (const invoice of updated.invoices) {
         invoice.customerId = customers.get(invoice.customerId) ?? invoice.customerId
         invoice.id = invoices.get(invoice.id) ?? invoice.id
       }
       updated.sessionId = current.sessionId
+      if (updated.policy?.recovery) updated.recovery = current.recovery
     }
     await this.serial(async () => {
       if (snapshot.version !== this.data.version || !this.data.queue.every((q) => q.status === 'Synced'))

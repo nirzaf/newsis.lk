@@ -15,7 +15,7 @@ import {
 	useDesk,
 	when,
 } from "./desk";
-import { Photo } from "./Capture";
+import { usePayments } from "./PaymentFields";
 
 export function allocate(
 	invoices: Invoice[],
@@ -37,18 +37,10 @@ export function allocate(
 }
 
 export function Collections({ initial }: { initial?: string }) {
-	const { state, run, dispatch, done, go } = useDesk();
+	const { state, run, dispatch, done, go, busy, queue } = useDesk();
 	const [customerId, select] = useState(initial ?? "");
-	const [method, methodChange] =
-		useState<Payloads["payment"]["method"]>("Cash");
 	const [selection, setSelection] = useState<Record<string, string>>({});
 	const [advance, setAdvance] = useState("");
-	const [bank, setBank] = useState("");
-	const [branch, setBranch] = useState("");
-	const [chequeNo, setChequeNo] = useState("");
-	const [chequeDate, setChequeDate] = useState("");
-	const [photo, setPhoto] = useState("");
-	const [backPhoto, setBackPhoto] = useState("");
 	const customer = state.customers.find((c) => c.id === customerId);
 	const invoices = state.invoices.filter(
 		(i) => i.customerId === customerId && balance(i) > 0,
@@ -59,24 +51,17 @@ export function Collections({ initial }: { initial?: string }) {
 	const allocated = allocate(invoices, selection);
 	const extra = advance ? cents(advance) : 0;
 	const amount = (allocated?.total ?? 0) + (extra ?? 0);
-	const noncash = method !== "Cash";
-	const cheque = method === "Cheque";
+	const { fields, lines, needs, split, reset } = usePayments(amount, false);
+	const method = split ? "Split" : lines[0].method;
 	const canSubmit =
 		customer &&
 		allocated &&
+		allocated.allocations.length <= 100 &&
 		extra !== null &&
+		(!split || !extra) &&
 		Number.isSafeInteger(amount) &&
 		amount > 0 &&
-		(!noncash || (photo && bank.trim())) &&
-		(!cheque || (branch.trim() && chequeNo.trim() && chequeDate && backPhoto));
-	function resetEvidence() {
-		setBank("");
-		setBranch("");
-		setChequeNo("");
-		setChequeDate("");
-		setPhoto("");
-		setBackPhoto("");
-	}
+		!needs.length;
 	return (
 		<>
 			<Title
@@ -96,7 +81,7 @@ export function Collections({ initial }: { initial?: string }) {
 							select(id);
 							setSelection({});
 							setAdvance("");
-							resetEvidence();
+							reset();
 						}}
 					/>
 					{customer && (
@@ -104,33 +89,25 @@ export function Collections({ initial }: { initial?: string }) {
 							className="nf-stack"
 							onSubmit={(e) => {
 								e.preventDefault();
-								if (!canSubmit || !allocated) return;
+								if (!canSubmit || !allocated || busy) return;
 								if (
 									!window.confirm(
-										`Record ${money(amount)} for ${customer.name} by ${method.toLowerCase()}?`,
+										`Record ${money(amount)} for ${customer.name} by ${lines.map((l) => l.method + " " + money(l.amount)).join(" + ")}?`,
 									)
 								)
 									return;
 								run(async () => {
 									const event = await dispatch("payment", {
 										customerId,
-										method,
 										allocations: allocated.allocations,
-										amount,
-										...(noncash ? { bank: bank.trim(), photo } : {}),
-										...(cheque
-											? {
-													branch: branch.trim(),
-													chequeNo: chequeNo.trim(),
-													chequeDate,
-													backPhoto,
-												}
-											: {}),
+										...(split
+											? { method: "Split" as const, amount, payments: lines }
+											: lines[0]),
 									});
 									done(
-										noncash
+										method !== "Cash"
 											? "Payment recorded for verification."
-											: "Cash collection saved.",
+											: "Cash collection saved. Pending ERPNext confirmation.",
 										"Receipt",
 										event.id,
 										true,
@@ -140,6 +117,21 @@ export function Collections({ initial }: { initial?: string }) {
 						>
 							<div className="nf-card nf-stack">
 								<h2>Allocate payment</h2>
+								<div className="nf-row">
+									ERP outstanding
+									<strong>
+										{customer.serverDue == null
+											? "Unavailable"
+											: money(customer.serverDue)}
+									</strong>
+								</div>
+								{state.downloadedAt && customer.serverDue != null && (
+									<small>As of {when(state.downloadedAt)}</small>
+								)}
+								<small>
+									Amounts available to allocate reflect local entries. ERPNext
+									confirms the final balance.
+								</small>
 								<p>
 									Enter an amount for each invoice, or tap a balance to fill in
 									the full amount.
@@ -149,6 +141,9 @@ export function Collections({ initial }: { initial?: string }) {
 										<div className="nf-grow">
 											<strong>{shortRef(i.reference)}</strong>
 											<small>{when(i.createdAt)}</small>
+											{i.serverDue != null && i.serverDue !== balance(i) && (
+												<small>ERP due {money(i.serverDue)}</small>
+											)}
 											<button
 												type="button"
 												className="nf-fill"
@@ -191,88 +186,10 @@ export function Collections({ initial }: { initial?: string }) {
 									required={false}
 								/>
 							</div>
-							<div className="nf-card nf-stack">
-								<h2>Method</h2>
-								<div className="nf-segment">
-									{(["Cash", "Bank", "Cheque"] as const).map((key) => (
-										<button
-											type="button"
-											aria-pressed={method === key}
-											key={key}
-											onClick={() => {
-												if (key !== method) resetEvidence();
-												methodChange(key);
-											}}
-										>
-											{key}
-										</button>
-									))}
-								</div>
-								{noncash && (
-									<>
-										<p>
-											Finance must verify this payment before it reduces the
-											outstanding balance.
-										</p>
-										<label>
-											Bank
-											<input
-												required
-												maxLength={100}
-												value={bank}
-												onChange={(e) => setBank(e.target.value)}
-											/>
-										</label>
-										{cheque && (
-											<>
-												<label>
-													Branch
-													<input
-														required
-														maxLength={100}
-														value={branch}
-														onChange={(e) => setBranch(e.target.value)}
-													/>
-												</label>
-												<label>
-													Cheque number
-													<input
-														required
-														maxLength={40}
-														value={chequeNo}
-														onChange={(e) => setChequeNo(e.target.value)}
-													/>
-												</label>
-												<label>
-													Cheque date
-													<input
-														required
-														type="date"
-														value={chequeDate}
-														onChange={(e) => setChequeDate(e.target.value)}
-													/>
-												</label>
-											</>
-										)}
-										<Photo
-											label={
-												cheque
-													? "Photograph front"
-													: "Photograph transfer receipt"
-											}
-											value={photo}
-											onChange={setPhoto}
-										/>
-										{cheque && (
-											<Photo
-												label="Photograph back"
-												value={backPhoto}
-												onChange={setBackPhoto}
-											/>
-										)}
-									</>
-								)}
-							</div>
+							{fields}
+							{split && !!extra && (
+								<p role="alert">Remove the advance and record it separately.</p>
+							)}
 							{previous.length > 0 && (
 								<div className="nf-list">
 									{previous.map(
@@ -281,7 +198,15 @@ export function Collections({ initial }: { initial?: string }) {
 												<Row
 													key={e.id}
 													label={`${e.payload.method} · ${money(e.payload.amount)}`}
-													detail={when(e.createdAt)}
+													detail={
+														when(e.createdAt) +
+														" · " +
+														(queue.find((q) => q.id === e.id)?.status ??
+															"Saved") +
+														(e.payload.method === "Cash"
+															? ""
+															: " · Check finance clearance")
+													}
 													onClick={() => go("Receipt", e.id)}
 												/>
 											),
@@ -292,14 +217,10 @@ export function Collections({ initial }: { initial?: string }) {
 								disabled={!canSubmit}
 								needs={[
 									amount <= 0 && "an amount",
-									noncash && !bank.trim() && "bank",
-									cheque && !branch.trim() && "branch",
-									cheque && !chequeNo.trim() && "cheque number",
-									cheque && !chequeDate && "cheque date",
-									noncash &&
-										!photo &&
-										(cheque ? "front photo" : "receipt photo"),
-									cheque && !backPhoto && "back photo",
+									...needs,
+									allocated &&
+										allocated.allocations.length > 100 &&
+										"up to 100 invoices",
 								]}
 							>
 								Record payment · {money(amount)}

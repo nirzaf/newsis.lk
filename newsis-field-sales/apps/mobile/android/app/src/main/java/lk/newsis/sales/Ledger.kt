@@ -161,8 +161,10 @@ internal class Ledger(context: Context) : AutoCloseable {
     }
 
     // All money is integer cents. Round the unit discount before extending the line.
-    private fun lineTotal(product: JSONObject, line: JSONObject, qty: Long): Long {
-        val price = product.units("price")
+    private fun lineTotal(product: JSONObject, line: JSONObject, qty: Long, customer: String): Long {
+        if (line.has("caseSize")) require(line.units("caseSize") == product.units("caseSize"))
+        val offers = product.optJSONObject("customerPrices")
+        val price = if (offers != null && offers.has(customer)) offers.units(customer) else product.units("price")
         val tax = product.units("taxBps", 10000, 0)
         require(!product.flag("catalogOnly") && !line.has("amount"))
         require(line.opt("batch") == product.opt("batch"))
@@ -211,7 +213,7 @@ internal class Ledger(context: Context) : AutoCloseable {
                 if (qty !in 1..old) throw FieldError("Insufficient vehicle stock or invalid quantity.")
                 // Paid and free issues consume the same physical allocation.
                 available[sku] = old - qty
-                total += lineTotal(products.getValue(sku), line, qty)
+                total += lineTotal(products.getValue(sku), line, qty, sale.getString("customerId"))
             }
             val cash = sale.units("cash")
             require(cash <= total && invoice.units("paid") == cash)
@@ -223,7 +225,7 @@ internal class Ledger(context: Context) : AutoCloseable {
     data class Claim(val id: String, val body: String, val attempt: Int)
 
     fun retry(s: Session) = transaction {
-        db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND status IN ('Pending','Failed')",
+        db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND status IN ('Pending','Failed','Conflict')",
             arrayOf(s.user,s.device))
     }
 
@@ -234,7 +236,7 @@ internal class Ledger(context: Context) : AutoCloseable {
         db.rawQuery("""SELECT id,status,next_run,tries FROM outbox
             WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid LIMIT 1""",
             arrayOf(s.user,s.device)).use {
-            if (!it.moveToFirst() || it.getString(1) == "Failed" || it.getLong(2) > now) return@transaction null
+            if (!it.moveToFirst() || it.getString(1) in setOf("Failed", "Conflict") || it.getLong(2) > now) return@transaction null
             val id = it.getString(0)
             val body = text("SELECT substr(body,?,100000) FROM outbox WHERE id=?", arrayOf(id))
             db.execSQL("UPDATE outbox SET status='Syncing',tries=tries+1,next_run=? WHERE id=?",arrayOf<Any?>(now+120000,id))
@@ -242,9 +244,9 @@ internal class Ledger(context: Context) : AutoCloseable {
         }
     }
 
-    fun finish(s: Session, item: Claim, reference: String?, retry: Boolean, error: String?) = transaction {
+    fun finish(s: Session, item: Claim, reference: String?, retry: Boolean, error: String?, conflict: Boolean = false) = transaction {
         val delay = (15000L shl item.attempt.coerceAtMost(8)) + kotlin.random.Random.nextLong(10000)
-        val status = when { error == null -> "Synced"; retry -> "Pending"; else -> "Failed" }
+        val status = when { error == null -> "Synced"; retry -> "Pending"; conflict -> "Conflict"; else -> "Failed" }
         db.execSQL("UPDATE outbox SET status=?,reference=?,error=?,next_run=? WHERE id=? AND tries=? AND status='Syncing'",
             arrayOf<Any?>(status,reference,error,System.currentTimeMillis()+delay,item.id,item.attempt))
         if (error==null) db.execSQL("UPDATE ledger SET last_sync=? WHERE user=? AND device=?",
@@ -253,7 +255,7 @@ internal class Ledger(context: Context) : AutoCloseable {
 
     fun pending(s: Session): Boolean = synchronized(mutex) {
         db.rawQuery("SELECT status FROM outbox WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid LIMIT 1",
-            arrayOf(s.user,s.device)).use { it.moveToFirst() && it.getString(0) != "Failed" }
+            arrayOf(s.user,s.device)).use { it.moveToFirst() && it.getString(0) !in setOf("Failed", "Conflict") }
     }
 
     override fun close() = synchronized(mutex) { db.close() }

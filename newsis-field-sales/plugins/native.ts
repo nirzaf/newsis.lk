@@ -12,7 +12,7 @@ export interface NativeSnapshot {
   state: string | null
   queue: {
     id: string
-    status: 'Pending' | 'Syncing' | 'Synced' | 'Failed'
+    status: 'Pending' | 'Syncing' | 'Synced' | 'Failed' | 'Conflict'
     error?: string
     reference?: string
   }[]
@@ -24,7 +24,7 @@ export interface FieldSalesNative {
   resume(): Promise<NativeSession>
   biometric(options: {enabled?: boolean}): Promise<{enabled: boolean}>
   logout(): Promise<void>
-  bootstrap(options: {deviceId: string; route?: string}): Promise<{data: string}>
+  bootstrap(options: {deviceId: string; route?: string; revisions?: string}): Promise<{data: string}>
   load(): Promise<NativeSnapshot>
   commit(options: {
     version: number
@@ -32,6 +32,7 @@ export interface FieldSalesNative {
     events: {id: string; payload: string; dependsOn?: string}[]
   }): Promise<{version: number}>
   sync(options?: {retry?: boolean}): Promise<void>
+  shareInvoice(options: {reference:string; total:number}): Promise<void>
   printers(): Promise<{printers: {name: string; address: string}[]}>
   pair(): Promise<void>
   invoice(options: {html: string}): Promise<void>

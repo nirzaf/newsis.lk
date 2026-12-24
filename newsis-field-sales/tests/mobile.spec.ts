@@ -148,9 +148,14 @@ test('new customers need unique details, photo and GPS before billing', async ({
   await page.context().setOffline(true)
   await click(/Add customer/)
   await page.getByLabel('Business name').fill('Hilltop Salon')
-  await page.getByLabel('Contact phone').fill('0000000101')
+  await page.getByLabel('Contact phone').fill('0810000101')
   await page.getByLabel('Street address').fill('Training route')
-  await page.getByLabel('Mobile number').fill('0000012121')
+  await page.getByLabel('Address line 2').fill('Unit 2')
+  await page.getByLabel('Search towns').fill('kan')
+  await page.getByRole('combobox', { name: 'Town' }).selectOption('Kandy')
+  await page.getByLabel('Category').selectOption('Store')
+  await page.getByLabel('Channel').selectOption('Retail')
+  await page.getByLabel('Mobile number').fill('0770012121')
   await page.getByLabel('Email (optional)').fill('sample-store@example.com')
   await page.getByLabel('Contact name').fill('Sample contact')
   await expect(button(page, /Save customer/)).toBeDisabled()
@@ -167,7 +172,8 @@ test('new customers need unique details, photo and GPS before billing', async ({
   await click(/Save customer/)
   await expect(page.getByRole('heading', { name: 'Sample store' })).toBeVisible()
   await expect(page.getByText('Sample contact')).toBeVisible()
-  await expect(page.getByRole('link', { name: /0000012121/ })).toHaveAttribute('href', 'tel:0000012121')
+  await expect(page.getByRole('link', { name: /0770012121/ })).toHaveAttribute('href', 'tel:0770012121')
+  await expect(page.getByRole('link', { name: /Training route, Unit 2, Kandy/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /sample-store@example.com/ })).toHaveAttribute(
     'href',
     'mailto:sample-store@example.com',
@@ -279,6 +285,56 @@ test('offline customer area works in the directory, new sale and collections', a
       await expect(area).toHaveCount(0)
       await expect(page.getByText('Hilltop Salon').first()).toBeVisible()
     }
+  } finally {
+    await context.setOffline(false)
+  }
+})
+
+test('retains case conversion and special-order draft and queues it without selling stock', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await demo(page)
+  await button(page, /^Check in$/).click()
+  await attendance(page)
+  await button(page, /^Sell$/).click()
+  await button(page, /Hilltop Salon/).click()
+  await button(page, /Add Safe Hair Oil/).click()
+  await page.getByText(/Cases & pieces/).click()
+  await page.getByLabel('Cases N045').fill('4')
+  await expect(button(page, /Apply quantity/)).toBeDisabled()
+  await page.getByLabel('Cases N045').fill('1')
+  await page.getByLabel('Pieces N045').fill('2')
+  await button(page, /Apply quantity/).click()
+  await expect(page.getByLabel('Quantity N045')).toHaveValue('8')
+  await button(page, /Review sale/).click()
+  await page.getByLabel('Document').selectOption('special')
+  await expect(button(page, /Queue order/)).toBeDisabled()
+  await page.getByLabel('Special order reason').fill('Display pack')
+  await responsive(page)
+  await button(page, /^Back$/).click()
+  await button(page, /Save draft/).click()
+  await expect(page.getByText(/Draft saved/)).toBeVisible()
+  await demo(page)
+  await button(page, /Continue open/).click()
+  await button(page, /Review sale/).click()
+  await expect(page.getByLabel('Special order reason')).toHaveValue('Display pack')
+  await context.setOffline(true)
+  try {
+    await button(page, /Queue order/).click()
+    await expect(page.getByText(/Special · Pending/)).toBeVisible()
+    await responsive(page)
+    await button(page, /^More$/).click()
+    await button(page, /Vehicle stock/).click()
+    await expect(page.getByText(/N045 · 18 Pcs/)).toBeVisible()
+    await button(page, /^Home$/).click()
+    await button(page, /^Reports$/).click()
+    await page
+      .getByRole('combobox', { name: 'Report', exact: true })
+      .selectOption({ label: 'Attendance history' })
+    await expect(page.getByText(/Duty ON|Check-in/i).first()).toBeVisible()
+    await responsive(page)
   } finally {
     await context.setOffline(false)
   }

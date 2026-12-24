@@ -1,4 +1,5 @@
 import type { Invoice } from "../../../packages/contracts";
+import { paymentTotals } from "../../../packages/payments";
 import { balance } from "../../../packages/engine";
 import {
 	createContext,
@@ -28,6 +29,8 @@ export type Page =
 	| "Customer"
 	| "Visit"
 	| "Checkout"
+	| "Orders"
+	| "Reports"
 	| "History"
 	| "Receipt"
 	| "Return"
@@ -87,6 +90,8 @@ export const labels: Record<
 	no_sale: "No purchase",
 	no_stock: "Stock unavailable",
 	closed: "Shop closed",
+	stock_available: "Stock available",
+	non_usable: "Non-usable",
 	collection: "Collection only",
 	return: "Return only",
 	unvisited: "Not visited",
@@ -106,10 +111,12 @@ export function sessionTotals(state: State) {
 			totals.sales += e.payload.total;
 			totals.count++;
 			totals.cash += e.payload.cash;
+			totals.other += paymentTotals(e.payload).other;
 		}
 		if (e.type === "payment") {
-			if (e.payload.method === "Cash") totals.cash += e.payload.amount;
-			else totals.other += e.payload.amount;
+			const amounts = paymentTotals(e.payload);
+			totals.cash += amounts.cash;
+			totals.other += amounts.other;
 		}
 		if (e.type === "return") totals.returns += e.payload.qty;
 		if (e.type === "visit")
@@ -319,11 +326,7 @@ export function CustomerSelect({
 						</button>
 					)}
 				</div>
-				<button
-					className="nf-link"
-					onClick={() => change("")}
-					type="button"
-				>
+				<button className="nf-link" onClick={() => change("")} type="button">
 					Change
 				</button>
 			</div>
@@ -380,13 +383,17 @@ export function invoiceStatus(i: Invoice) {
 		(l) => !l.freeIssue && (l.discountAmount || l.discountBps),
 	);
 	return [
-		due
-			? `${money(due)} due`
-			: i.total === 0
-				? "No payment due"
-				: i.paid >= i.total
-					? "Paid in full"
-					: "Settled",
+		i.projected
+			? due
+				? `${money(due)} due · projected`
+				: "Pending confirmation"
+			: due
+				? `${money(due)} due`
+				: i.total === 0
+					? "No payment due"
+					: i.paid >= i.total
+						? "Paid in full"
+						: "Settled",
 		free && `${free} free`,
 		discounted && "Discounted",
 	]
@@ -418,7 +425,8 @@ export function useCustomerSearch(label: string) {
 	const selected = areas.has(area) ? area : "";
 	const search = query.trim().toLowerCase();
 	const found = state.customers.filter((c) => {
-		if (selected && selected !== "city:" + areaName(c).toLowerCase()) return false;
+		if (selected && selected !== "city:" + areaName(c).toLowerCase())
+			return false;
 		return (
 			!search ||
 			[c.name, c.contactName, c.phone, c.mobile, c.email, c.address, c.id]
@@ -432,10 +440,7 @@ export function useCustomerSearch(label: string) {
 			<Find label={label} value={query} change={setQuery} />
 			<label className="nf-area">
 				Area
-				<select
-					value={selected}
-					onChange={(e) => setArea(e.target.value)}
-				>
+				<select value={selected} onChange={(e) => setArea(e.target.value)}>
 					<option value="">All areas</option>
 					{[...areas].map(([key, name]) => (
 						<option key={key} value={key}>

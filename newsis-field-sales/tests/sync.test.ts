@@ -81,6 +81,70 @@ it('stops at a conflict and retries the dependency before the invoice', async ()
   await store.sync(true)
   expect(latest().queue.map((q) => q.status)).toEqual(['Synced', 'Synced'])
 })
+it('restores only a same-shift draft with renewed device approval, never queue or postings', async () => {
+  const { store, sale, latest } = await route()
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  await expect(store.recoverDraft(false)).rejects.toThrow('authorisation')
+  const approved = sample()
+  if (!approved.policy) throw Error('Missing fixture policy')
+  approved.policy.recovery = true
+  vi.mocked(download).mockResolvedValue(approved)
+  const current = latest().state
+  current.policy = approved.policy
+  await store.recoverDraft(false)
+  await expect(store.recoverDraft(true)).rejects.toThrow('empty')
+  await store.saveDraft()
+  vi.mocked(download).mockResolvedValueOnce(sample())
+  await expect(store.recoverDraft(true)).rejects.toThrow('Support')
+  const queue = structuredClone(latest().queue)
+  await expect(store.recoverDraft(true)).resolves.toEqual(draft)
+  expect(latest().queue).toEqual(queue)
+  expect(latest().state.invoices).toEqual(current.invoices)
+  await store.recoverDraft(false)
+  await store.dispatch('order', {
+    ...draft,
+    delivery: '2099-01-01',
+    special: false,
+    reason: '',
+    total: sale.payload.total,
+  })
+  expect(latest().state.recovery).toBeUndefined()
+})
+
+it('retains the exact failed head on conflict and unlocks later records only after manual review', async () => {
+  const { store, latest, start } = await route()
+  const original = latest().state.events[0]
+  vi.mocked(push).mockRejectedValueOnce(new ApiError(409, 'Snapshot changed'))
+  await store.sync()
+  store.stop()
+  const restarted = start()
+  await restarted.initialize()
+  await restarted.sync()
+  expect(latest().queue.map((q) => q.status)).toEqual(['Conflict', 'Pending'])
+  expect(push).toHaveBeenCalledTimes(1)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await restarted.sync(true)
+  expect(vi.mocked(push).mock.calls[1][1]).toEqual(original)
+  expect(latest().queue.map((q) => q.reference)).toEqual(['SHIFT', 'INV-1'])
+})
+
+it('does not publish a partial order or clear the saved draft when storage is full', async () => {
+  const { store, latest, sale, start } = await route()
+  const draft = { lines: sale.payload.lines, customerId: sale.payload.customerId }
+  await store.saveDraft(draft)
+  const prior = structuredClone(latest())
+  vi.mocked(saveBrowser).mockRejectedValueOnce(new Error('Storage full'))
+  await expect(
+    store.dispatch('order', { ...draft, special: false, reason: '', delivery: '2099-01-01', total: 45000 }),
+  ).rejects.toThrow('Storage')
+  expect(latest()).toEqual(prior)
+  store.stop()
+  await start().initialize()
+  expect(latest().queue).toEqual(prior.queue)
+  expect(latest().state.draft).toEqual(draft)
+})
+
 it('locks a revoked device without clearing local financial events', async () => {
   const { store, latest } = await route()
   vi.mocked(rpc).mockResolvedValueOnce({ status: 'Revoked' })
@@ -151,23 +215,35 @@ it('preserves a pending mixed free and discounted sale across logout and replay'
   expect(latest().queue.at(-1)?.reference).toBe('INV-2')
 })
 
-it('locks a selected route while the day is open or its checkout is pending',async()=>{
-  const data={...sample(),routes:['Kandy North','South']}
-  vi.mocked(loadBrowser).mockResolvedValue({version:0,state:null,queue:[]})
-  vi.mocked(saveBrowser).mockImplementation(async (_, next)=>({...next,version:next.version+1}))
-  vi.stubGlobal('navigator',{onLine:true})
-  vi.mocked(download).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,route:'South',customers:[],invoices:[]})
+it('locks a selected route while the day is open or its checkout is pending', async () => {
+  const data = { ...sample(), routes: ['Kandy North', 'South'] }
+  vi.mocked(loadBrowser).mockResolvedValue({ version: 0, state: null, queue: [] })
+  vi.mocked(saveBrowser).mockImplementation(async (_, next) => ({ ...next, version: next.version + 1 }))
+  vi.stubGlobal('navigator', { onLine: true })
+  vi.mocked(download)
+    .mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ ...data, route: 'South', customers: [], invoices: [] })
   let current!: Snapshot
-  const store=new FieldStore({user:data.user,roles:[],deviceId:'test',expiresAt:Date.now()+50000},s=>{current=s})
+  const store = new FieldStore(
+    { user: data.user, roles: [], deviceId: 'test', expiresAt: Date.now() + 50000 },
+    (s) => {
+      current = s
+    },
+  )
   await store.initialize()
   await expect(store.chooseRoute('Unassigned')).rejects.toThrow()
   await store.chooseRoute('South')
   expect(current.state.customers).toEqual([])
-  const point={latitude:7,longitude:80,accuracy:5,stock:Object.fromEntries(data.products.map(p=>[p.sku,p.stock]))}
-  await expect(store.dispatch('checkin',{...point,route:'Kandy North'})).rejects.toThrow()
-  await store.dispatch('checkin',{...point,route:'South'})
+  const point = {
+    latitude: 7,
+    longitude: 80,
+    accuracy: 5,
+    stock: Object.fromEntries(data.products.map((p) => [p.sku, p.stock])),
+  }
+  await expect(store.dispatch('checkin', { ...point, route: 'Kandy North' })).rejects.toThrow()
+  await store.dispatch('checkin', { ...point, route: 'South' })
   await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
-  await store.dispatch('checkout',{...point,cash:0,remark:''})
+  await store.dispatch('checkout', { ...point, cash: 0, remark: '' })
   await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
 })
 
@@ -180,7 +256,9 @@ it('restores areas only for the original demo shops in an older saved route', as
   let restored: Snapshot
   const demo = new FieldStore(
     { user: state.user, roles: [], deviceId: state.deviceId, demo: true, expiresAt: Date.now() + 50000 },
-    (snapshot) => { restored = snapshot },
+    (snapshot) => {
+      restored = snapshot
+    },
   )
   await demo.initialize()
   expect(restored!.state.customers[0].area).toBe('Katugastota')
@@ -202,6 +280,6 @@ it('pauses an open shift and resumes the same outbox after authorization', async
   vi.mocked(push).mockResolvedValue({ reference: 'confirmed' })
   await store.sync()
   expect(push).toHaveBeenCalledTimes(2)
-  expect(latest().queue.map(q => q.id)).toEqual(before.queue.map(q => q.id))
-  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+  expect(latest().queue.map((q) => q.id)).toEqual(before.queue.map((q) => q.id))
+  expect(latest().queue.every((q) => q.status === 'Synced')).toBe(true)
 })

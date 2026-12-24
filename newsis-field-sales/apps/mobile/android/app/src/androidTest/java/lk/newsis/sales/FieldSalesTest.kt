@@ -95,6 +95,22 @@ class FieldSalesTest {
         }
     }
 
+    @Test fun reviewConflictRetainsPayloadAndBlocksDependentRows() {
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0, state(1), JSONArray().put(event("first")).put(event("second").put("dependsOn","first")))
+            val claim = requireNotNull(db.claim(user))
+            db.finish(user, claim, null, false, "Review", conflict = true)
+            assertNull(db.claim(user))
+            assertEquals("Conflict", db.load().getJSONArray("queue").getJSONObject(0).getString("status"))
+            db.retry(user)
+            val retry = requireNotNull(db.claim(user))
+            assertEquals(claim.body, retry.body)
+            db.finish(user, retry, "ERP", false, null)
+            assertEquals("second", db.claim(user)?.id)
+        }
+    }
+
     @Test fun fifoLeaseAndManualRetry() {
         Ledger(sandbox).use { db ->
             db.activate(user)

@@ -947,3 +947,19 @@
 		animation: none;
 	}
 }
+
+.nf .nf-pack {
+	flex-basis: 100%;
+	width: 100%;
+	border-block: 1px solid var(--line);
+	padding: 0.2rem 0;
+}
+.nf .nf-pack summary {
+	min-height: 44px;
+	padding: 0.7rem 0;
+	cursor: pointer;
+	font-weight: 650;
+}
+.nf .nf-pack[open] {
+	padding-bottom: 0.75rem;
+}

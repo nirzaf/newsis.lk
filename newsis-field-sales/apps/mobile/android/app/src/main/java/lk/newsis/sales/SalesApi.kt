@@ -67,8 +67,8 @@ internal object SalesApi : Delivery {
     }
 
     fun logout(s: Session) { call("logout", s.sid,s.csrf,JSONObject()) }
-    fun bootstrap(s: Session, http: OkHttpClient = client, route: String? = null): String {
-        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2" +
+    fun bootstrap(s: Session, http: OkHttpClient = client, route: String? = null, revisions: String = "full"): String {
+        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2&revisions=" + java.net.URLEncoder.encode(revisions, "UTF-8") +
             (route?.let { "&route=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
         return call(path, s.sid, http = http).getJSONObject("message").toString()
     }

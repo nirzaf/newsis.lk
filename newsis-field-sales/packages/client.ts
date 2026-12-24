@@ -40,11 +40,13 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
         ? 'Sign in again to continue.'
         : res.status === 403
           ? 'Access denied. Check device approval and assignment.'
-          : res.status === 429
-            ? 'Too many attempts. Try again later.'
-            : res.status >= 500
-              ? 'Service unavailable. Changes are queued.'
-              : 'Request rejected. Review the record before retrying.',
+          : res.status === 409
+            ? 'ERPNext reports a conflict. Check the original record with your manager before retrying.'
+            : res.status === 429
+              ? 'Too many attempts. Try again later.'
+              : res.status >= 500
+                ? 'Service unavailable. Changes are queued.'
+                : 'Request rejected. Review the record before retrying.',
     )
   const response = await res.json()
   if (!('message' in response)) throw new Error('Missing server response')
@@ -128,7 +130,6 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
 const masters = new WeakMap<Session, Bootstrap & { revisions: string }>()
 export async function download(s: Session, route?: string): Promise<Bootstrap> {
   if (s.demo) return sample(true)
-  if (isAndroid) return JSON.parse((await Native.bootstrap({ deviceId: s.deviceId, route })).data)
   const prior = route ? undefined : masters.get(s)
   const path =
     'bootstrap?deviceId=' +
@@ -136,7 +137,11 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
     (route ? '&route=' + encodeURIComponent(route) : '') +
     '&pricingVersion=2&browse=1&revisions=' +
     encodeURIComponent(prior?.revisions ?? 'full')
-  const data = await rpc<Bootstrap & { revisions?: string }>(path, s)
+  const data: Bootstrap & { revisions?: string } = isAndroid
+    ? JSON.parse(
+        (await Native.bootstrap({ deviceId: s.deviceId, route, revisions: prior?.revisions ?? 'full' })).data,
+      )
+    : await rpc<Bootstrap & { revisions?: string }>(path, s)
   if (!data.revisions) return data
   if (data.user !== s.user) throw new Error('Download belongs to another salesperson.')
   const merged = { ...data, revisions: data.revisions }
@@ -163,6 +168,26 @@ export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }
 export function sample(withHistory = false): Bootstrap {
   const areas = ['Katugastota', 'Kandy', 'Batugoda', 'Akurana']
   return {
+    policy: {
+      orders: true,
+      specialOrders: true,
+      towns: areas,
+      categories: ['Salon', 'Store'],
+      channels: ['Retail', 'Wholesale'],
+      banks: ['Training Bank'],
+      checkoutMethods: ['Bank', 'Cheque', 'Card'],
+      cardEnabled: true,
+      splitPayments: true,
+      outcomes: ['stock_available', 'non_usable'],
+      surveys: ['What is the most requested product?'],
+      displays: ['Shelf labels visible'],
+      competitor: true,
+      driver: 'Training driver',
+      helper: 'Training helper',
+      qr: false,
+      target: 10000000,
+      share: false,
+    },
     user: 'training',
     salesperson: 'Training rep',
     warehouse: 'LORRY 1 DAG - NCH',
@@ -170,6 +195,7 @@ export function sample(withHistory = false): Bootstrap {
     products: [
       {
         sku: 'N045',
+        caseSize: 6,
         name: 'Safe Hair Oil · 100 ml',
         price: 45000,
         unit: 'Pcs',

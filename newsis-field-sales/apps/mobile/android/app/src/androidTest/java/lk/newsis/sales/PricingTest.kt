@@ -64,6 +64,7 @@ class PricingTest {
             assertEquals("/api/method/newsis_field_sales.api.v1.bootstrap", request.url.encodedPath)
             assertEquals(owner.device, request.url.queryParameter("deviceId"))
             assertEquals("2", request.url.queryParameter("pricingVersion"))
+            assertEquals("full", request.url.queryParameter("revisions"))
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body("""{"message":{"products":[{"sku":"N045","maxDiscountBps":1250,"freeIssueAllowed":true}]}}""".toResponseBody())
                 .build()

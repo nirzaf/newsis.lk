@@ -4,6 +4,7 @@
 
 Open [the training site](https://saledemo.newsis.lk). **Try a sample route** works without an account. It keeps practice records on this device. Use only synthetic data. The separate ERP-backed training route needs a pilot login and manager approval. A receipt from this build has no commercial value.
 
+- [Sales Rep brief v2, configuration and verification](docs/BRIEF-V2.md)
 - [Current status and remaining work](IMPLEMENTATION_STATUS.md)
 - [Acceptance tests and workbook mapping](REQUIREMENTS_TRACEABILITY.md)
 - [Architecture and recovery model](ARCHITECTURE.md)

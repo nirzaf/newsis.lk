@@ -138,7 +138,7 @@ class FieldSalesPlugin : Plugin() {
         val s = db.session()
         require(requireNotNull(call.data.getString("deviceId"))==s.device)
         try {
-            val data = SalesApi.bootstrap(s, route = call.getString("route"))
+            val data = SalesApi.bootstrap(s, route = call.getString("route"), revisions = call.getString("revisions") ?: "full")
             db.recordDownload(s)
             JSONObject().put("data",data)
         } catch (e: ApiFailure) {
@@ -158,6 +158,27 @@ class FieldSalesPlugin : Plugin() {
 
     @PluginMethod fun sync(call: PluginCall) = run(call, true) { db ->
         if (OutboxWorker.drain(db,call.data.optBoolean("retry"))) OutboxWorker.request(context)
+        null
+    }
+
+    @PluginMethod fun shareInvoice(call: PluginCall) = run(call) { db ->
+        // Share a minimal summary of an assigned, downloaded invoice only.
+        val data = JSONObject(db.load().getString("state"))
+        if (!data.getJSONObject("policy").optBoolean("share") || data.optBoolean("readOnly"))
+            throw FieldError("Sharing is not enabled.")
+        val reference = requireNotNull(call.getString("reference"))
+        val invoices = data.getJSONArray("invoices")
+        val invoice = (0 until invoices.length()).map { invoices.getJSONObject(it) }.single {
+            it.getString("reference") == reference && it.has("serverDue")
+        }
+        val total = invoice.getLong("total")
+        require(total == call.data.getLong("total"))
+        val amount = java.math.BigDecimal.valueOf(total, 2).toPlainString()
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "NEWSIS TRAINING ONLY · Invoice $reference · LKR $amount")
+        }
+        activity.runOnUiThread { activity.startActivity(Intent.createChooser(share, "Share invoice summary")) }
         null
     }
 

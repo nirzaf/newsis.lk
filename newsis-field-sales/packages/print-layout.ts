@@ -1,3 +1,4 @@
+import { projectedInvoices } from './confirmation'
 import { calculate, lineKey, requireRule } from './engine'
 import { production } from './environment'
 import type { Snapshot } from './store'
@@ -26,7 +27,9 @@ function record({ state, queue }: Snapshot, id: string) {
   )
   const code = event.payload.customerId
   const customer = state.customers.find((c) => c.id === code)
-  const official = queue.find((q) => q.id === id)?.reference
+  const official = queue.find((q) => q.id === id && q.status === 'Synced')?.reference
+  const pending = projectedInvoices(state, queue)
+  const projected = !official || pending.has(id) || pending.has(official)
   const local = event.type === 'sale' ? event.payload.reference : id
   const date = new Date(event.createdAt)
     .toLocaleString('en-GB', { timeZone: 'Asia/Colombo', hour12: false })
@@ -38,7 +41,9 @@ function record({ state, queue }: Snapshot, id: string) {
       ? event.payload.cash === event.payload.total
         ? 'Cash'
         : event.payload.cash
-          ? 'Part paid'
+          ? projected
+            ? 'Mixed'
+            : 'Part paid'
           : 'Credit'
       : ''
   const fields = [
@@ -52,7 +57,7 @@ function record({ state, queue }: Snapshot, id: string) {
     ...(official && official !== local ? [['Local ref', local]] : []),
     ...(term ? [['Credit Term', term]] : []),
   ]
-  return { event, customer, phone, code, agent, date, fields, term, official, local }
+  return { event, customer, phone, code, agent, date, fields, term, official, local, projected }
 }
 function totals(data: Snapshot, id: string, lines: Line[], cash: number) {
   const inv = data.state.invoices.find(
@@ -111,6 +116,7 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
   ]
   if (!production) out.push(center(training))
   if (!r.official) out.push(center('PROVISIONAL · NOT SYNCED'))
+  else if (r.projected) out.push(center('PROVISIONAL · ADJUSTMENT PENDING'))
   out.push(rule)
   for (const [name, value] of r.fields) out.push(clean(name).padEnd(13) + ': ' + clean(value))
   out.push(rule)
@@ -144,7 +150,7 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
       pair('No of Items', String(t.items.length)),
       '',
       center('Payment Summary'),
-      pair('Paid Amount', money(t.paid)),
+      pair(r.projected ? 'Cash recorded' : 'Paid Amount', money(t.paid)),
       pair(t.due < 0 ? 'Credit Balance' : 'Balance Amount', money(Math.abs(t.due))),
       rule,
       'Accepted above items in this invoice',
@@ -161,7 +167,16 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
     out.push(
       rule,
       pair(p.method + ' LKR', money(p.amount)),
-      p.method === 'Cash' ? 'Cash received' : 'Pending verification',
+      p.method === 'Cash'
+        ? r.official
+          ? 'Cash received'
+          : 'Cash pending confirmation'
+        : 'Pending verification',
+    )
+  }
+  for (const part of event.payload.payments ?? []) {
+    out.push(
+      pair(part.method + (part.method === 'Cash' ? ' recorded' : ' pending review'), money(part.amount)),
     )
   }
   out.push(
@@ -178,6 +193,22 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
 }
 
 export function invoiceHtml(data: Snapshot, id: string, copy = false) {
+  const historical = data.state.invoices.find((i) => i.id === id && i.serverDue != null)
+  if (historical && !data.state.events.some((e) => e.id === id)) {
+    requireRule(!data.state.readOnly, 'Invoice access is unavailable')
+    const customer = data.state.customers.find((c) => c.id === historical.customerId)
+    requireRule(customer, 'Invoice is outside the assigned route')
+    // ERP history can include fractional UOMs, taxes and rounding unknown to this device.
+    const rows = historical.lines.map(
+      (l) =>
+        `<tr><td>${esc(l.itemName || l.sku)}</td><td>${esc(l.qty)} ${esc(l.unit)}</td><td>${money(l.price)}</td><td>${l.amount == null ? '—' : money(l.amount)}</td></tr>`,
+    )
+    return `<article class="bill"><header><b>${company}</b><h1>Invoice</h1></header>
+      <aside>${production ? '' : training + ' · '}COPY · ERPNext history</aside>
+      <main>${esc(historical.reference)} · ${esc(customer.name)} · ${esc(historical.createdAt.slice(0, 10))}</main>
+      <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+      <footer>ERPNext invoice total · LKR ${money(historical.total)}</footer></article>`
+  }
   const r = record(data, id)
   requireRule(r.event.type === 'sale', 'Invoices require a saved sale')
   const p = r.event.payload
@@ -215,7 +246,8 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
     amounts('Total Return Value', t.returned) +
     amounts('Total Net Value', t.net) +
     '</section></div><div class="totals"><b>Payment</b><section>' +
-    amounts('Paid Amount', t.paid) +
+    amounts(r.projected ? 'Cash recorded' : 'Paid Amount', t.paid) +
+    (p.payments ?? []).map((part) => amounts(esc(part.method) + ' for review', part.amount)).join('') +
     amounts(t.due < 0 ? 'Credit Balance' : 'Balance Amount', Math.abs(t.due)) +
     '</section></div><p>Accepted above items in this invoice</p><div class="sign"><span>Authorized Signature</span><span>Customer Signature &amp; Date</span></div><p>' +
     esc(note) +
@@ -226,7 +258,7 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
         rows,
         k,
       ) => `<article class="bill"><header><div><b>${company}</b><br>No. 406/2 A, Batugoda, Kandy, Sri Lanka<br>${contact} &nbsp; info@newsis.lk</div><h1>Invoice</h1></header>
- <aside>${!production ? training + ' · ' : ''}${copy ? 'COPY · DUPLICATE' : 'Original'}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : ''} <span>${k + 1} / ${pages.length}</span></aside>
+ <aside>${!production ? training + ' · ' : ''}${copy ? 'COPY · DUPLICATE' : 'Original'}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : r.projected ? ' · PROVISIONAL · ADJUSTMENT PENDING' : ''} <span>${k + 1} / ${pages.length}</span></aside>
  <main><section>${field('Customer', r.customer?.name) + field('Address', r.customer?.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
  <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Line Disc %</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
  ${k + 1 === pages.length ? footer : '<footer>Continued on next page</footer>'}</article>`,
