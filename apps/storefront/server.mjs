@@ -10,6 +10,11 @@ const app = new Hono()
 app.use("*", async(c,next)=>{
   const url=new URL(c.req.url)
   if(url.hostname==="www.newsis.lk" || (url.hostname==="newsis.lk" && c.req.header("x-forwarded-proto")==="http"))return c.redirect("https://newsis.lk"+url.pathname+url.search,308)
+  // One permanent address per page: lower-case country code, no trailing slash.
+  if((c.req.method==="GET" || c.req.method==="HEAD") && !url.pathname.startsWith("/commerce/")){
+    const path=("/"+url.pathname.split("/").filter(Boolean).join("/")).replace(/^\/[a-z]{2}(?=\/|$)/i,code=>code.toLowerCase())
+    if(path!==url.pathname)return c.redirect(path+url.search,308)
+  }
   await next()
 })
 app.get("/product/:handle", c=>c.redirect("/lk/products/"+encodeURIComponent(c.req.param("handle")),301))
@@ -33,6 +38,8 @@ app.all("/commerce/*", async c => {
     headers: { "content-type": res.headers.get("content-type") || "application/json", "cache-control": "no-store" }
   })
 })
+// Build output under /assets has a content hash in its name, so a changed file has a new address.
+app.use("/assets/*", serveStatic({root:"./dist/client", onFound:(_,c)=>c.header("Cache-Control","public, max-age=31536000, immutable")}))
 app.use("*", serveStatic({root:"./dist/client"}))
 app.use("/assets/*",serveStatic({root:process.env.LEGACY_PUBLIC || "../../public"}))
 app.get("/assets/*", c=>c.notFound())

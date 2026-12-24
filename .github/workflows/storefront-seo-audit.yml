@@ -1,0 +1,64 @@
+name: Storefront SEO audit
+# Reads the live shop once a week. It changes nothing and does not gate a release.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Shop address to check
+        default: https://newsis.lk
+
+permissions:
+  contents: read
+
+env:
+  SHOP_URL: ${{ inputs.url || 'https://newsis.lk' }}
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Read every page in the sitemap
+        run: |
+          set -o pipefail
+          node apps/storefront/tests/seo/crawl.mjs "$SHOP_URL" crawl.json | tee crawl.txt
+      - name: Show the result
+        if: always()
+        run: |
+          { echo '```json'; cat crawl.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: seo-crawl
+          path: crawl.json
+
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Measure three pages in the lab
+        run: |
+          mkdir lighthouse
+          echo '| Page | Performance | Accessibility | Best practices | SEO | LCP | CLS | TBT |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- | --- | --- | --- | --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
+          for page in lk lk/categories/hair lk/products/shaving-gel-earth; do
+            report="lighthouse/${page//\//-}.json"
+            npx --yes lighthouse@13.9.1 "$SHOP_URL/$page" --quiet --output=json --output-path="$report" --chrome-flags=--headless=new
+            jq -r --arg page "/$page" '[$page, (.categories.performance, .categories.accessibility, .categories["best-practices"], .categories.seo | .score * 100 | round), (.audits["largest-contentful-paint", "cumulative-layout-shift", "total-blocking-time"].displayValue)] | "| " + (map(tostring) | join(" | ")) + " |"' "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lighthouse
+          path: lighthouse

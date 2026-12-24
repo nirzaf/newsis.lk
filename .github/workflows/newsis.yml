@@ -37,11 +37,21 @@ jobs:
           persist-credentials: false
       - name: Compile and verify storefront with a disposable public key
         run: |
-          docker build -t newsis-shop:ci --build-arg VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only apps/storefront
+          docker build -t newsis-shop:ci --build-arg VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only --build-arg VITE_MEDUSA_BACKEND_URL=http://127.0.0.1:9100 apps/storefront
           docker run --rm --network none newsis-shop:ci node_modules/.bin/tsc --noEmit
           docker run -d --name shop -p 127.0.0.1:5176:5176 newsis-shop:ci
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5176/health
           docker stop shop
+      - name: Check what search engines and assistants receive, using a test catalogue
+        run: docker run --rm --network none -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node --test 'tests/unit/*.test.mjs' 'tests/seo/*.test.mjs'
+      - name: Check lists, page links and filters in Chrome with and without scripts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0
+          docker run -d --name seo --network host -v "$PWD/apps/storefront/tests:/app/tests:ro" -v "$PWD/public:/public:ro" newsis-shop:ci node tests/seo/serve.mjs
+          curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5190/health
+          "$RUNNER_TEMP/browser/bin/python" scripts/verify-seo.py http://127.0.0.1:5190
+          docker stop seo
 
   commerce:
     runs-on: ubuntu-latest

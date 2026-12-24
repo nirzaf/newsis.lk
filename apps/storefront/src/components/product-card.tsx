@@ -16,9 +16,11 @@ interface ProductCardProps {
   variant?: HttpTypes.StoreProductVariant
   selectedColor?: string
   quickAdd?: boolean
+  /** Load at once when the card is expected in the first view. Only one card should be "high". */
+  priority?: "high" | "eager"
 }
 
-const ProductCard = ({ product, variant, selectedColor, quickAdd }: ProductCardProps) => {
+const ProductCard = ({ product, variant, selectedColor, quickAdd, priority }: ProductCardProps) => {
   const location = useLocation()
   const countryCode = getCountryCodeFromPath(location.pathname)
   const add = useAddToCart({ fields: DEFAULT_CART_DROPDOWN_FIELDS })
@@ -119,6 +121,10 @@ const ProductCard = ({ product, variant, selectedColor, quickAdd }: ProductCardP
     isVariantInStock(single) && Number.isFinite(price(single))
   const sizes = Array.from(new Set(variants.map(pack).filter(Boolean)))
   const size = variant ? pack(variant) : sizes.length > 1 ? sizes.length + " sizes" : sizes[0]
+  // Lists that did not ask Medusa for inventory must not guess it.
+  const counted = (variant ? [variant] : variants).filter(v => v.manage_inventory != null)
+  const stock = counted.length ? counted.some(isVariantInStock) ? "In stock" : "Out of stock" : undefined
+  const details = [size, stock].filter(Boolean).join(" · ")
 
   return (
     <article className="catalog-card">
@@ -131,11 +137,12 @@ const ProductCard = ({ product, variant, selectedColor, quickAdd }: ProductCardP
       >
         <div className="catalog-photo">
           {primaryImage ? <img src={isHovered && hoverImage && !variant ? hoverImage : primaryImage}
-            alt="" loading="lazy" decoding="async"/> : <span>No image</span>}
+            alt={product.title + (size ? ", " + size : " product photo")} decoding="async"
+            loading={priority ? "eager" : "lazy"} fetchPriority={priority === "high" ? "high" : undefined}/> : <span>No image</span>}
         </div>
         <div className="catalog-info">
           <h3>{product.title}</h3>
-          {size && <small>{size}</small>}
+          {details && <small>{details}</small>}
           {priced ? <ProductPrice product={product} variant={variant || single} className="catalog-price"/>
             : <small>Price unavailable</small>}
         </div>

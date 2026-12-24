@@ -26,7 +26,8 @@ export const ProductAccordions = ({ items = [] }: ProductAccordionsProps) => {
             </span>
             <ChevronDown className="w-5 h-5 text-neutral-600 transition-transform duration-200 group-data-[state=open]:rotate-180" />
           </Accordion.Trigger>
-          <Accordion.Content className="overflow-hidden data-[state=open]:animate-accordion-open data-[state=closed]:animate-accordion-close">
+          {/* Always rendered, so the text is part of the page before it is opened. */}
+          <Accordion.Content forceMount className="overflow-hidden data-[state=closed]:hidden">
             <div className="pb-6 text-sm text-neutral-700 leading-relaxed">
               {typeof item.content === "string" ? <p>{item.content}</p> : item.content}
             </div>

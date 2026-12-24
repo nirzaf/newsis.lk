@@ -70,7 +70,7 @@ bunx playwright test
 | --- | --- |
 | Store and customer authentication | Read region, catalogue and prices, maintain the customer's cart, addresses, shipping and payment session, complete once and check the order reference |
 | Admin | Authenticated staff and restricted service callers. New integrations should use the SDK and native workflows. |
-| Discovery and UCP | Robots, sitemap, machine-readable products, discovery, catalogue lookup, carts, checkout sessions and MCP routes. Inspect the [route register](../../coverage.md). Route presence does not certify a connected external buyer. |
+| Discovery and UCP | Robots, sitemap, machine-readable products, discovery, catalogue lookup, carts, checkout sessions and MCP routes. Inspect the [route register](../../coverage.md) and [Search and AI discovery](../../../seo/README.md). Route presence does not certify a connected external buyer. |
 | Private bridge | POST `/events` for signed changes and `/orders-changed` for order wake-ups. GET `/health` for status. Redis queues hold work signals. |
 | Stock service | Private `/reserve` and `/release` coordinate attempts. GET `/health` checks projection and warehouse. Never expose these routes to browsers. |
 | Field Sales | Frappe session login and `/api/method/newsis_field_sales.api.v1.` methods. Use the session CSRF header on writes. Check the role, assignments and active device. The proxy may expose a subset. |

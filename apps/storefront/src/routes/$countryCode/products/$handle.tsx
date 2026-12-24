@@ -1,24 +1,20 @@
-import { retrieveProduct } from "@/lib/data/products"
+import { toCatalogProduct } from "@/lib/catalog/product"
+import { SEO, SHOP } from "@/lib/seo/config"
+import { buildHead, describe, homeCrumb, pageCache, unavailableHead } from "@/lib/seo/head"
+import { breadcrumbs, productData } from "@/lib/seo/structured-data"
+import { findProduct } from "@/lib/data/catalog"
 import { getRegion, listRegions } from "@/lib/data/regions"
+import { relatedProductsOptions } from "@/lib/hooks/use-products"
 import {
   buildReturnPolicy,
   buildShippingDetails,
   getRegionPolicies,
 } from "@/lib/utils/store-policies"
-import { cachedOnServer } from "@/lib/utils/server-cache"
 import ProductDetails from "@/pages/product"
 import { HttpTypes } from "@medusajs/types"
 import { createFileRoute, notFound } from "@tanstack/react-router"
 import { sanitize } from "@/lib/utils/sanitize"
-import { isVariantInStock } from "@/lib/utils/product"
-import { getSiteUrl, listCountryCodes, STORE_NAME } from "@/lib/utils/site"
-
-const SCHEMA_IN_STOCK = "https://schema.org/InStock"
-const SCHEMA_OUT_OF_STOCK = "https://schema.org/OutOfStock"
-const PRODUCT_TTL_MS = 15 * 1000
-const PRODUCT_STALE_MS = 0
-const PRODUCT_FIELDS =
-  "+metadata, +variants.metadata, *variants.options, *variants, +variants.inventory_quantity, +variants.manage_inventory, +variants.allow_backorder, +variants.calculated_price, *variants.images, *images, *options, *options.values, *collection, *tags"
+import { getSiteUrl, listCountryCodes } from "@/lib/utils/site"
 
 export const Route = createFileRoute("/$countryCode/products/$handle")({
   validateSearch: (search: Record<string, unknown>): { variant?: string } => ({
@@ -40,194 +36,74 @@ export const Route = createFileRoute("/$countryCode/products/$handle")({
     const [product, regions] = await Promise.all([
       queryClient.ensureQueryData({
         queryKey: ["product", handle, region.id],
-        queryFn: async () => {
-          try {
-            return await cachedOnServer(
-              `product:${handle}:${region.id}`,
-              PRODUCT_TTL_MS,
-              () => retrieveProduct({ handle, region_id: region.id, fields: PRODUCT_FIELDS }),
-              PRODUCT_STALE_MS
-            )
-          } catch {
-            throw notFound()
-          }
-        },
+        queryFn: () => findProduct({ handle, region_id: region.id }),
       }),
       listRegions({ fields: "id,*countries" }),
     ])
 
+    if (!product) {
+      throw notFound()
+    }
+
+    // The links belong in the first response. The page still works when they cannot be loaded.
+    const related = queryClient.prefetchQuery(relatedProductsOptions({ product, region_id: region.id }))
+    if (typeof window === "undefined") await related
+
     return sanitize({
       countryCode,
       region,
-      product: product as HttpTypes.StoreProduct,
+      product,
       countryCodes: listCountryCodes(regions),
     })
   },
-  headers: () => ({
-    "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=600",
-    Vary: "Accept",
-  }),
+  headers: context => ({ ...pageCache(context), Vary: "Accept" }),
   head: ({ loaderData }) => {
-    const { product, region } = loaderData || {}
-
-    if (!product) {
-      return {
-        meta: [
-          {
-            title: "Product Not Found | Newsis",
-          },
-        ],
-      }
-    }
+    if (!loaderData) return unavailableHead()
 
     const siteUrl = getSiteUrl()
-    const countryCode = loaderData?.countryCode ?? ""
-    const productUrl = `${siteUrl}/${countryCode}/products/${product.handle}`
-    const currency = region?.currency_code?.toUpperCase()
-    const images =
-      product.images?.map((img: HttpTypes.StoreProductImage) => img.url).filter(Boolean) || []
-    const description = product.description || product.title
-    const policies = getRegionPolicies(region)
-    const brand = { "@type": "Brand", name: STORE_NAME }
+    const countryCode: string = loaderData.countryCode.toLowerCase()
+    const base = `${siteUrl}/${countryCode}`
+    const source: HttpTypes.StoreProduct = loaderData.product
+    const product = toCatalogProduct(source, `${base}/products/${source.handle}`)
+    const policies = getRegionPolicies(loaderData.region)
+    const currency: string = loaderData.region.currency_code.toUpperCase()
+    const cheapest = product.variants.filter(v => v.price != null).sort((a, b) => a.price! - b.price!)[0]
+    // The first gallery image is the largest element of the page, so fetch it early.
+    const firstImage = source.images?.[0]?.url || source.thumbnail
 
-    const buildOffer = (variant: HttpTypes.StoreProductVariant, url: string) => ({
-      "@type": "Offer",
-      url,
-      sku: variant.sku || undefined,
-      price: variant.calculated_price?.calculated_amount?.toFixed(2),
-      priceCurrency: currency,
-      availability: isVariantInStock(variant) ? SCHEMA_IN_STOCK : SCHEMA_OUT_OF_STOCK,
-      itemCondition: "https://schema.org/NewCondition",
-      ...(policies
-        ? {
-            shippingDetails: buildShippingDetails(policies, countryCode, currency ?? ""),
-            hasMerchantReturnPolicy: buildReturnPolicy(policies, countryCode),
-          }
-        : {}),
-    })
-
-    const variants = (product.variants ?? []).filter(
-      (v: HttpTypes.StoreProductVariant) => v.calculated_price?.calculated_amount != null
-    )
-
-    const structuredData =
-      variants.length > 1
-        ? {
-            "@context": "https://schema.org",
-            "@type": "ProductGroup",
-            name: product.title,
-            description,
-            image: images,
-            brand,
-            url: productUrl,
-            productGroupID: product.id,
-            variesBy: product.options?.map((o: HttpTypes.StoreProductOption) => o.title),
-            hasVariant: variants.map((variant: HttpTypes.StoreProductVariant) => {
-              const variantUrl = `${productUrl}?variant=${variant.id}`
-              return {
-                "@type": "Product",
-                name: `${product.title} - ${variant.title}`,
-                sku: variant.sku || undefined,
-                image: variant.images?.[0]?.url || images[0],
-                additionalProperty: variant.options?.map((o: HttpTypes.StoreProductOptionValue) => ({
-                  "@type": "PropertyValue",
-                  name: product.options?.find(
-                    (opt: HttpTypes.StoreProductOption) => opt.id === o.option_id
-                  )?.title,
-                  value: o.value,
-                })),
-                offers: buildOffer(variant, variantUrl),
-              }
-            }),
-          }
-        : {
-            "@context": "https://schema.org",
-            "@type": "Product",
-            name: product.title,
-            description,
-            image: images,
-            brand,
-            sku: variants[0]?.sku || undefined,
-            url: productUrl,
-            offers: variants[0] ? buildOffer(variants[0], productUrl) : undefined,
-          }
-
-    const cheapestVariant = variants.reduce(
-      (min: HttpTypes.StoreProductVariant | undefined, v: HttpTypes.StoreProductVariant) =>
-        !min || v.calculated_price!.calculated_amount! < min.calculated_price!.calculated_amount!
-          ? v
-          : min,
-      undefined
-    )
-    const anyInStock = variants.some(isVariantInStock)
-
-    // Get first product image for preloading (critical for LCP)
-    const firstImageUrl = product.images?.[0]?.url || product.thumbnail
-
-    return {
+    return buildHead({
+      siteUrl,
+      title: `${product.title} | ${SEO.titleSuffix}`,
+      description: describe(product.description, `${product.title} from NEWSIS, with sizes, price and availability in Sri Lanka.`),
+      canonical: product.url,
+      countryCodes: loaderData.countryCodes,
+      path: `/products/${product.handle}`,
+      type: "product",
+      image: product.images[0] ? { path: source.thumbnail || product.images[0], alt: product.title } : undefined,
       meta: [
-        {
-          title: `${product.title} | Newsis`,
-        },
-        {
-          name: "description",
-          content: product.description || "Product details",
-        },
-        {
-          property: "og:title",
-          content: `${product.title} | Newsis`,
-        },
-        {
-          property: "og:description",
-          content:
-            product.description || "Check out this product on Newsis",
-        },
-        {
-          property: "og:image",
-          content: product.thumbnail || "",
-        },
-        { property: "og:type", content: "product" },
-        { property: "og:url", content: productUrl },
-        ...(cheapestVariant
-          ? [
-              {
-                property: "product:price:amount",
-                content: cheapestVariant.calculated_price!.calculated_amount!.toFixed(2),
-              },
-              { property: "product:price:currency", content: currency },
-            ]
-          : []),
-        {
-          property: "product:availability",
-          content: anyInStock ? "in stock" : "out of stock",
-        },
+        ...(cheapest ? [
+          { property: "product:price:amount", content: cheapest.price!.toFixed(2) },
+          { property: "product:price:currency", content: cheapest.currency ?? currency },
+        ] : []),
+        { property: "product:availability", content: product.inStock ? "in stock" : "out of stock" },
       ],
       links: [
-        { rel: "canonical", href: productUrl },
-        { rel: "alternate", type: "text/markdown", href: `${productUrl}.md` },
-        ...(loaderData?.countryCodes ?? []).map((code: string) => ({
-          rel: "alternate",
-          hrefLang: `en-${code.toUpperCase()}`,
-          href: `${siteUrl}/${code}/products/${product.handle}`,
-        })),
-        ...(firstImageUrl
-          ? [
-              {
-                rel: "preload",
-                href: firstImageUrl,
-                as: "image",
-                fetchPriority: "high" as const,
-              },
-            ]
-          : []),
+        { rel: "alternate", type: "text/markdown", href: `${product.url}.md` },
+        ...(firstImage ? [{ rel: "preload", href: firstImage, as: "image", fetchPriority: "high" }] : []),
       ],
-      scripts: [
-        {
-          type: "application/ld+json",
-          children: JSON.stringify(structuredData),
-        },
+      structuredData: [
+        productData(product, siteUrl, policies ? {
+          shippingDetails: buildShippingDetails(policies, countryCode, currency),
+          hasMerchantReturnPolicy: buildReturnPolicy(policies, countryCode),
+        } : {}),
+        breadcrumbs([
+          homeCrumb(siteUrl, countryCode),
+          { name: SHOP.name, url: `${base}/store` },
+          ...(product.category ? [{ name: product.category.name, url: `${base}/categories/${product.category.handle}` }] : []),
+          { name: product.title, url: product.url },
+        ]),
       ],
-    }
+    })
   },
   component: ProductDetails,
 })

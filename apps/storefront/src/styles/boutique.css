@@ -19,6 +19,7 @@
 .top-links a:is(:hover,[aria-current]),.series a:is(:hover,[aria-current]) {color:var(--berry);text-decoration:underline;text-underline-offset:6px}
 .shop-actions {gap:3px}
 .mast button,.boutique button,.heart,.catalog-message button,.shop-link,.catalog-tools button {cursor:pointer}
+.shop-link[aria-disabled=true] {opacity:.6;cursor:default}
 .mast :is(.bar,.shop-panel) button,.campaign>button,.shelf-title button,.dots button,.heart {
   display:inline-grid;place-items:center;min-width:44px;min-height:44px
 }

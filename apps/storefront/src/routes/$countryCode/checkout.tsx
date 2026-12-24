@@ -1,5 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
 import Checkout from "@/pages/checkout"
+import { privateHead } from "@/lib/seo/head"
 import { getRegion } from "@/lib/data/regions"
 import { CheckoutStepKey } from "@/lib/types/global"
 import { sanitize } from "@/lib/utils/sanitize"
@@ -55,5 +56,6 @@ export const Route = createFileRoute("/$countryCode/checkout")({
       step,
     })
   },
+  head: () => privateHead("Checkout"),
   component: Checkout,
 })

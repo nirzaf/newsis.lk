@@ -4,7 +4,10 @@ import { ImageGalleryEnhanced } from "@/components/ui/image-gallery-enhanced"
 import { ProductAccordions } from "@/components/product/product-accordions"
 import { RelatedProducts } from "@/components/product/related-products"
 import { useLoaderData, useLocation, useSearch } from "@tanstack/react-router"
-import { useProducts } from "@/lib/hooks/use-products"
+import { useQuery } from "@tanstack/react-query"
+import { relatedProductsOptions } from "@/lib/hooks/use-products"
+import { tipsForProduct } from "@/lib/content/tips"
+import { department } from "@/lib/utils/catalog"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { useState, useMemo, useCallback } from "react"
 import { HttpTypes } from "@medusajs/types"
@@ -75,21 +78,9 @@ const ProductDetails = () => {
       })
   }, [])
 
-  // Fetch related products (showing first 4 products as related)
-  const { data: relatedProductsData } = useProducts({
-    query_params: {
-      limit: 5,
-      fields: "id,title,handle,thumbnail,*variants.calculated_price",
-    },
-    region_id: region.id,
-  })
-
-  // Filter out current product from related products
-  const relatedProducts =
-    relatedProductsData?.pages
-      .flatMap((page) => page.products)
-      .filter((p) => p.id !== product.id)
-      .slice(0, 4) || []
+  const { data: relatedProducts = [] } = useQuery(relatedProductsOptions({ product, region_id: region.id }))
+  const category = product.categories?.[0]
+  const tips = tipsForProduct(product.handle || "")
 
   // Reorder images based on selected color option
   // Images linked to variants with the selected color appear first
@@ -135,12 +126,13 @@ const ProductDetails = () => {
         <nav className="crumbs" aria-label="Breadcrumb">
           <a href={"/" + countryCode}>Home</a><span>/</span>
           <a href={"/" + countryCode + "/store"}>All products</a><span>/</span>
+          {category && <><a href={"/" + countryCode + "/categories/" + category.handle}>{department(category.name)}</a><span>/</span></>}
           <span aria-current="page">{product.title}</span>
         </nav>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-16">
           {/* Left: Image gallery with zoom */}
           <div className="product-images">
-            <ImageGalleryEnhanced images={displayImages} />
+            <ImageGalleryEnhanced images={displayImages} title={product.title} />
           </div>
 
           {/* Right: Product info + variant selection */}
@@ -179,6 +171,11 @@ const ProductDetails = () => {
                 if(!value)return []
                 return [{id,title,content:Array.isArray(value)?<ul className="list-disc pl-5">{value.map((v,i)=><li key={i}>{String(v)}</li>)}</ul>:<p className="whitespace-pre-line">{String(value)}</p>}]
               })} />
+
+              {tips.length > 0 && <p className="mt-6 text-sm text-neutral-700">Grooming tips:{" "}
+                {tips.map((tip, index) => <span key={tip.id}>{index > 0 && ", "}
+                  <a className="underline underline-offset-4" href={"/" + countryCode + "/blog#" + tip.slug}>{tip.title}</a></span>)}
+              </p>}
 
               {/* Share Product */}
               <button

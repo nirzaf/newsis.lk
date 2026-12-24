@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router"
 import OrderConfirmationPage from "@/pages/order-confirmation"
 import { retrieveOrder } from "@/lib/data/order"
 import { queryKeys } from "@/lib/utils/query-keys"
+import { privateHead } from "@/lib/seo/head"
 import { sanitize } from "@/lib/utils/sanitize"
 
 export const Route = createFileRoute("/$countryCode/order/$orderId/confirmed")({
@@ -26,5 +27,6 @@ export const Route = createFileRoute("/$countryCode/order/$orderId/confirmed")({
       order,
     })
   },
+  head: () => privateHead("Order confirmation"),
   component: OrderConfirmationPage,
 })

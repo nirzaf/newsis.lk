@@ -1,5 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
 import Cart from "@/pages/cart"
+import { privateHead } from "@/lib/seo/head"
 import { getRegion } from "@/lib/data/regions"
 
 export const Route = createFileRoute("/$countryCode/cart")({
@@ -21,5 +22,6 @@ export const Route = createFileRoute("/$countryCode/cart")({
       countryCode,
     }
   },
+  head: () => privateHead("Shopping cart"),
   component: Cart,
 })

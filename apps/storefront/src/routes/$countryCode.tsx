@@ -1,5 +1,6 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router"
 import { listRegions } from "@/lib/data/regions"
+import { categoryOptions } from "@/lib/hooks/use-categories"
 import { useCartRegionSync } from "@/lib/hooks/use-cart-region-sync"
 
 export const Route = createFileRoute("/$countryCode")({
@@ -23,6 +24,9 @@ export const Route = createFileRoute("/$countryCode")({
     if (!isValidCountry) {
       throw notFound() // Show 404 for invalid countries
     }
+
+    // The header and footer link to every category, so those links belong in each response.
+    if (typeof window === "undefined") await queryClient.prefetchQuery(categoryOptions())
 
     // Valid country - proceed to child routes
     return { countryCode }

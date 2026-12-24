@@ -6,6 +6,13 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## 24 December 2026
+
+| Record | Change | Operational effect |
+| --- | --- | --- |
+| `72f0d5f`, `93cae5a`, `b5ad707` | Shop, category and collection pages send their products in the first response. Longer lists have numbered pages. Page titles, link previews, structured data, sitemap, `llms.txt` and Markdown product pages use one catalogue record. | Product cards now show stock. A sold-out catalogue says "Out of stock" in every list. A catalogue outage shows an error page. See [Search and AI discovery](../seo/README.md). |
+| `0068637` | Tests for the content that search engines and assistants receive, and a weekly read-only audit of the live shop | Delivery stops when a list loses its products or an address loses its canonical. See [production verification](../seo/production-verification.md). |
+
 ## 21 December 2026
 
 | Record | Change | Operational effect |

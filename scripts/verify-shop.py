@@ -102,7 +102,10 @@ with sync_playwright() as w:
   preview.set_default_timeout(15000)
   endpoint = "**/commerce/store/products?*"
   preview.route(endpoint, lambda route: route.fulfill(status=503, json={"message":"Offline"}))
-  preview.goto(base+"/lk/store",wait_until="domcontentloaded")
+  # The first products come with the page, so change the order to make the browser ask for a list.
+  preview.goto(base+"/lk/store",wait_until="networkidle")
+  preview.locator(".catalog-card").first.wait_for()
+  preview.get_by_label("Sort products").select_option("-title")
   preview.get_by_text("Loading products…").wait_for()
   retry = preview.get_by_role("button", name="Try again")
   retry.wait_for()
@@ -112,7 +115,7 @@ with sync_playwright() as w:
   preview.get_by_text("No products found.").wait_for()
   assert preview.evaluate("document.documentElement.scrollWidth <= innerWidth")
   preview.unroute(endpoint)
-  preview.get_by_label("Sort products").select_option("-title")
+  preview.get_by_label("Sort products").select_option("-created_at")
   preview.locator(".catalog-card").first.wait_for()
   print("Loading, error, retry, empty and recovery states passed")
   # Exercise quick add and the smallest cart layout using isolated store responses.
@@ -137,7 +140,9 @@ with sync_playwright() as w:
       "variant_id":variant["id"],"unit_price":585,"quantity":quantity,"total":amount,"original_total":amount}])
    route.fulfill(json={"cart":cart})
   preview.route("**/commerce/store/carts**", cart_api)
-  preview.goto(base+"/lk/store")
+  preview.goto(base+"/lk/store",wait_until="networkidle")
+  preview.get_by_label("Sort products").select_option("-title")
+  expect(preview.locator(".catalog-card")).to_have_count(1)
   add=preview.get_by_role("button", name="Add to cart",exact=True)
   add.click()
   expect(preview.get_by_role("alert")).to_contain_text("Couldn’t add")
