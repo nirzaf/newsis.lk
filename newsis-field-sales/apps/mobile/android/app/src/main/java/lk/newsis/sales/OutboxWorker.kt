@@ -46,8 +46,9 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
                     db.finish(session,claim,null,retry,when {
                         e.denied -> "Sign in online and confirm device access."
                         retry -> "Server unavailable. Retry scheduled."
+                        e.code == 409 -> "ERPNext conflict. Review the original record with your manager before retrying."
                         else -> "ERP review required (HTTP ${e.code})."
-                    })
+                    }, conflict = e.code == 409)
                     if (e.denied) {
                         db.logout(session.sid)
                         throw FieldError("Sign in online and confirm device approval.", "AUTH_REQUIRED")

@@ -16,7 +16,10 @@ from .catalog import inventory
 
 
 def checkin(ctx, p, record):
+    from .tour import record_attendance
+
     gps(p)
+    record_attendance(ctx, p, record)
     frappe.get_doc("Warehouse", ctx.warehouse, for_update=True)
     opening = inventory(ctx.warehouse, True)
     require(
@@ -61,8 +64,11 @@ def active_session(ctx, record):
 
 
 def checkout(ctx, p, record):
+    from .tour import record_attendance
+
     gps(p)
     day = active_session(ctx, record)
+    record_attendance(ctx, p, record, started_at=day.started_at)
     stock = inventory(ctx.warehouse, True)
     counts = p.get("stock")
     require(
@@ -112,17 +118,93 @@ def checkout(ctx, p, record):
     return rec.name
 
 
+def _phone(value, *, mobile=False):
+    import re
+
+    number = text(value, 30).replace(" ", "").replace("-", "")
+    match = re.fullmatch(r"(?:0|(?:\+|00)?94)([1-9][0-9]{8})", number)
+    require(
+        match and (not mobile or match[1].startswith("7")),
+        "Enter a Sri Lankan phone number and check the optional mobile",
+    )
+    return "0" + match[1]
+
+
+def _duplicate_outlet(name, phone, mobile, email):
+    """Compare across routes without disclosing another agent's customer."""
+    from pypika.functions import Lower
+
+    # Match older imports with different spacing, prefixes and punctuation.
+    sep = "[- ()]*"
+    suffixes = [sep.join(n[1:]) for n in {phone, mobile} if n]
+    pattern = "^" + sep + "(0|[+]?94|0094)?" + sep + "(" + "|".join(suffixes) + ")" + sep + "$"
+    stop = frappe.qb.DocType("Field Route Stop")
+    if (
+        frappe.qb.from_(stop)
+        .select(stop.name)
+        .where((Lower(stop.shop_name) == name.lower()) | stop.phone.regexp(pattern))
+        .limit(1)
+        .run()
+    ):
+        return True
+    shop = frappe.qb.DocType("Customer")
+    contact = frappe.qb.DocType("Contact")
+    duplicate = (
+        (Lower(shop.customer_name) == name.lower())
+        | shop.mobile_no.regexp(pattern)
+        | contact.phone.regexp(pattern)
+        | contact.mobile_no.regexp(pattern)
+    )
+    if email:
+        duplicate |= (Lower(shop.email_id) == email.lower()) | (Lower(contact.email_id) == email.lower())
+    return bool(
+        frappe.qb.from_(shop)
+        .left_join(contact)
+        .on(shop.customer_primary_contact == contact.name)
+        .select(shop.name)
+        .where(duplicate)
+        .limit(1)
+        .run()
+    )
+
+
 def customer(ctx, p, record):
+    from .access import consistent
+    from .policy import choices, config
+
+    require(
+        p.keys() <= {
+            "id", "name", "phone", "contactName", "mobile", "email", "address",
+            "address2", "town", "category", "channel", "latitude", "longitude",
+            "accuracy", "photo", "creditLimit", "outstanding",
+        },
+        "Unsupported outlet fields. NIC and BR collection is disabled",
+    )
     lat, lng = gps(
         dict(latitude=p.get("latitude"), longitude=p.get("longitude"), accuracy=0)
     )
-    name = text(p.get("name"))
-    phone = text(p.get("phone"), 30)
-    require(
-        not frappe.db.exists("Customer", {"customer_name": name})
-        and not frappe.db.exists("Field Route Stop", {"phone": phone}),
-        "Check for an existing customer",
-    )
+    name = " ".join(text(p.get("name")).split())
+    phone = _phone(p.get("phone"))
+    mobile = _phone(p["mobile"], mobile=True) if "mobile" in p else ""
+    contact_name = text(p["contactName"]) if "contactName" in p else name
+    email = text(p["email"]) if "email" in p else ""
+    if email:
+        require(
+            "," not in email and frappe.utils.validate_email_address(email) == email,
+            "Check the outlet email",
+        )
+    line1 = text(p.get("address"))
+    line2 = text(p["address2"]) if "address2" in p else ""
+    masters = {}
+    for field, source in (("town", "towns"), ("category", "categories"), ("channel", "channels")):
+        allowed = choices(source)
+        if allowed or field in p:
+            consistent(p.get(field) in allowed, "Choose an outlet value from the current master list")
+            masters[field] = p[field]
+    town = masters.get("town")
+    # Serialize registrations across sellers in this single-company deployment.
+    frappe.get_doc("Company", ctx.settings.company, for_update=True)
+    consistent(not _duplicate_outlet(name, phone, mobile, email), "Check for an existing customer")
     customer = insert(
         "Customer",
         customer_name=name,
@@ -130,53 +212,119 @@ def customer(ctx, p, record):
         customer_group=ctx.settings.customer_group,
         territory=ctx.settings.territory,
     )
-    contact_name = text(p.get("contactName"), 140, True)
-    mobile = text(p.get("mobile"), 30, True)
-    email = text(p.get("email"), 140, True)
-    if contact_name or mobile or email:
-        numbers = [
-            dict(
-                phone=phone,
-                is_primary_phone=1,
-                is_primary_mobile_no=int(phone == mobile),
-            )
-        ]
-        if mobile and mobile != phone:
-            numbers.append(dict(phone=mobile, is_primary_mobile_no=1))
-        contact = insert(
-            "Contact",
-            first_name=contact_name or name,
-            phone_nos=numbers,
-            email_ids=[dict(email_id=email, is_primary=1)] if email else [],
+    numbers = [dict(phone=phone, is_primary_phone=1, is_primary_mobile_no=int(phone == mobile))]
+    if mobile and mobile != phone:
+        numbers.append(dict(phone=mobile, is_primary_mobile_no=1))
+    contact = insert(
+        "Contact",
+        first_name=contact_name,
+        phone_nos=numbers,
+        email_ids=[dict(email_id=email, is_primary=1)] if email else [],
+        links=[dict(link_doctype="Customer", link_name=customer.name)],
+    )
+    # Legacy registrations have no controlled city. Never invent one for Address.
+    if town:
+        address = insert(
+            "Address",
+            address_title=name,
+            address_type="Billing",
+            address_line1=line1,
+            address_line2=line2,
+            city=town,
+            country="Sri Lanka",
+            is_primary_address=1,
+            is_shipping_address=1,
             links=[dict(link_doctype="Customer", link_name=customer.name)],
         )
-        customer.reload()
-        customer.customer_primary_contact = contact.name
-        customer.save(ignore_permissions=True)
+    customer.reload()
+    customer.customer_primary_contact = contact.name
+    if town:
+        customer.customer_primary_address = address.name
+    customer.save(ignore_permissions=True)
     stop = insert(
         "Field Route Stop",
         route=ctx.route,
         customer=customer.name,
         shop_name=name,
         phone=phone,
-        address=text(p.get("address"), 500),
+        address=", ".join(v for v in (line1, line2, town) if v),
         lat=lat,
         lng=lng,
     )
     photo(p.get("photo"), stop, "shop")
+    # Keep the complete registration in ERP for the office. Disabled customers
+    # are excluded by both catalogue filtering and every customer_id lookup.
+    if config().get("outletApproval") is True:
+        customer.reload()
+        customer.disabled = 1
+        customer.save(ignore_permissions=True)
+        masters["awaitingApproval"] = True
     record.customer = customer.name
+    record.details = frappe.as_json(dict(latitude=lat, longitude=lng, **masters))
     return customer.name
 
 
+def _visit_observations(p):
+    from .policy import choices, config
+
+    extra = {}
+    if "competitor" in p:
+        item = p["competitor"]
+        require(
+            config().get("competitor") is True and isinstance(item, dict)
+            and item.keys() == {"product", "price", "stock"},
+            "Check competitor observation settings and fields",
+        )
+        extra["competitor"] = dict(
+            product=text(item["product"]),
+            price=integer(item["price"], maximum=1_000_000_000),
+            stock=integer(item["stock"], maximum=1_000_000_000),
+        )
+    if "survey" in p:
+        questions = set(choices("surveys"))
+        rows = p["survey"]
+        require(isinstance(rows, list) and 0 < len(rows) <= len(questions))
+        answers = []
+        for row in rows:
+            require(isinstance(row, dict) and row.keys() == {"question", "answer"})
+            question = text(row["question"])
+            require(question in questions, "Choose each configured question once")
+            questions.remove(question)
+            answers.append(dict(question=question, answer=text(row["answer"])))
+        extra["survey"] = answers
+    if "displays" in p:
+        allowed = set(choices("displays"))
+        items = p["displays"]
+        require(isinstance(items, list) and 0 < len(items) <= len(allowed))
+        checked = [text(item) for item in items]
+        require(len(set(checked)) == len(checked) and set(checked) <= allowed, "Check the merchandising list")
+        extra["displays"] = checked
+    return extra
+
+
 def visit(ctx, p, record):
+    from .policy import choices
+
+    require(
+        p.keys() <= {
+            "customerId", "arrival", "outcome", "remark", "latitude", "longitude",
+            "accuracy", "photo", "competitor", "survey", "displays",
+        },
+        "Unsupported visit fields",
+    )
     shop = customer_id(ctx, p.get("customerId"))
     lat, lng = gps(p)
     start = timestamp(p.get("arrival"))
     require(start <= timestamp(record.occurred))
-    outcome = p.get("outcome")
-    require(
-        outcome in ("sale", "no_sale", "no_stock", "closed", "collection", "return")
-    )
+    outcome = text(p.get("outcome"))
+    if outcome in ("non_usable", "stock_available"):
+        require(outcome in choices("outcomes"), "Visit outcome is unavailable")
+        require(isinstance(p.get("remark"), str) and p["remark"].strip(), "Explain this visit outcome")
+    else:
+        require(outcome in ("sale", "no_sale", "no_stock", "closed", "collection", "return"))
+    require(isinstance(p.get("remark", ""), str))
+    remark = text(p.get("remark"), 500, True)
+    extra = _visit_observations(p)
     stop = frappe.db.get_value(
         "Field Route Stop",
         dict(customer=shop, route=ctx.route),
@@ -203,8 +351,9 @@ def visit(ctx, p, record):
         lng=lng,
         distance=dist,
         exception=int(dist > ctx.settings.tolerance),
-        remark=text(p.get("remark"), 500, True),
+        remark=remark,
     )
     photo(p.get("photo"), doc, "visit")
     record.customer = shop
+    record.details = frappe.as_json(dict(latitude=lat, longitude=lng, accuracy=p["accuracy"], **extra))
     return doc.name

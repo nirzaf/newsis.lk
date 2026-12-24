@@ -144,6 +144,80 @@ function DiscountDialog({
 	);
 }
 
+function PackEntry({
+	size,
+	qty,
+	max,
+	change,
+	sku,
+}: {
+	size: number;
+	qty: number;
+	max: number;
+	change: (value: number) => void;
+	sku: string;
+}) {
+	const [cases, setCases] = useState(String(Math.floor(qty / size)));
+	const [pieces, setPieces] = useState(String(qty % size));
+	const total = Number(cases) * size + Number(pieces);
+	const valid =
+		[cases, pieces].every((value) => /^\d+$/.test(value)) &&
+		Number(pieces) < size &&
+		Number.isSafeInteger(total) &&
+		total <= max;
+	return (
+		<details className="nf-pack">
+			<summary>
+				Cases & pieces · {Math.floor(qty / size)} CS + {qty % size} PCS
+			</summary>
+			<div className="nf-stack">
+				<div className="nf-pair">
+					<label>
+						Cases (CS)
+						<input
+							inputMode="numeric"
+							aria-label={`Cases ${sku}`}
+							maxLength={6}
+							value={cases}
+							onFocus={(e) => e.target.select()}
+							onChange={(e) => setCases(e.target.value)}
+						/>
+					</label>
+					<label>
+						Loose (PCS)
+						<input
+							inputMode="numeric"
+							aria-label={`Pieces ${sku}`}
+							maxLength={6}
+							value={pieces}
+							onFocus={(e) => e.target.select()}
+							onChange={(e) => setPieces(e.target.value)}
+						/>
+					</label>
+				</div>
+				{valid ? (
+					<small>
+						{cases} × {size} + {pieces} = {total} pieces
+					</small>
+				) : (
+					<small role="alert">
+						Use whole cases and 0–{size - 1} loose pieces, up to {max} pieces
+						total.
+					</small>
+				)}
+				<button
+					type="button"
+					className="nf-secondary"
+					disabled={!valid || total === qty}
+					onClick={() => change(total)}
+				>
+					Apply quantity
+				</button>
+			</div>
+		</details>
+	);
+}
+
 export function Stepper({
 	item,
 	qty,
@@ -240,9 +314,20 @@ export function Promotions({
 	const canDiscount =
 		paid && paid.price > 1 && (item.maxDiscountBps ?? 0) * paid.price >= 5000;
 	const max = item.stock - (paid?.qty ?? 0);
-	if (!canDiscount && !item.freeIssueAllowed) return null;
+	if (!canDiscount && !item.freeIssueAllowed && !(paid && item.caseSize))
+		return null;
 	return (
 		<div className={`nf-offers${paid || free ? " open" : ""}`}>
+			{paid && item.caseSize && (
+				<PackEntry
+					key={paid.qty}
+					sku={item.sku}
+					qty={paid.qty}
+					size={item.caseSize}
+					max={item.stock - (free?.qty ?? 0)}
+					change={(qty) => save({ ...paid, qty, caseSize: item.caseSize })}
+				/>
+			)}
 			{canDiscount && (
 				<button
 					className="nf-link"

@@ -5,6 +5,8 @@ export interface Product {
   stock: number
   unit: string
   group: string
+  customerPrices?: Record<string, number>
+  caseSize?: number
   barcode?: string
   image?: string
   taxBps?: number
@@ -26,11 +28,13 @@ export interface Customer {
   area?: string
   latitude?: number
   longitude?: number
+  serverDue?: number
   creditLimit: number
   outstanding: number
 }
 export interface Line {
   sku: string
+  caseSize?: number
   qty: number
   price: number
   discountBps: number
@@ -51,12 +55,18 @@ export interface Invoice {
   createdAt: string
   total: number
   paid: number
+  projected?: boolean
+  dueDate?: string
+  serverDue?: number
   outstanding?: number
   returnEligible?: boolean
   lines: Line[]
   returned?: Record<string, number>
 }
 export interface Bootstrap {
+  policy?: import('./policy').Policy
+  report?: import('./reporting').Report
+  downloadedAt?: number
   readOnly?: boolean
   user: string
   salesperson: string
@@ -73,24 +83,63 @@ export interface Evidence {
   longitude: number
   accuracy: number
 }
-type AttendanceEvidence = Omit<Evidence, 'photo'> & { photo?: string }
+type AttendanceEvidence = Omit<Evidence, 'photo'> & {
+  photo?: string
+  qrProof?: { scannedAt: string; digest: string }
+}
 export interface Payloads {
   checkin: AttendanceEvidence & { route?: string; stock: Record<string, number> }
   checkout: AttendanceEvidence & { stock: Record<string, number>; cash: number; remark: string }
-  customer: Customer & { photo: string }
+  customer: Customer & {
+    photo: string
+    address2?: string
+    town?: string
+    category?: string
+    channel?: string
+  }
   visit: Evidence & {
     customerId: string
-    outcome: 'sale' | 'no_sale' | 'no_stock' | 'closed' | 'collection' | 'return'
+    outcome:
+      | 'sale'
+      | 'no_sale'
+      | 'no_stock'
+      | 'closed'
+      | 'collection'
+      | 'return'
+      | 'stock_available'
+      | 'non_usable'
     arrival: string
     remark: string
+    competitor?: { product: string; stock: number; price: number }
+    survey?: { question: string; answer: string }[]
+    displays?: string[]
   }
-  sale: { customerId: string; reference: string; lines: Line[]; cash: number; total: number }
+  order: {
+    customerId: string
+    lines: Line[]
+    total: number
+    special: boolean
+    reason: string
+    delivery: string
+  }
+  sale: {
+    customerId: string
+    reference: string
+    lines: Line[]
+    cash: number
+    total: number
+    /** Non-cash evidence only. Cash remains the native ledger's separate field. */
+    payments?: import('./payments').PaymentLine[]
+  }
   payment: {
     customerId: string
     amount: number
-    method: 'Cash' | 'Bank' | 'Cheque'
+    method: 'Cash' | 'Bank' | 'Cheque' | 'Card' | 'Split'
+    payments?: import('./payments').PaymentLine[]
     allocations: { invoiceId: string; amount: number }[]
     bank?: string
+    bankId?: string
+    referenceNo?: string
     branch?: string
     chequeNo?: string
     chequeDate?: string
@@ -120,15 +169,26 @@ export type FieldEvent = {
 }[Kind]
 export type QueueRow = {
   id: string
-  status: 'Pending' | 'Syncing' | 'Synced' | 'Failed'
+  status: 'Pending' | 'Syncing' | 'Synced' | 'Failed' | 'Conflict'
   error?: string
   reference?: string
 }
 export interface State extends Bootstrap {
+  recovery?: {
+    draft: NonNullable<State['draft']>
+    createdAt: number
+    sessionId: string
+    route: string
+    lastEvent: string
+  }
   events: FieldEvent[]
   sessionId: string | null
   deviceId: string
-  draft?: { customerId: string; lines: Line[] }
+  draft?: {
+    customerId: string
+    lines: Line[]
+    order?: Pick<Payloads['order'], 'special' | 'delivery' | 'reason'>
+  }
 }
 export interface MobileProps {
   printerSettings?: import('react').ReactNode
@@ -139,6 +199,7 @@ export interface MobileProps {
   syncing: boolean
   demo: boolean
   dispatch: <K extends Kind>(type: K, payload: Payloads[K]) => Promise<Extract<FieldEvent, { type: K }>>
+  recoverDraft?: (restore: boolean) => Promise<State['draft']>
   saveDraft: (draft?: State['draft']) => Promise<void>
   chooseRoute: (name: string) => Promise<void>
   sync: () => Promise<void>

@@ -1,3 +1,4 @@
+import { DashboardSummary } from "./Reports";
 import { production } from "../../../packages/environment";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
@@ -20,6 +21,13 @@ import {
 import type { Customer, Payloads } from "../../../packages/contracts";
 import { calculate } from "../../../packages/engine";
 import {
+	observations,
+	OutletChoice,
+	OutletLookup,
+	VisitObservations,
+	VisitSummary,
+} from "./Outlet";
+import {
 	Amount,
 	Chips,
 	invoiceStatus,
@@ -37,13 +45,45 @@ import {
 	useDesk,
 	when,
 } from "./desk";
-import { Location, Photo, type Fix } from "./Capture";
+import { Barcode, Location, Photo, type Fix } from "./Capture";
+import { attendanceQR } from "./attendanceQR";
+
+function TourDetails() {
+	const { state } = useDesk();
+	const { driver, helper } = state.policy ?? {};
+	const start =
+		state.sessionId &&
+		state.events.find(
+			(e) => e.type === "checkin" && e.sessionId === state.sessionId,
+		);
+	return (
+		<>
+			<p>
+				<Truck size={18} /> {state.warehouse || "No vehicle assigned"}
+			</p>
+			{driver && <p>Driver · {driver}</p>}
+			{helper && <p>Helper · {helper}</p>}
+			{start && <p>Tour started · {when(start.createdAt)}</p>}
+		</>
+	);
+}
+
+function stopDetail(stop: number | undefined, customer: Customer) {
+	const location = customer.address || customer.phone;
+	if (!stop) return location;
+	return location ? `Stop ${stop} · ${location}` : `Stop ${stop}`;
+}
 
 export function Home() {
 	const { state, go, cart } = useDesk();
 	const totals = sessionTotals(state);
 	const active = !!state.sessionId;
-	const remaining = state.customers.filter((c) => !totals.visited.has(c.id));
+	const remaining = [];
+	for (const [index, customer] of state.customers.entries()) {
+		if (totals.visited.has(customer.id)) continue;
+		remaining.push({ customer, stop: index + 1 });
+		if (remaining.length === 5) break;
+	}
 	const open = cart.lines.length
 		? state.customers.find((c) => c.id === cart.customerId)
 		: undefined;
@@ -95,10 +135,7 @@ export function Home() {
 						</svg>
 						<div className="nf-kicker">Today's route</div>
 						<h2>{state.route || "No route assigned"}</h2>
-						<p>
-							<Truck size={18} />
-							{state.warehouse || "No vehicle assigned"}
-						</p>
+						<TourDetails />
 						<div className="nf-row">
 							<span>
 								{totals.visited.size} of {state.customers.length} stops visited
@@ -123,7 +160,9 @@ export function Home() {
 							<Row
 								icon={ShoppingBag}
 								tone="amber"
-								label="Continue open sale"
+								label={
+									cart.order ? "Continue open order" : "Continue open sale"
+								}
 								detail={`${open.name} · ${money(calculate(cart.lines).total)}`}
 								onClick={() => go("Sell")}
 							/>
@@ -158,6 +197,7 @@ export function Home() {
 					</div>
 				</div>
 				<div className="nf-stack">
+					<DashboardSummary />
 					<div className="nf-row">
 						<h2>Next stops</h2>
 						<button
@@ -169,12 +209,12 @@ export function Home() {
 						</button>
 					</div>
 					<div className="nf-list">
-						{remaining.slice(0, 5).map((c) => (
+						{remaining.map(({ customer: c, stop }) => (
 							<Row
 								key={c.id}
 								icon={Store}
 								label={c.name}
-								detail={c.address || c.phone}
+								detail={stopDetail(stop, c)}
 								onClick={() => go("Customer", c.id)}
 							/>
 						))}
@@ -202,15 +242,38 @@ export function Home() {
 }
 
 export function Attendance() {
+	const { state } = useDesk();
+	const [chosen, select] = useState("");
+	if (state.readOnly)
+		return <Empty>Attendance is unavailable in browse mode.</Empty>;
+	// A background assignment refresh must also invalidate unsaved evidence.
+	return (
+		<TourForm
+			key={JSON.stringify([state.route, state.warehouse, state.sessionId])}
+			chosen={chosen}
+			select={select}
+		/>
+	);
+}
+
+function TourForm({
+	chosen,
+	select,
+}: {
+	chosen: string;
+	select: (route: string) => void;
+}) {
 	const { state, queue, dispatch, done, busy, run, chooseRoute, online } =
 		useDesk();
 	const closing = !!state.sessionId;
-	const [chosen, select] = useState("");
 	const multiple = !closing && (state.routes?.length ?? 0) > 1;
 	const locked =
 		!!state.draft || queue.some((q) => q.status !== "Synced") || !online;
 	const [fix, setFix] = useState<Fix>();
 	const [photo, setPhoto] = useState("");
+	const [qrProof, setProof] = useState<Payloads["checkin"]["qrProof"]>();
+	const routeReady = !multiple || chosen === state.route;
+	const allowQR = routeReady && state.policy?.qr === true;
 	const [stock, setStock] = useState<Record<string, string>>({});
 	const [confirmed, setConfirmed] = useState(false);
 	const [cash, setCash] = useState("");
@@ -240,7 +303,7 @@ export function Attendance() {
 	const difference = handover === null ? null : handover - totals.cash;
 	const needRemark = closing && (variance || !!difference);
 	const canSubmit =
-		(!multiple || chosen === state.route) &&
+		routeReady &&
 		state.route &&
 		state.warehouse &&
 		confirmed &&
@@ -250,38 +313,43 @@ export function Attendance() {
 			(countOk && handover !== null && (!needRemark || remark.trim())));
 	return (
 		<>
-			<Title back sub={`${state.route} · ${state.warehouse}`}>
-				{closing ? "Close your day" : "Morning check-in"}
+			<Title back sub={state.route}>
+				{closing ? "End tour & check out" : "Check in & start tour"}
 			</Title>
 			<form
 				className="nf-stack"
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (!canSubmit || !fix) return;
+					if (!canSubmit || !fix || busy) return;
 					run(async () => {
+						const evidence = {
+							...fix,
+							...(photo ? { photo } : {}),
+							...(allowQR && qrProof ? { qrProof } : {}),
+						};
 						if (closing && handover !== null) {
-							await dispatch("checkout", {
-								...fix,
-								...(photo ? { photo } : {}),
+							const end = await dispatch("checkout", {
+								...evidence,
 								stock: Object.fromEntries(
 									state.products.map((p) => [p.sku, Number(stock[p.sku] || 0)]),
 								),
 								cash: handover,
 								remark: remark.trim(),
 							});
-						} else
+							done(
+								`Tour ended · ${when(end.createdAt)}. Check-out saved.`,
+								"Home",
+							);
+						} else {
 							await dispatch("checkin", {
 								route: state.route,
-								...fix,
-								...(photo ? { photo } : {}),
+								...evidence,
 								stock: Object.fromEntries(
 									state.products.map((p) => [p.sku, p.stock]),
 								),
 							});
-						done(
-							closing ? "Check-out saved." : "Check-in saved. Billing is open.",
-							"Home",
-						);
+							done("Check-in saved. Billing is open.", "Home");
+						}
 					});
 				}}
 			>
@@ -297,6 +365,9 @@ export function Attendance() {
 									const name = e.target.value;
 									select("");
 									setConfirmed(false);
+									setProof(undefined);
+									setPhoto("");
+									setFix(undefined);
 									if (name)
 										run(async () => {
 											await chooseRoute(name);
@@ -320,6 +391,15 @@ export function Attendance() {
 							{locked
 								? "Connect, clear any draft and sync to switch routes."
 								: "Your selection stays locked until checkout."}
+						</small>
+					</section>
+				)}
+				{routeReady && (
+					<section className="nf-card nf-stack">
+						<h2>Tour assignment</h2>
+						<TourDetails />
+						<small>
+							{totals.visited.size} of {state.customers.length} stops visited
 						</small>
 					</section>
 				)}
@@ -423,7 +503,7 @@ export function Attendance() {
 						</label>
 					)}
 				</div>
-				<div className="nf-card nf-stack">
+				<fieldset disabled={!routeReady} className="nf-card nf-stack">
 					<h2>Attendance</h2>
 					<p>
 						{production
@@ -437,7 +517,36 @@ export function Attendance() {
 						selfie
 					/>
 					<Location value={fix} onChange={setFix} />
-				</div>
+					{allowQR && (
+						<div className="nf-row">
+							<div className="nf-grow">
+								<strong>Attendance QR (optional)</strong>
+								<small aria-live="polite">
+									{qrProof
+										? `Scanned · ${when(qrProof.scannedAt)}. A wrong code will block sync.`
+										: "Scan only the QR for this route."}
+								</small>
+							</div>
+							{qrProof ? (
+								<button
+									type="button"
+									className="nf-link"
+									onClick={() => setProof(undefined)}
+								>
+									Remove scan
+								</button>
+							) : (
+								<Barcode
+									onCode={(code) =>
+										run(async () => {
+											setProof(await attendanceQR(code, state));
+										})
+									}
+								/>
+							)}
+						</div>
+					)}
+				</fieldset>
 				<Submit
 					disabled={!canSubmit}
 					needs={[
@@ -467,7 +576,30 @@ export function Directory() {
 	const [filter, setFilter] = useState<
 		"Route order" | "Not visited" | "Outstanding" | "A–Z"
 	>("Route order");
-	const { visited } = sessionTotals(state);
+	const stops = new Map(state.customers.map((c, i) => [c.id, i + 1]));
+	const visited = new Map<
+		string,
+		{
+			outcome: Payloads["visit"]["outcome"];
+			arrival: string;
+			departure: string;
+			order: number;
+		}
+	>();
+	let order = 0;
+	if (state.sessionId && !state.readOnly) {
+		for (const event of state.events) {
+			if (event.type !== "visit" || event.sessionId !== state.sessionId)
+				continue;
+			const { customerId, outcome, arrival } = event.payload;
+			visited.set(customerId, {
+				outcome,
+				arrival,
+				departure: event.createdAt,
+				order: ++order,
+			});
+		}
+	}
 	const matches = found.filter((c) =>
 		filter === "Not visited"
 			? !visited.has(c.id)
@@ -520,7 +652,8 @@ export function Directory() {
 				)}
 				<section className="nf-list">
 					{matches.map((c) => {
-						const outcome = visited.get(c.id) || "unvisited";
+						const visit = visited.get(c.id);
+						const outcome = visit?.outcome || "unvisited";
 						return (
 							<Row
 								key={c.id}
@@ -528,10 +661,16 @@ export function Directory() {
 								label={c.name}
 								detail={
 									<>
-										{c.address || c.phone}
+										{stopDetail(stops.get(c.id), c)}
 										{!state.readOnly && (
 											<span className={`nf-outcome ${outcome}`}>
 												{labels[outcome]}
+											</span>
+										)}
+										{visit && (
+											<span>
+												Visit {visit.order} · Arrived {when(visit.arrival)}
+												{" · "}Left {when(visit.departure)}
 											</span>
 										)}
 									</>
@@ -560,6 +699,10 @@ export function Register() {
 		defaultValues: {
 			name: "",
 			address: "",
+			address2: "",
+			town: "",
+			category: "",
+			channel: "",
 			phone: "",
 			contactName: "",
 			mobile: "",
@@ -568,33 +711,18 @@ export function Register() {
 		onSubmit: ({ value }) => {
 			if (!fix || !photo) return;
 			run(async () => {
-				const { name, address, phone, contactName, mobile, email } = value;
-				const phoneKey = (p: string) => p.replace(/\D/g, "").slice(-9);
-				if (
-					!name.trim() ||
-					!address.trim() ||
-					phoneKey(phone).length !== 9 ||
-					(mobile.trim() && phoneKey(mobile).length !== 9)
-				)
-					throw new Error(
-						"Enter a business name, address and valid phone number.",
-					);
-				if (
-					state.customers.some(
-						(c) =>
-							[c.phone, c.mobile].some(
-								(n) =>
-									n &&
-									[phone, mobile].some((v) => v && phoneKey(n) === phoneKey(v)),
-							) ||
-							(email.trim() &&
-								c.email?.trim().toLowerCase() === email.trim().toLowerCase()) ||
-							c.name.trim().toLowerCase() === name.trim().toLowerCase(),
-					)
-				)
-					throw new Error(
-						"A customer with this name, phone number or email already exists.",
-					);
+				const {
+					name,
+					address,
+					address2,
+					town,
+					category,
+					channel,
+					phone,
+					contactName,
+					mobile,
+					email,
+				} = value;
 				const event = await dispatch("customer", {
 					name: name.trim(),
 					phone: phone.trim(),
@@ -602,6 +730,10 @@ export function Register() {
 					...(email.trim() ? { email: email.trim() } : {}),
 					...(contactName.trim() ? { contactName: contactName.trim() } : {}),
 					address: address.trim(),
+					...(address2.trim() ? { address2: address2.trim() } : {}),
+					...(town ? { town } : {}),
+					...(category ? { category } : {}),
+					...(channel ? { channel } : {}),
 					latitude: fix.latitude,
 					longitude: fix.longitude,
 					photo,
@@ -609,7 +741,17 @@ export function Register() {
 					creditLimit: 0,
 					outstanding: 0,
 				});
-				done("Customer registered.", "Customer", event.payload.id || event.id);
+				if (state.policy?.outletApproval)
+					done(
+						"Outlet request saved. Sync and wait for office approval.",
+						"Customers",
+					);
+				else
+					done(
+						"Customer saved on this device.",
+						"Customer",
+						event.payload.id || event.id,
+					);
 			});
 		},
 	});
@@ -625,6 +767,7 @@ export function Register() {
 			<Title back sub={state.route}>
 				Add customer
 			</Title>
+			<OutletLookup />
 			<form
 				className="nf-stack"
 				onSubmit={(e) => {
@@ -633,6 +776,8 @@ export function Register() {
 				}}
 			>
 				<div className="nf-card nf-stack">
+					<h2>Outlet details</h2>
+					<small>Leave out NIC and business registration numbers.</small>
 					{(
 						[
 							"name",
@@ -641,6 +786,7 @@ export function Register() {
 							"mobile",
 							"email",
 							"address",
+							"address2",
 						] as const
 					).map((name) => (
 						<form.Field key={name} name={name}>
@@ -649,11 +795,12 @@ export function Register() {
 									{
 										{
 											name: "Business name",
-											contactName: "Contact name (optional)",
+											contactName: "Contact name / owner (optional)",
 											mobile: "Mobile number (optional)",
 											email: "Email (optional)",
 											phone: "Contact phone",
-											address: "Street address",
+											address: "Street address · line 1",
+											address2: "Address line 2 (optional)",
 										}[name]
 									}
 									<input
@@ -670,7 +817,7 @@ export function Register() {
 										autoCapitalize={name === "email" ? "none" : "words"}
 										pattern={
 											name === "phone" || name === "mobile"
-												? "[+0-9 ]{9,18}"
+												? "[+0-9 \\-]{10,18}"
 												: undefined
 										}
 										maxLength={name === "phone" || name === "mobile" ? 18 : 140}
@@ -681,6 +828,26 @@ export function Register() {
 							)}
 						</form.Field>
 					))}
+					{(
+						[
+							["town", "Town", state.policy?.towns],
+							["category", "Category", state.policy?.categories],
+							["channel", "Channel", state.policy?.channels],
+						] as const
+					).map(([key, label, options]) => (
+						<form.Field key={key} name={key}>
+							{(f) => (
+								<OutletChoice
+									label={label}
+									options={options}
+									value={f.state.value}
+									change={f.handleChange}
+								/>
+							)}
+						</form.Field>
+					))}
+				</div>
+				<div className="nf-card nf-stack">
 					<p>
 						Take a shop photo with permission. Capture the required GPS pin at
 						the shop entrance.
@@ -703,7 +870,9 @@ export function Register() {
 					disabled={!fix || !photo}
 					needs={[!photo && "shop photo", !fix && "GPS location"]}
 				>
-					Save customer
+					{state.policy?.outletApproval
+						? "Request outlet approval"
+						: "Save customer"}
 				</Submit>
 			</form>
 		</>
@@ -775,7 +944,7 @@ function Contact({ customer: c }: { customer: Customer }) {
 }
 
 export function CustomerPage({ customer: c }: { customer: Customer }) {
-	const { go, state, cart, update } = useDesk();
+	const { go, state, cart, update, queue } = useDesk();
 	if (state.readOnly)
 		return (
 			<>
@@ -785,6 +954,14 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 				<Contact customer={c} />
 			</>
 		);
+	const registration = queue.find(
+		(row) =>
+			row.id === c.id ||
+			(row.reference === c.id &&
+				state.events.some(
+					(event) => event.id === row.id && event.type === "customer",
+				)),
+	);
 	const invoices = state.invoices
 		.filter((i) => i.customerId === c.id)
 		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -800,6 +977,14 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 			<Title back sub={c.address}>
 				{c.name}
 			</Title>
+			{registration && (
+				<p>
+					Registration · {registration.status}
+					{registration.status === "Synced" &&
+						registration.reference &&
+						` · ${registration.reference}`}
+				</p>
+			)}
 			<div className="nf-columns">
 				<div className="nf-stack">
 					<div className="nf-card nf-stack">
@@ -882,7 +1067,12 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 								<Row
 									key={e.id}
 									label={labels[e.payload.outcome]}
-									detail={`${when(e.createdAt)} ${e.payload.remark}`}
+									detail={
+										<>
+											{when(e.createdAt)} {e.payload.remark}
+											<VisitSummary visit={e.payload} />
+										</>
+									}
 								/>
 							) : e.type === "payment" ? (
 								<Row
@@ -921,6 +1111,8 @@ export function Visit({ customer }: { customer: Customer }) {
 	const [photo, setPhoto] = useState("");
 	const [fix, setFix] = useState<Fix>();
 	const meters = fix ? distance(customer, fix) : null;
+	const needsNote = outcome === "non_usable" || outcome === "stock_available";
+	const missingNote = needsNote && !remark.trim();
 	return (
 		<>
 			<Title sub={customer.name} back>
@@ -933,15 +1125,17 @@ export function Visit({ customer }: { customer: Customer }) {
 					className="nf-stack"
 					onSubmit={(e) => {
 						e.preventDefault();
-						if (!fix || !outcome || !photo) return;
+						if (!fix || !outcome || !photo || missingNote) return;
+						const data = new FormData(e.currentTarget);
 						run(async () => {
 							await dispatch("visit", {
 								customerId: customer.id,
 								arrival,
 								outcome,
-								remark,
+								remark: remark.trim(),
 								photo,
 								...fix,
+								...observations(data, state.policy),
 							});
 							done("Visit saved.", "Customer", customer.id);
 						});
@@ -953,7 +1147,9 @@ export function Visit({ customer }: { customer: Customer }) {
 							<legend>Visit outcome</legend>
 							{(Object.keys(labels) as (keyof typeof labels)[]).map(
 								(key) =>
-									key !== "unvisited" && (
+									key !== "unvisited" &&
+									((key !== "stock_available" && key !== "non_usable") ||
+										state.policy?.outcomes.includes(key)) && (
 										<label className="nf-check" key={key}>
 											<input
 												type="radio"
@@ -968,21 +1164,31 @@ export function Visit({ customer }: { customer: Customer }) {
 							)}
 						</fieldset>
 						<label>
-							Remarks
+							{needsNote ? "Reason (required)" : "Remarks"}
 							<textarea
+								required={needsNote}
 								maxLength={500}
 								value={remark}
 								onChange={(e) => setRemark(e.target.value)}
 							/>
 						</label>
+						<small>Recording a visit creates no invoice or payment.</small>
+					</div>
+					<VisitObservations policy={state.policy} />
+					<div className="nf-card nf-stack">
+						<p>
+							Take the visit photo with permission. Keep people and personal
+							documents out of view.
+						</p>
 						<Photo label="Take visit photo" value={photo} onChange={setPhoto} />
 						<Location value={fix} onChange={setFix} />
 						{meters !== null && <p>{meters} m from the registered location</p>}
 					</div>
 					<Submit
-						disabled={!outcome || !photo || !fix}
+						disabled={!outcome || missingNote || !photo || !fix}
 						needs={[
 							!outcome && "visit outcome",
+							missingNote && "a reason",
 							!photo && "visit photo",
 							!fix && "GPS location",
 						]}

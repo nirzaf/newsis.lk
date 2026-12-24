@@ -1,3 +1,5 @@
+import { Native, isAndroid } from "../../../plugins/native";
+import { production } from "../../../packages/environment";
 import { useState } from "react";
 import {
 	Banknote,
@@ -10,12 +12,15 @@ import {
 	Save,
 } from "lucide-react";
 import type { Line, Product, Invoice } from "../../../packages/contracts";
-import { balance, calculate, lineKey } from "../../../packages/engine";
 import {
-	Amount,
+	balance,
+	calculate,
+	lineKey,
+	sellingPrice,
+} from "../../../packages/engine";
+import {
 	Chips,
 	invoiceStatus,
-	cents,
 	CustomerSelect,
 	day,
 	Empty,
@@ -31,6 +36,7 @@ import {
 	when,
 } from "./desk";
 import { Barcode, Photo } from "./Capture";
+import { CheckoutPayment } from "./CheckoutPayment";
 
 import { Stepper, Promotions, discountLabel } from "./LineControls";
 function unavailable(p: Product, today: string) {
@@ -52,7 +58,12 @@ export function Catalog({ selling }: { selling: boolean }) {
 	const groups = Array.from(
 		new Set(state.products.map((p) => p.group).filter(Boolean)),
 	).sort();
-	const items = state.products.filter(
+	const offers = state.products.map((p) =>
+		selling && customer && p.customerPrices
+			? { ...p, price: sellingPrice(p, customer.id) }
+			: p,
+	);
+	const items = offers.filter(
 		(p) =>
 			(!cartOnly || skus.has(p.sku)) &&
 			(!category || p.group === category) &&
@@ -94,6 +105,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 						sku: p.sku,
 						qty,
 						price: p.price,
+						...(p.caseSize ? { caseSize: p.caseSize } : {}),
 						discountBps: 0,
 						taxBps: p.taxBps ?? 0,
 						...(freeIssue ? { freeIssue: true } : {}),
@@ -102,9 +114,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 		);
 	}
 	function scan(value: string) {
-		const found = state.products.filter(
-			(p) => p.barcode === value || p.sku === value,
-		);
+		const found = offers.filter((p) => p.barcode === value || p.sku === value);
 		setCategory("");
 		setCartOnly(false);
 		setSearch(value);
@@ -160,6 +170,13 @@ export function Catalog({ selling }: { selling: boolean }) {
 				{selling ? "New sale" : state.readOnly ? "Products" : "Vehicle stock"}
 			</Title>
 			<div className="nf-stack">
+				<small>
+					{state.warehouse} ·{" "}
+					{state.downloadedAt
+						? "Stock and prices as of " + when(state.downloadedAt)
+						: "Refresh for current stock"}
+					. ERPNext rechecks availability.
+				</small>
 				{selling && (
 					<CustomerSelect
 						selected={cart.customerId}
@@ -234,7 +251,9 @@ export function Catalog({ selling }: { selling: boolean }) {
 									<div className="nf-grow">
 										<strong>{p.name}</strong>
 										<small>
-											{p.sku} · {p.stock} {p.unit} {p.batch && ` · ${p.batch}`}
+											{p.sku} · {p.stock} {p.unit}
+											{p.caseSize && ` · 1 CS = ${p.caseSize} PCS`}{" "}
+											{p.batch && ` · ${p.batch}`}
 											{p.expiry && ` · Exp ${p.expiry}`}
 											{!problem &&
 												!!p.maxDiscountBps &&
@@ -317,7 +336,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 	);
 }
 
-function Summary({ lines, total }: { lines: Line[]; total?: number }) {
+export function Summary({ lines, total }: { lines: Line[]; total?: number }) {
 	const { state } = useDesk();
 	// Historical totals come from ERPNext, including its own rounding and unit precision.
 	const pricing = lines.some(
@@ -381,111 +400,20 @@ function Summary({ lines, total }: { lines: Line[]; total?: number }) {
 }
 
 export function Checkout() {
-	const { cart, update, state, dispatch, done, run, busy } = useDesk();
-	const [method, setMethod] = useState("Cash");
-	const [input, setInput] = useState("");
+	const { cart, state } = useDesk();
 	const customer = state.customers.find((c) => c.id === cart.customerId);
-	const { total } = calculate(cart.lines);
-	const cash =
-		method === "Cash" ? total : method === "Credit" ? 0 : cents(input);
 	if (!state.sessionId) return <Lock />;
 	if (!customer || !cart.lines.length)
 		return <Empty>Your cart is empty.</Empty>;
-	const valid =
-		cash !== null &&
-		cash >= 0 &&
-		cash <= total &&
-		(method !== "Mixed" || (cash > 0 && cash < total));
-	const owing = total - (cash ?? 0);
-	const remaining = Math.max(0, customer.creditLimit - customer.outstanding);
-	const exceeds = owing > remaining;
+	const { total } = calculate(cart.lines);
 	return (
 		<>
 			<Title back sub={customer.name}>
 				Review invoice
 			</Title>
-			<form
-				className="nf-stack"
-				onSubmit={(e) => {
-					e.preventDefault();
-					if (!valid || exceeds || cash === null || busy) return;
-					run(async () => {
-						const event = await dispatch("sale", {
-							...cart,
-							cash,
-							total,
-							reference: "",
-						});
-						update({ customerId: "", lines: [] });
-						done(
-							"Invoice saved. You can print now.",
-							"Receipt",
-							event.id,
-							true,
-						);
-					});
-				}}
-			>
+			<CheckoutPayment key={customer.id} customer={customer} total={total}>
 				<Summary lines={cart.lines} />
-				<section className="nf-card nf-stack">
-					<h2>Payment</h2>
-					{total === 0 ? (
-						<p>Free issue only. No payment is due.</p>
-					) : (
-						<>
-							<div className="nf-segment">
-								{["Cash", "Credit", "Mixed"].map((key) => (
-									<button
-										type="button"
-										key={key}
-										aria-pressed={method === key}
-										onClick={() => setMethod(key)}
-									>
-										{key}
-									</button>
-								))}
-							</div>
-							{method === "Mixed" && (
-								<Amount label="Cash received" value={input} change={setInput} />
-							)}
-							{method === "Mixed" && !valid && (
-								<small role="alert">
-									Enter a cash amount between zero and the total.
-								</small>
-							)}
-							{method === "Cash" && (
-								<div className="nf-row">
-									Cash to collect<strong>{money(total)}</strong>
-								</div>
-							)}
-							{valid && method !== "Cash" && (
-								<div className="nf-row">
-									On credit<strong>{money(owing)}</strong>
-								</div>
-							)}
-							{method !== "Cash" && (
-								<p className={exceeds ? "nf-warn" : ""}>
-									Available credit · {money(remaining)}
-								</p>
-							)}
-							{exceeds && valid && (
-								<p role="alert">
-									Over the customer's credit limit. Increase the cash payment.
-								</p>
-							)}
-						</>
-					)}
-				</section>
-				<Submit
-					disabled={!valid || exceeds}
-					needs={[
-						method === "Mixed" && !input.trim() && "cash received",
-						exceeds && valid && "a payment within the credit limit",
-					]}
-				>
-					Confirm sale · {money(total)}
-				</Submit>
-			</form>
+			</CheckoutPayment>
 		</>
 	);
 }
@@ -569,6 +497,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 		(c) => c.id === (invoice?.customerId || payment?.customerId),
 	);
 	const row = queue.find((q) => q.id === source);
+	const clearance = state.report?.receipts?.[source];
 	if (!invoice && !payment)
 		return <Empty>Record unavailable on this device.</Empty>;
 	const duplicate = !fresh || attempted;
@@ -652,6 +581,52 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}
 					</small>
 				)}
+				{invoice && !event && invoice.serverDue != null && (
+					<button
+						type="button"
+						className="nf-secondary"
+						disabled={busy}
+						onClick={() =>
+							run(async () => {
+								await print(invoice.id, true, "invoice");
+								setSent(true);
+							})
+						}
+					>
+						<Printer size={20} />
+						Print invoice copy
+					</button>
+				)}
+				{invoice &&
+					state.policy?.share &&
+					invoice.serverDue != null &&
+					!invoice.projected &&
+					(isAndroid || !!navigator.share) && (
+						<button
+							type="button"
+							className="nf-secondary"
+							disabled={busy}
+							onClick={() => {
+								const { reference, total } = invoice;
+								if (
+									!window.confirm(
+										"Share only the invoice number and total with the intended recipient?",
+									)
+								)
+									return;
+								run(async () => {
+									if (isAndroid)
+										await Native.shareInvoice({ reference, total });
+									else
+										await navigator.share({
+											text: `NEWSIS ${production ? "" : "TRAINING ONLY · "}Invoice ${reference} · ${money(total)}`,
+										});
+								});
+							}}
+						>
+							Share invoice summary
+						</button>
+					)}
 				{sent && <p role="status">Print request sent.</p>}
 				{fresh && customer && toVisit && (
 					<button
@@ -663,12 +638,26 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						Record visit outcome
 					</button>
 				)}
+				{(event?.type === "sale" || event?.type === "payment") &&
+					event.payload.payments?.map((part) => (
+						<div key={part.method} className="nf-card nf-row">
+							{part.method} ·{" "}
+							{clearance?.[part.method] ??
+								(part.method === "Cash"
+									? row?.reference
+										? "posted"
+										: "pending"
+									: "check finance clearance")}
+							<strong>{money(part.amount)}</strong>
+						</div>
+					))}
 				{invoice && (
 					<>
 						<Summary lines={invoice.lines} total={invoice.total} />
 						<div className="nf-card nf-stack">
 							<div className="nf-row">
-								Paid<strong>{money(invoice.paid)}</strong>
+								{invoice.projected ? "Recorded · pending" : "Paid"}
+								<strong>{money(invoice.paid)}</strong>
 							</div>
 							{invoice.lines.map((l) =>
 								invoice.returned?.[lineKey(l)] &&
@@ -699,7 +688,8 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 									</>
 								) : (
 									<>
-										Outstanding<strong>{money(balance(invoice))}</strong>
+										{invoice.projected ? "Projected balance" : "Outstanding"}
+										<strong>{money(balance(invoice))}</strong>
 									</>
 								)}
 							</div>
@@ -712,6 +702,11 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 							{payment.method}
 							<strong>{money(payment.amount)}</strong>
 						</div>
+						{!row?.reference && (
+							<p>
+								Payment recorded on this device. Awaiting ERPNext confirmation.
+							</p>
+						)}
 						{payment.allocations.map((a) => (
 							<div key={a.invoiceId} className="nf-row">
 								{state.invoices.find((i) => i.id === a.invoiceId)?.reference ||
@@ -719,7 +714,10 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 								<strong>{money(a.amount)}</strong>
 							</div>
 						))}
-						{payment.method !== "Cash" && (
+						{clearance?.[payment.method] && (
+							<p>Finance status · {clearance[payment.method]}</p>
+						)}
+						{payment.method !== "Cash" && !clearance && (
 							<p>
 								Subject to finance verification. Check the register for
 								clearance.

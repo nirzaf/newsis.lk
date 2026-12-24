@@ -5,6 +5,7 @@ import frappe
 from frappe.utils import today
 from .access import (
     cents,
+    consistent,
     customer_id,
     insert,
     integer,
@@ -15,12 +16,19 @@ from .access import (
     submit,
     text,
 )
+from .policy import config
 from .catalog import balances, catalogue, credit
 
 
 def receive(settings, customer, amount, allocations, method, number=None, day=None):
+    from .payments import destination, terminal_reference
+
+    integer(amount, 1)
+    require(isinstance(allocations, dict) and len(allocations) <= 100)
+    mode, account = destination(settings, method)
+    if method == "Card":
+        terminal_reference(number)
     company = frappe.get_doc("Company", settings.company)
-    account = settings.cash_account if method == "Cash" else settings.bank_account
     require(
         account
         and frappe.db.exists(
@@ -53,6 +61,8 @@ def receive(settings, customer, amount, allocations, method, number=None, day=No
         )
     references = []
     for name, part in sorted(allocations.items()):
+        text(name)
+        integer(part, 1)
         doc = frappe.get_doc("Sales Invoice", name, for_update=True)
         require(
             doc.company == company.name
@@ -75,15 +85,13 @@ def receive(settings, customer, amount, allocations, method, number=None, day=No
             )
         )
     require(sum(allocations.values()) <= amount)
-    return submit(
+    entry = submit(
         "Payment Entry",
         company=company.name,
         payment_type="Receive",
         party_type="Customer",
         party=customer,
-        mode_of_payment={"Cash": "Cash", "Bank": "Wire Transfer", "Cheque": "Cheque"}[
-            method
-        ],
+        mode_of_payment=mode,
         posting_date=today(),
         paid_from_account_currency="LKR",
         paid_from_account_type="Receivable",
@@ -99,9 +107,18 @@ def receive(settings, customer, amount, allocations, method, number=None, day=No
         reference_date=day,
         references=references,
     )
+    require(
+        entry.docstatus == 1 and entry.mode_of_payment == mode
+        and entry.paid_to == account and entry.paid_from == company.default_receivable_account
+        and cents(entry.paid_amount) == cents(entry.received_amount) == amount
+        and len(entry.references) == len(allocations)
+        and {row.reference_name: cents(row.allocated_amount) for row in entry.references} == allocations,
+        "ERP payment differs from authorised allocation",
+    )
+    return entry
 
 
-def sale(ctx, p, record):
+def _priced_lines(ctx, p):
     customer = customer_id(ctx, p.get("customerId"))
     frappe.get_doc("Customer", customer, for_update=True)
     prices = {
@@ -122,15 +139,20 @@ def sale(ctx, p, record):
         )
         seen.add((sku, free))
         item = prices.get(sku)
-        require(
+        consistent(
             item and not item["catalogOnly"] and item["stock"] >= qty,
             "Insufficient vehicle stock or unsupported product",
         )
+        if "caseSize" in line:
+            consistent(
+                integer(line["caseSize"], 2, 100000) == item.get("caseSize"),
+                "Case size changed",
+            )
         item["stock"] -= qty
         price = integer(line.get("price"), 1)
         bps = integer(line.get("discountBps"), 0, 9999)
         fixed = integer(line.get("discountAmount", 0))
-        require(
+        consistent(
             price == item["price"]
             and integer(line.get("taxBps")) == item["taxBps"]
             and not line.get("batch"),
@@ -164,7 +186,81 @@ def sale(ctx, p, record):
             )
         )
     require(total == integer(p.get("total")), "Invalid invoice total")
+    return customer, items, total
+
+
+def order(ctx, p, record):
+    special = p.get("special")
+    settings = config()
+    require(
+        settings.get("orders") is True
+        and type(special) is bool
+        and (not special or settings.get("specialOrders") is True),
+        "Orders not authorised",
+    )
+    reason = text(p.get("reason"), 500, not special)
+    delivery = text(p.get("delivery"), 10)
+    try:
+        requested = date.fromisoformat(delivery)
+    except ValueError as exc:
+        raise frappe.ValidationError("Check delivery date") from exc
+    consistent(requested >= date.fromisoformat(today()), "Review delivery date")
+    customer, items, total = _priced_lines(ctx, p)
+    company = ctx.settings.company
+    require(
+        total > 0
+        and total + balances(company, [customer])[customer]
+        <= credit(company, [customer]).get(customer, 0),
+        "Credit unavailable",
+    )
+    for item in items:
+        item["delivery_date"] = delivery
+    # A special order always stops at a native draft for authorised office review.
+    doc = insert(
+        "Sales Order",
+        company=company,
+        customer=customer,
+        order_type="Sales",
+        currency="LKR",
+        selling_price_list=ctx.settings.price_list,
+        transaction_date=today(),
+        delivery_date=delivery,
+        disable_rounded_total=1,
+        items=items,
+        sales_team=[dict(sales_person=ctx.salesperson, allocated_percentage=100)],
+    )
+    doc.add_comment(
+        "Comment",
+        ("Special order for approval" if special else "Field order")
+        + (" — " + frappe.utils.escape_html(reason) if reason else ""),
+    )
+    if not special and settings.get("submitOrders") is True:
+        doc.submit()
+    require(
+        total == cents(doc.grand_total)
+        and len(doc.items) == len(items)
+        and all(
+            row.item_code == item["item_code"]
+            and row.warehouse == ctx.warehouse
+            and row.qty == row.stock_qty == item["qty"]
+            and cents(row.rate) == cents(item["rate"])
+            and cents(row.amount) == cents(item["rate"]) * item["qty"]
+            and bool(row.is_free_item) == bool(item["is_free_item"])
+            for row, item in zip(doc.items, items)
+        ),
+        "ERP order differs from submitted pricing",
+    )
+    record.customer = customer
+    record.amount = money(total)
+    return doc.name
+
+
+def sale(ctx, p, record):
+    from .payments import prepare, register
+
+    customer, items, total = _priced_lines(ctx, p)
     cash = integer(p.get("cash"), 0, total)
+    pending = prepare(ctx.settings, p, checkout=True)
     company = ctx.settings.company
     if cash < total:
         require(
@@ -204,6 +300,8 @@ def sale(ctx, p, record):
     )
     if cash:
         receive(ctx.settings, customer, cash, {doc.name: cash}, "Cash")
+    for line, part, details in pending:
+        register(ctx, record, customer, line, {doc.name: part}, details, child=True)
     record.customer = customer
     record.amount = money(total)
     record.cash = money(cash)
@@ -211,62 +309,42 @@ def sale(ctx, p, record):
 
 
 def payment(ctx, p, record):
-    method = p.get("method")
-    require(method in ("Cash", "Bank", "Cheque"))
+    from .payments import allocate, prepare, register
+
     customer = customer_id(ctx, p.get("customerId"))
     amount = integer(p.get("amount"), 1)
     allocations = {}
     require(type(p.get("allocations")) is list and len(p["allocations"]) <= 100)
     for part in p["allocations"]:
-        require(isinstance(part, dict))
+        require(isinstance(part, dict) and set(part) == {"invoiceId", "amount"})
         doc = invoice(ctx, part.get("invoiceId"), customer)
         require(doc.name not in allocations)
         allocations[doc.name] = integer(
             part.get("amount"), 1, cents(doc.outstanding_amount)
         )
     require(sum(allocations.values()) <= amount, "Overallocated payment")
-    details = {}
-    if method == "Cheque":
-        details = dict(
-            bank=text(p.get("bank")),
-            branch=text(p.get("branch")),
-            cheque_no=text(p.get("chequeNo")),
-            cheque_date=date.fromisoformat(text(p.get("chequeDate"), 10)),
-        )
-        require(
-            not frappe.db.exists(
-                "Cheque Register",
-                dict(
-                    cheque_no=details["cheque_no"],
-                    bank=details["bank"],
-                    branch=details["branch"],
-                    state=["!=", "Cancelled"],
-                ),
-            ),
-            "Duplicate cheque number",
-        )
-    if method == "Cash":
-        pe = receive(ctx.settings, customer, amount, allocations, method)
-        details.update(payment_entry=pe.name)
-        record.cash = money(amount)
-    receipt = insert(
-        "Cheque Register",
-        collection_id=record.name,
-        agent=ctx.user,
-        customer=customer,
-        method=method,
-        amount=money(amount),
-        allocations=frappe.as_json(allocations),
-        state="Cleared" if method == "Cash" else "Received",
-        **details,
-    )
-    if method != "Cash":
-        photo(p.get("photo"), receipt, "proof")
-        if method == "Cheque":
-            photo(p.get("backPhoto"), receipt, "reverse")
-    record.amount = money(amount)
+    lines = prepare(ctx.settings, p)
+    require(len(lines) == 1 or sum(allocations.values()) == amount, "Allocate the entire split payment")
+    # One transaction per register row keeps per-line clearance, totals and notifications independent.
+    for index, (line, part, details) in enumerate(lines):
+        parts = allocate(allocations, part)
+        method = line["method"]
+        if method == "Cash":
+            pe = receive(ctx.settings, customer, part, parts, method)
+            details.update(payment_entry=pe.name)
+            record.cash = money(part)
+            if len(lines) > 1:
+                from . import notifications
+
+                notifications.queue(record.name, customer, "payment")
+        result = register(ctx, record, customer, line, parts, details, child=index > 0)
+        if index == 0:
+            reference = result
+            record.amount = money(part)
+            if len(lines) > 1:
+                record.details = frappe.as_json(dict(method=method, allocations=parts, splitTotal=amount))
     record.customer = customer
-    return receipt.payment_entry or receipt.name
+    return reference
 
 
 def credit_note(ctx, p, record):

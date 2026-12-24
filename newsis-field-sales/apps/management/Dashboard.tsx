@@ -64,7 +64,7 @@ const features = tableFeatures({})
 const helper = createColumnHelper<typeof features, RecordRow>()
 const fmt = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (x) => x.toUpperCase())
 const nextAction = (row: RecordRow) =>
-  row.method === 'Bank'
+  row.method === 'Bank' || row.method === 'Card'
     ? ['Cleared', 'Cancelled']
     : row.status === 'Received'
       ? ['Pending deposit', 'Cancelled']

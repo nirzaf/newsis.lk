@@ -53,6 +53,20 @@ it('uses separate continuous invoice and roll layouts with escaped customer data
   expect(printMarkup(slip, false, 80)).not.toContain('<script>')
   expect(receipt(data, id, true)).toContain('(Copy)')
 })
+it('prints an assigned ERP history copy from recorded totals, never recalculating a fractional price', () => {
+  const { data } = fixture()
+  const inv = data.state.invoices[0]
+  inv.lines[0].qty = 1.5
+  inv.lines[0].itemName = '<script>danger</script>'
+  inv.serverDue = 0
+  const print = invoiceHtml(data, inv.id, true)
+  expect(print).toContain('COPY · ERPNext history')
+  expect(print).toContain('810.00')
+  expect(print).not.toContain('<script>')
+  data.state.readOnly = true
+  expect(() => invoiceHtml(data, inv.id, true)).toThrow('unavailable')
+})
+
 it('separates returns from payments without recording another sale', () => {
   const { data, id } = fixture()
   const invoice = data.state.invoices.find((i) => i.id === id)!

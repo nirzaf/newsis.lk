@@ -339,6 +339,110 @@ class TestRoute(IntegrationTestCase):
             with self.assertRaises(frappe.ValidationError):
                 v1.HANDLERS[kind](None, {"accuracy": 1, "longitude": 10}, None)
 
+    def test_assigned_price_cases_and_submitted_order(self):
+        from unittest.mock import patch
+
+        frappe.set_user("Administrator")
+        if not frappe.db.exists("UOM", "CS"):
+            pilot.insert("UOM", uom_name="CS", must_be_whole_number=1)
+        product = frappe.get_doc("Item", self.sku)
+        product.append("uoms", dict(uom="CS", conversion_factor=6))
+        product.save()
+        for buyer in (self.customer, "Training Shop 3"):
+            pilot.insert(
+                "Item Price",
+                item_code=self.sku,
+                uom="Pcs",
+                price_list="RETAIL",
+                customer=buyer,
+                price_list_rate=100,
+                valid_from=frappe.utils.today(),
+            )
+        frappe.set_user(pilot.REP_USER)
+        enabled = dict(orders=True, specialOrders=True, submitOrders=True)
+        with patch.dict(frappe.conf, field_sales_mobile=enabled):
+            products = v1.bootstrap(self.device, "2")["products"]
+            selected = next(item for item in products if item["sku"] == self.sku)
+            self.assertEqual(selected["customerPrices"], {self.customer: 10000})
+            self.assertEqual(selected["caseSize"], 6)
+            self.send("checkin", dict(stock=self.stock, **evidence()))
+            order = dict(
+                customerId=self.customer,
+                delivery=frappe.utils.today(),
+                special=False,
+                reason="",
+                total=80000,
+                lines=[
+                    dict(
+                        sku=self.sku,
+                        qty=8,
+                        caseSize=6,
+                        price=10000,
+                        taxBps=0,
+                        discountBps=0,
+                    )
+                ],
+            )
+            self.rejected(
+                self.event(
+                    "order", dict(order, lines=[dict(order["lines"][0], caseSize=4)])
+                )
+            )
+            _, submitted = self.send("order", order)
+            self.assertEqual(
+                frappe.db.get_value("Sales Order", submitted, "docstatus"), 1
+            )
+            _, special = self.send(
+                "order", dict(order, special=True, reason="Office approval")
+            )
+            self.assertEqual(
+                frappe.db.get_value("Sales Order", special, "docstatus"), 0
+            )
+            statuses = v1.bootstrap(self.device, "2")["report"]["orders"]
+            self.assertEqual(len(statuses), 2)
+            self.assertIn("Draft", statuses.values())
+            self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+            self.assertEqual(frappe.db.count("Payment Entry"), 0)
+
+    def test_order_drafts_are_replay_safe_and_never_create_invoices(self):
+        from unittest.mock import patch
+
+        self.send("checkin", dict(stock=self.stock, **evidence()))
+        order = self.sale(1)
+        del order["reference"], order["cash"]
+        order.update(
+            delivery=frappe.utils.today(), special=True, reason="Office review"
+        )
+        with patch.dict(frappe.conf, field_sales_mobile={}):
+            self.rejected(self.event("order", order))
+        with patch.dict(
+            frappe.conf, field_sales_mobile=dict(orders=True, specialOrders=True)
+        ):
+            self.rejected(self.event("order", dict(order, reason="")))
+            self.rejected(
+                self.event("order", dict(order, customerId="Training Shop 3")),
+                frappe.PermissionError,
+            )
+            self.rejected(
+                self.event(
+                    "order",
+                    dict(order, lines=[dict(order["lines"][0], caseSize=99999)]),
+                )
+            )
+            for special in (True, False):
+                _, reference = self.send("order", dict(order, special=special))
+                saved = frappe.get_doc("Sales Order", reference)
+                self.assertEqual(saved.docstatus, 0)
+                self.assertEqual(saved.customer, self.customer)
+                self.assertEqual(saved.items[0].qty, 1)
+                self.assertEqual(saved.items[0].item_code, self.sku)
+                self.assertEqual(saved.grand_total, self.rate / 100)
+        self.assertEqual(
+            v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku]
+        )
+        self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+        self.assertEqual(frappe.db.count("Payment Entry"), 0)
+
     def test_route(self):
         self.assertEqual(len(self.data["customers"]), 2)
         self.send("checkin", dict(stock=self.stock, **evidence()))
@@ -454,7 +558,7 @@ class TestRoute(IntegrationTestCase):
         self.send("checkin", dict(stock=self.stock, **evidence()))
         p = dict(
             name="Pilot Shop",
-            phone="0000000011",
+            phone="0810000011",
             contactName="Pilot Contact",
             email="shop@example.com",
             mobile="0770000012",

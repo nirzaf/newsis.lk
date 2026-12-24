@@ -1,5 +1,13 @@
 # NEWSIS Field Sales implementation status
 
+## Developer Brief v2 · 24 December 2026
+
+**Partially Verified** in local training and disposable ERP environments. The [implementation guide](docs/BRIEF-V2.md) covers optional settings, the 16 acceptance scenarios and outstanding field checks. Check the [delivery workflow](../deploy/ci/README.md) and matching production receipt for deployment status.
+
+The shared client passed 78 tests, 14 training browser scenarios and 7 production-mode browser scenarios with mocked data. The disposable Frappe 16.67.1 and ERPNext 16.64.0 site passed 36 tests across six modules. Android 1.5 passed 14 Android 15 emulator tests and an in-place upgrade check with a synthetic pending invoice written by version 1.4. The release APK is unsigned and targets training. Physical printer and handset acceptance, business configuration and Android distribution remain open.
+
+## Earlier deployment observations · 22 December 2026
+
 **Partially verified · 22 December 2026**. [Live browser workspace](https://sales.newsis.lk) connects to the company ERP. [Training](https://saledemo.newsis.lk) and Android Demo 1.3 are isolated. Use synthetic data only in training.
 
 The browser now supports manager setup, assigned seller login, device registration, required live attendance photos, a visit plot, filtered ODS exports and a seven-day server validation incident view. See the [setup sequence](docs/OPERATIONS.md#production-setup). At rollout inspection there were no eligible linked sellers or active assignments. Company posting is gated separately.
@@ -8,7 +16,7 @@ The expanded disposable sales-test.local suite passed 18 tests on Frappe 16.67.1
 
 ## Browser refresh and offline data
 
-The browser keeps a separate copy of the last ERP response per session. Products, customers and invoices have independent revision hashes. An unchanged section may be omitted on refresh. A route change or inconsistent revision cannot reuse missing records. The Android client retains full version 2 downloads. Supported public ERP image attachments are converted to JPEG thumbnails up to 160 pixels and included in the encrypted snapshot with a combined data URL limit of 2 MB. Remote URLs, private attachments, oversize files and invalid images are omitted.
+The browser keeps a separate copy of the last ERP response per session. Products, customers and invoices have independent revision hashes. An unchanged section may be omitted on refresh. A route change or inconsistent revision cannot reuse missing records. Android 1.5 also requests these revisions and uses a full download for the first request of a session. Supported public ERP image attachments are converted to JPEG thumbnails up to 160 pixels and included in the encrypted snapshot with a combined data URL limit of 2 MB. Remote URLs, private attachments, oversize files and invalid images are omitted.
 
 An isolated HTTP exercise using the live proxy rules and synthetic logins tested Sales Manager setup, field seller restrictions, registration, approval, revocation, selfie enforcement, incident recovery and replay. Three cash sales produced three submitted invoices and three receipts. No live books were used. The active salesperson role needs Item read and Account select, in addition to the existing customer and invoice visibility hooks.
 

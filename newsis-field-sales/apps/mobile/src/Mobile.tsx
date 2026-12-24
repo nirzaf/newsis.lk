@@ -1,6 +1,7 @@
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { useEffect, useRef, useState } from "react";
+import { projectedInvoices } from "../../../packages/confirmation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Banknote,
 	CalendarCheck,
@@ -39,7 +40,9 @@ import {
 	Register,
 	Visit,
 } from "./Route";
-import { Catalog, Checkout, History, Receipt, ReturnPage } from "./Billing";
+import { Catalog, History, Receipt, ReturnPage } from "./Billing";
+import { Review, Orders } from "./Orders";
+import { Reports } from "./Reports";
 import { Collections } from "./Collections";
 import { Native, isAndroid } from "../../../plugins/native";
 import "./mobile.css";
@@ -57,6 +60,7 @@ const kinds: Record<Kind, string> = {
 	customer: "New customer",
 	visit: "Visit",
 	sale: "Sale",
+	order: "Sales order",
 	payment: "Collection",
 	return: "Return",
 };
@@ -116,8 +120,22 @@ function More() {
 					onClick={() => go("Attendance")}
 				/>
 				<Row
+					label="Summary & reports"
+					icon={ReceiptText}
+					tone="sky"
+					onClick={() => go("Reports")}
+				/>
+				{(state.policy?.orders ||
+					state.events.some((e) => e.type === "order")) && (
+					<Row
+						label="Sales orders"
+						icon={ShoppingBag}
+						onClick={() => go("Orders")}
+					/>
+				)}
+				<Row
 					label="Vehicle stock"
-					detail={`${state.products.length} products`}
+					detail={`All products · ${state.products.length}`}
 					icon={Package}
 					tone="sky"
 					onClick={() => go("Stock")}
@@ -164,8 +182,20 @@ function More() {
 	);
 }
 function Sync() {
-	const { state, queue, sync, syncing, lastSync, busy, run, online } =
-		useDesk();
+	const {
+		state,
+		queue,
+		sync,
+		syncing,
+		lastSync,
+		busy,
+		run,
+		online,
+		recoverDraft,
+		cart,
+		update,
+		done,
+	} = useDesk();
 	return (
 		<>
 			<Title
@@ -192,6 +222,94 @@ function Sync() {
 							? "Sync & retry"
 							: "Waiting for connection"}
 				</button>
+				<section className="nf-card nf-stack">
+					<h2>Route data</h2>
+					<small>
+						{state.downloadedAt
+							? "Last download · " + when(state.downloadedAt)
+							: "No download time available"}
+					</small>
+					<p>
+						{state.customers.length} customers · {state.products.length}{" "}
+						products · {state.invoices.length} invoices
+					</p>
+					{state.draft || queue.some((q) => q.status !== "Synced") ? (
+						<small>
+							Finish any draft and sync pending records before downloading new
+							data.
+						</small>
+					) : (
+						!state.readOnly &&
+						!state.policy && <small>Connect to refresh route settings.</small>
+					)}
+					<button
+						type="button"
+						className="nf-secondary"
+						disabled={
+							busy ||
+							syncing ||
+							!online ||
+							!!state.draft ||
+							queue.some((q) => q.status !== "Synced")
+						}
+						onClick={() => run(sync)}
+					>
+						{syncing ? "Checking for updates…" : "Download route data"}
+					</button>
+				</section>
+				{recoverDraft && state.policy?.recovery && state.sessionId && (
+					<section className="nf-card nf-stack">
+						<h2>Support · Draft recovery</h2>
+						<small>
+							Encrypted on this device for this shift. Any new transaction
+							expires the backup. Posted records and pending uploads stay
+							unchanged.
+						</small>
+						{state.recovery && <p>Backup · {when(state.recovery.createdAt)}</p>}
+						<button
+							type="button"
+							className="nf-secondary"
+							disabled={!online || busy || !state.draft}
+							onClick={() =>
+								run(async () => {
+									await recoverDraft(false);
+									done("Draft backup saved.", "Sync");
+								})
+							}
+						>
+							Back up saved draft
+						</button>
+						{state.recovery && (
+							<button
+								type="button"
+								className="nf-secondary"
+								disabled={
+									!online || busy || !!state.draft || !!cart.lines.length
+								}
+								onClick={() =>
+									run(async () => {
+										const draft = await recoverDraft(true);
+										if (draft) {
+											update(draft);
+											done("Draft restored.", "Sell");
+										}
+									})
+								}
+							>
+								Restore into empty cart
+							</button>
+						)}
+					</section>
+				)}
+				{queue.some((q) => q.status === "Conflict") && (
+					<div className="nf-card nf-stack" role="alert">
+						<strong>Sync paused for review</strong>
+						<p>
+							Keep this record on the device. Check ERPNext with your manager,
+							then retry the original transaction. Later records will wait.
+						</p>
+					</div>
+				)}
 				<section className="nf-list">
 					{[...queue].reverse().map((q) => {
 						const e = state.events.find((row) => row.id === q.id);
@@ -202,14 +320,14 @@ function Sync() {
 							<Row
 								key={q.id}
 								icon={
-									q.status === "Failed"
+									q.status === "Failed" || q.status === "Conflict"
 										? CircleAlert
 										: q.status === "Synced"
 											? CircleCheck
 											: RefreshCw
 								}
 								tone={
-									q.status === "Failed"
+									q.status === "Failed" || q.status === "Conflict"
 										? "red"
 										: q.status === "Synced"
 											? ""
@@ -339,7 +457,11 @@ function Screen({ view }: { view: View }) {
 			);
 		}
 		case "Checkout":
-			return <Checkout />;
+			return <Review />;
+		case "Orders":
+			return <Orders />;
+		case "Reports":
+			return <Reports />;
 		case "Receipt":
 			return <Receipt id={view.id || ""} fresh={!!view.fresh} />;
 		case "History":
@@ -365,11 +487,37 @@ export default function Mobile(props: MobileProps) {
 	const [notice, inform] = useState<{ text: string; error?: boolean }>();
 	const [busy, setBusy] = useState(false);
 	const task = useRef(false);
-	const [cart, update] = useState<Cart>(
+	const [cart, setCart] = useState<Cart>(
 		() => state.draft ?? { customerId: "", lines: [] },
 	);
+	// Persist edits in the same serial store as the outbox. Dispatch clears the
+	// draft atomically, so an empty cart after a save must not restore stale work.
+	const update = (next: Cart) => {
+		setCart(next);
+		if (!next.lines.length && !cart.lines.length) return;
+		void props
+			.saveDraft(next.lines.length ? next : undefined)
+			.catch(() =>
+				inform({
+					error: true,
+					text: "Draft could not be saved. Check storage and other open tabs before leaving.",
+				}),
+			);
+	};
 	const pending = queue.filter((q) => q.status !== "Synced").length;
-	const failed = queue.filter((q) => q.status === "Failed").length;
+	const failed = queue.filter(
+		(q) => q.status === "Failed" || q.status === "Conflict",
+	).length;
+	const viewState = useMemo(() => {
+		const ids = projectedInvoices(state, queue);
+		if (!ids.size) return state;
+		return {
+			...state,
+			invoices: state.invoices.map((i) =>
+				ids.has(i.id) ? { ...i, projected: true } : i,
+			),
+		};
+	}, [state, queue]);
 	const main = useRef<HTMLElement>(null);
 	const go: Desk["go"] = (name, id) => {
 		if (task.current) return;
@@ -431,7 +579,17 @@ export default function Mobile(props: MobileProps) {
 	}, [view.name]);
 	return (
 		<Context.Provider
-			value={{ ...props, go, back, done, busy, run, cart, update }}
+			value={{
+				...props,
+				state: viewState,
+				go,
+				back,
+				done,
+				busy,
+				run,
+				cart,
+				update,
+			}}
 		>
 			<div className="nf">
 				<header className="nf-top">

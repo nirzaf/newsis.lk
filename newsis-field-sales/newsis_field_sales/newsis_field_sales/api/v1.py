@@ -17,9 +17,10 @@ from ..access import (
     scope,
     timestamp,
     cents,
+    consistent,
 )
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
-from .. import catalog, operations, finance, notifications
+from .. import catalog, operations, finance, notifications, policy, reporting, tour
 
 HANDLERS = {
     "checkin": operations.checkin,
@@ -27,6 +28,7 @@ HANDLERS = {
     "visit": operations.visit,
     "customer": operations.customer,
     "sale": finance.sale,
+    "order": finance.order,
     "return": finance.credit_note,
     "payment": finance.payment,
 }
@@ -115,6 +117,10 @@ def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", rou
     result = catalog.download(ctx, pricingVersion == "2", read_only=read_only)
     result["readOnly"] = read_only
     result["routes"] = ctx.routes
+    if pricingVersion == "2" and not read_only:
+        result["customers"] = tour.ordered_customers(ctx, result["customers"])
+        result["policy"] = policy.options(ctx)
+        result["report"] = reporting.download(ctx, result)
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
         previous = revisions.split(".")
@@ -167,7 +173,7 @@ def _apply_event(ctx, event, key, session_id, kind):
     digest = hashlib.sha256(canonical.encode()).hexdigest()
     if frappe.db.exists("Mobile Sync Transaction", key):
         existing = frappe.get_doc("Mobile Sync Transaction", key, for_update=True)
-        require(
+        consistent(
             existing.digest == digest
             and existing.agent == ctx.user
             and existing.device == ctx.device
@@ -200,6 +206,8 @@ def _apply_event(ctx, event, key, session_id, kind):
             "sku",
             "qty",
             "damaged",
+            "special",
+            "delivery",
         )
     }
     record = insert(
@@ -239,7 +247,7 @@ def verify_collection(id: str, status: str):
             "Pending deposit": ["Deposited", "Cancelled"],
             "Deposited": ["Cleared", "Bounced"],
         }
-        if row.method == "Bank":
+        if row.method in ("Bank", "Card"):
             allowed = {"Received": ["Cleared", "Cancelled"]}
         require(status in allowed.get(row.state, []), "Invalid collection transition")
         if status == "Cleared":
