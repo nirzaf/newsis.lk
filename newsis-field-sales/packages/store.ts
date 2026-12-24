@@ -64,6 +64,13 @@ export class FieldStore {
           state.user === this.session.user && state.deviceId === this.session.deviceId,
           'Wrong local account',
         )
+        // Saved demo routes never download updates. Only backfill the built-in shops.
+        if (this.session.demo) {
+          for (const shop of sample().customers) {
+            const current = state.customers.find((c) => c.id === shop.id)
+            if (current) current.area ??= shop.area
+          }
+        }
         // Extend existing practice routes in place, retaining local stock, drafts and prior activity.
         if (this.session.demo && state.products.some((p) => p.maxDiscountBps === undefined)) {
           const training = sample(true)

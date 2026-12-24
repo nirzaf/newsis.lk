@@ -160,6 +160,7 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
 }
 export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }>('push', s, { event })
 export function sample(withHistory = false): Bootstrap {
+  const areas = ['Katugastota', 'Kandy', 'Batugoda', 'Akurana']
   return {
     user: 'training',
     salesperson: 'Training rep',
@@ -225,7 +226,8 @@ export function sample(withHistory = false): Bootstrap {
         email: 'shop' + (index + 1) + '@example.com',
         mobile: '000001000' + index,
         contactName: ['Alex', 'Taylor', 'Jamie', 'Robin'][index],
-        address: ['Katugastota', 'Kandy', 'Batugoda', 'Akurana'][index],
+        address: areas[index],
+        area: areas[index],
         creditLimit: 2000000,
         outstanding: 0,
         latitude: 7.3 + index / 50,

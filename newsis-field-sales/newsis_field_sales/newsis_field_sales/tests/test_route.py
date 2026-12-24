@@ -148,6 +148,29 @@ class TestRoute(IntegrationTestCase):
                     "Review",
                 )
 
+    def test_area_from_primary_address(self):
+        from newsis_field_sales.access import insert
+
+        self.assertNotIn("area", self.data["customers"][0])
+        first = v1.bootstrap(self.device, "2", "full")
+        self.assertTrue(all(c["area"] == "" for c in first["customers"]))
+        frappe.set_user("Administrator")
+        address = insert(
+            "Address",
+            address_title=key(),
+            address_type="Billing",
+            address_line1="1 Kandy Road",
+            city="Akurana",
+            country="Sri Lanka",
+            links=[dict(link_doctype="Customer", link_name=self.customer)],
+        )
+        frappe.db.set_value("Customer", self.customer, "customer_primary_address", address.name)
+        frappe.set_user(pilot.REP_USER)
+        changed = v1.bootstrap(self.device, "2", first["revisions"])
+        areas = {c["id"]: c["area"] for c in changed["customers"]}
+        self.assertEqual(areas[self.customer], "Akurana")
+        self.assertEqual(set(areas), {c["id"] for c in self.data["customers"]})
+
     def test_master_refresh(self):
         from tempfile import TemporaryDirectory
         from pathlib import Path

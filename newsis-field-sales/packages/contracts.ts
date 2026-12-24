@@ -23,6 +23,7 @@ export interface Customer {
   mobile?: string
   contactName?: string
   address: string
+  area?: string
   latitude?: number
   longitude?: number
   creditLimit: number

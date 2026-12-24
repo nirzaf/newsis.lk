@@ -52,6 +52,7 @@ export const bootstrapSchema = z.object({
       id: z.string(),
       name: z.string(),
       address: z.string(),
+      area: z.string().optional(),
       phone: z.string(),
       email: z.string().optional(),
       mobile: z.string().optional(),

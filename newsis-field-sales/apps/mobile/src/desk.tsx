@@ -4,6 +4,7 @@ import {
 	createContext,
 	useContext,
 	useId,
+	useMemo,
 	useState,
 	type ReactNode,
 } from "react";
@@ -298,7 +299,6 @@ export function CustomerSelect({
 	owingFirst?: boolean;
 }) {
 	const { state, go } = useDesk();
-	const [query, setQuery] = useState("");
 	const selectedCustomer = state.customers.find((c) => c.id === selected);
 	const prior = selectedCustomer
 		? state.invoices.filter((i) => i.customerId === selected).length
@@ -321,21 +321,29 @@ export function CustomerSelect({
 				</div>
 				<button
 					className="nf-link"
-					onClick={() => {
-						setQuery("");
-						change("");
-					}}
+					onClick={() => change("")}
 					type="button"
 				>
 					Change
 				</button>
 			</div>
 		);
-	const found = matching(state.customers, query);
+	return <CustomerPicker change={change} owingFirst={owingFirst} />;
+}
+
+function CustomerPicker({
+	change,
+	owingFirst,
+}: {
+	change: (id: string) => void;
+	owingFirst: boolean;
+}) {
+	const { go } = useDesk();
+	const { controls, found } = useCustomerSearch("Find a customer");
 	if (owingFirst) found.sort((a, b) => b.outstanding - a.outstanding);
 	return (
 		<div className="nf-stack">
-			<Find label="Find a customer" value={query} change={setQuery} />
+			{controls}
 			<section className="nf-list">
 				{found.map((c) => (
 					<Row
@@ -386,14 +394,61 @@ export function invoiceStatus(i: Invoice) {
 		.join(" · ");
 }
 
-export function matching(customers: Customer[], search: string) {
-	return customers.filter((c) =>
-		[c.name, c.contactName, c.phone, c.mobile, c.email, c.address, c.id]
-			.join(" ")
-			.toLowerCase()
-			.includes(search.toLowerCase().trim()),
-	);
+function areaName(customer: Customer) {
+	// Imported stops use "Shop name - Locality", including in older offline routes.
+	const separator = customer.name.lastIndexOf(" - ");
+	const locality = separator > 0 ? customer.name.slice(separator + 3) : "";
+	return (customer.area?.trim() || locality.trim()).replace(/\s+/g, " ");
 }
+
+export function useCustomerSearch(label: string) {
+	const { state } = useDesk();
+	const [query, setQuery] = useState("");
+	const [area, setArea] = useState("");
+	const areas = useMemo(() => {
+		const names = new Map<string, string>();
+		for (const customer of state.customers) {
+			const name = areaName(customer);
+			const key = "city:" + name.toLowerCase();
+			if (!names.has(key)) names.set(key, name);
+		}
+		return new Map([...names].sort(([, a], [, b]) => a.localeCompare(b)));
+	}, [state.customers]);
+	// A refresh can remove the last customer from the selected area.
+	const selected = areas.has(area) ? area : "";
+	const search = query.trim().toLowerCase();
+	const found = state.customers.filter((c) => {
+		if (selected && selected !== "city:" + areaName(c).toLowerCase()) return false;
+		return (
+			!search ||
+			[c.name, c.contactName, c.phone, c.mobile, c.email, c.address, c.id]
+				.join(" ")
+				.toLowerCase()
+				.includes(search)
+		);
+	});
+	const controls = (
+		<>
+			<Find label={label} value={query} change={setQuery} />
+			<label className="nf-area">
+				Area
+				<select
+					value={selected}
+					onChange={(e) => setArea(e.target.value)}
+				>
+					<option value="">All areas</option>
+					{[...areas].map(([key, name]) => (
+						<option key={key} value={key}>
+							{name || "Area not set"}
+						</option>
+					))}
+				</select>
+			</label>
+		</>
+	);
+	return { controls, found };
+}
+
 export function Amount({
 	label,
 	value,

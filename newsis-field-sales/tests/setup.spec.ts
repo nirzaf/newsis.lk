@@ -124,7 +124,7 @@ test('salesperson downloads a second assigned route before check-in', async ({pa
       : action === 'register' ? {status:'Active'} : action === 'bootstrap' ? {
         user:'seller', salesperson:'Seller', routes, route, warehouse:'Van', invoices:[],
         products:[{sku:'1',name:'Shampoo',unit:'pack',group:'Hair',price:100,stock:1}],
-        customers:[{id:route,name:route+' Salon',phone:'',address:'',creditLimit:0,outstanding:0}]
+        customers:[{id:route,name:route+' Salon',phone:'',address:'',area:route === routes[0] ? 'Kandy' : 'Digana',creditLimit:0,outstanding:0}]
       } : {}
     await request.fulfill({json:{message}})
   })
@@ -138,4 +138,7 @@ test('salesperson downloads a second assigned route before check-in', async ({pa
   await picker.selectOption(routes[1])
   await expect(picker).toHaveValue(routes[1])
   await expect(page.getByText(/DAG - DIGANA · 1 customer loaded/)).toBeVisible()
+  await page.getByRole('button', { name: 'Customers', exact: true }).click()
+  const area = page.getByRole('combobox', { name: 'Area' })
+  await expect(area.locator('option')).toHaveText(['All areas', 'Digana'])
 })
