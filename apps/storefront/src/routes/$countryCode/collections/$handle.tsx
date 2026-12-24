@@ -1,56 +1,53 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
-import { Collection } from "@/pages/collection"
-import { getRegion } from "@/lib/data/regions"
-import { sdk } from "@/lib/utils/sdk"
-
+import { CatalogueError } from "@/components/search/product-search"
+import { listingHead, listingQuery, readListing, type ListingSearch } from "@/lib/catalog/listing"
+import { findCollection } from "@/lib/data/catalog"
+import { loadListing } from "@/lib/data/listing"
+import { getRegion, listRegions } from "@/lib/data/regions"
+import { pageCache, unavailableHead } from "@/lib/seo/head"
 import { sanitize } from "@/lib/utils/sanitize"
+import { getSiteUrl, listCountryCodes } from "@/lib/utils/site"
+import Collection from "@/pages/collection"
 
 export const Route = createFileRoute("/$countryCode/collections/$handle")({
-  loader: async ({ params }) => {
-    const region = await getRegion({ country_code: params.countryCode })
+  validateSearch: (search: Record<string, unknown>): ListingSearch => search,
+  loaderDeps: ({ search }) => {
+    const { sort, page } = readListing(search)
+    return { sort, page }
+  },
+  loader: async ({ params, context, deps }) => {
+    const { countryCode, handle } = params
+    const { queryClient } = context
 
-    if (!region) {
+    const [region, collection, regions] = await Promise.all([
+      queryClient.ensureQueryData({
+        queryKey: ["region", countryCode],
+        queryFn: () => getRegion({ country_code: countryCode }),
+      }),
+      queryClient.ensureQueryData({
+        queryKey: ["collection", handle],
+        queryFn: () => findCollection(handle),
+      }),
+      listRegions({ fields: "id,*countries" }),
+    ])
+
+    if (!region || !collection) {
       throw notFound()
     }
 
-    // Fetch collection by handle
-    const { collections } = await sdk.store.collection.list({
-      fields: "id,title,handle,metadata",
-      handle: params.handle,
-    })
-
-    const collection = collections?.[0]
-
-    if (!collection) {
-      throw notFound()
-    }
-
-
-
-    return sanitize({
-      collection,
-      region,
-
-    })
+    const results = await loadListing(queryClient,
+      listingQuery({ regionId: region.id, collectionId: collection.id, search: deps }))
+    return sanitize({ countryCode, region, collection, results, countryCodes: listCountryCodes(regions) })
   },
-  head: ({ loaderData }) => {
-    const collection = loaderData?.collection
-    return {
-      meta: [
-        {
-          title: collection?.title
-            ? `${collection.title} - Newsis`
-            : "Collection - Newsis",
-        },
-        {
-          name: "description",
-          content: `Shop ${collection?.title || "collection"} at Newsis`,
-        },
-      ],
-    }
-  },
-  component: function CollectionPage() {
-    const { collection, region } = Route.useLoaderData()
-    return <Collection collection={collection} region={region} />
-  },
+  headers: pageCache,
+  head: ({ loaderData, match }) => loaderData ? listingHead({
+    listing: { kind: "collection", name: loaderData.collection.title, handle: loaderData.collection.handle },
+    siteUrl: getSiteUrl(),
+    countryCode: loaderData.countryCode,
+    countryCodes: loaderData.countryCodes,
+    search: match.search,
+    results: loaderData.results,
+  }) : unavailableHead(),
+  errorComponent: () => <CatalogueError heading="Products"/>,
+  component: Collection,
 })

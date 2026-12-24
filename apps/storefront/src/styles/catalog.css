@@ -42,6 +42,10 @@
 .catalog-info .catalog-price {margin-top:auto;padding-top:3px;color:var(--berry)}
 .catalog-card .heart {position:absolute;top:8px;right:8px;background:#fffe}
 .catalog-card .heart:hover {background:var(--soft)}
+.pages {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;font-size:14px;color:#665d68}
+.pages a {display:inline-grid;place-items:center;min-width:44px;min-height:44px;padding:0 10px;border-radius:5px;color:var(--plum)}
+.pages a:hover {text-decoration:underline;text-underline-offset:4px}
+.pages a[aria-current] {background:var(--soft);font-weight:600}
 .card-action {display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;width:calc(100% - 44px);margin:0 auto 22px;background:white;color:var(--plum);border:1px solid var(--plum);font-size:14px;font-weight:500;border-radius:5px;cursor:pointer}
 .card-action:hover,.catalog-card>a:is(:hover,:focus-visible) .card-action,.card-action:focus-visible {background:var(--plum);color:white}
 .catalog-card [role=alert],.product-page [role=alert] {color:#9b1a20;font-size:14px;padding:8px}

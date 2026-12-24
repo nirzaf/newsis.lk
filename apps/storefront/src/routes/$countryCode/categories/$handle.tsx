@@ -1,89 +1,58 @@
 import { createFileRoute, notFound } from "@tanstack/react-router"
-import { retrieveCategory } from "@/lib/data/categories"
-import { getRegion } from "@/lib/data/regions"
-import Category from "@/pages/category"
-import { HttpTypes } from "@medusajs/types"
+import { CatalogueError } from "@/components/search/product-search"
+import { listingHead, listingQuery, readListing, type ListingSearch } from "@/lib/catalog/listing"
+import { findCategory } from "@/lib/data/catalog"
+import { loadListing } from "@/lib/data/listing"
+import { getRegion, listRegions } from "@/lib/data/regions"
+import { pageCache, unavailableHead } from "@/lib/seo/head"
 import { sanitize } from "@/lib/utils/sanitize"
+import { getSiteUrl, listCountryCodes } from "@/lib/utils/site"
+import Category from "@/pages/category"
 
 export const Route = createFileRoute("/$countryCode/categories/$handle")({
-  validateSearch: (search: Record<string, unknown>) => search,
-  loader: async ({ params, context }) => {
+  validateSearch: (search: Record<string, unknown>): ListingSearch => search,
+  loaderDeps: ({ search }) => {
+    const { sort, page } = readListing(search)
+    return { sort, page }
+  },
+  loader: async ({ params, context, deps }) => {
     const { countryCode, handle } = params
     const { queryClient } = context
 
-    // Pre-fetch region data
-    const region = await queryClient.ensureQueryData({
-      queryKey: ["region", countryCode],
-      queryFn: () => getRegion({ country_code: countryCode }),
-    })
+    const [region, category, regions] = await Promise.all([
+      queryClient.ensureQueryData({
+        queryKey: ["region", countryCode],
+        queryFn: () => getRegion({ country_code: countryCode }),
+      }),
+      queryClient.ensureQueryData({
+        queryKey: ["category", handle],
+        queryFn: () => findCategory(handle),
+      }),
+      listRegions({ fields: "id,*countries" }),
+    ])
 
-    if (!region || !handle) {
+    if (!region || !category) {
       throw notFound()
     }
 
-    // Fetch category by handle
-    const category = await queryClient.ensureQueryData({
-      queryKey: ["category", handle],
-      queryFn: async () => {
-        try {
-          return await retrieveCategory({ handle })
-        } catch {
-          throw notFound()
-        }
-      },
-    })
-
-    // No products are loaded here: the grid is search-backed, and a second
-    // source for the same list would only disagree with it.
-    return sanitize({
-      countryCode,
-      region,
-      category: category as HttpTypes.StoreProductCategory,
-    })
+    const results = await loadListing(queryClient,
+      listingQuery({ regionId: region.id, categoryId: category.id, search: deps }))
+    return sanitize({ countryCode, region, category, results, countryCodes: listCountryCodes(regions) })
   },
-  head: ({ loaderData }) => {
-    const { region, countryCode, category } =
-      loaderData || {}
-    const regionName = region?.name || countryCode?.toUpperCase()
-    const categoryName = category?.name || "Category"
-    const title = `${categoryName} - ${regionName} | Newsis`
-    const description = `Shop our ${categoryName.toLowerCase()} category available in ${regionName}.`
-
-    return {
-      meta: [
-        {
-          title,
-        },
-        {
-          name: "description",
-          content: description,
-        },
-        {
-          property: "og:title",
-          content: title,
-        },
-        {
-          property: "og:description",
-          content: description,
-        },
-        {
-          property: "og:type",
-          content: "website",
-        },
-        {
-          property: "twitter:card",
-          content: "summary_large_image",
-        },
-        {
-          property: "twitter:title",
-          content: title,
-        },
-        {
-          property: "twitter:description",
-          content: description,
-        },
-      ]
-    }
-  },
+  headers: pageCache,
+  head: ({ loaderData, match }) => loaderData ? listingHead({
+    listing: {
+      kind: "category",
+      name: loaderData.category.name,
+      handle: loaderData.category.handle,
+      description: loaderData.category.description,
+    },
+    siteUrl: getSiteUrl(),
+    countryCode: loaderData.countryCode,
+    countryCodes: loaderData.countryCodes,
+    search: match.search,
+    results: loaderData.results,
+  }) : unavailableHead(),
+  errorComponent: () => <CatalogueError heading="Products"/>,
   component: Category,
 })

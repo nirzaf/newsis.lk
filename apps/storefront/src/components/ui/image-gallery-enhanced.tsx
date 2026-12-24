@@ -5,10 +5,13 @@ import { useState, useCallback, memo, useEffect } from "react"
 
 type ImageGalleryEnhancedProps = {
   images: HttpTypes.StoreProductImage[]
+  /** Product name, used to describe every image. */
+  title: string
 }
 
 const ImageGalleryEnhanced = memo(function ImageGalleryEnhanced({
   images,
+  title,
 }: ImageGalleryEnhancedProps) {
   const [currentZoomIndex, setCurrentZoomIndex] = useState(0)
   const [isZoomed, setIsZoomed] = useState(false)
@@ -51,7 +54,7 @@ const ImageGalleryEnhanced = memo(function ImageGalleryEnhanced({
             <img
               src={images[0].url}
               className="w-full h-full object-cover"
-              alt="Main product image"
+              alt={title}
               loading="eager"
               fetchPriority="high"
               decoding="async"
@@ -76,7 +79,7 @@ const ImageGalleryEnhanced = memo(function ImageGalleryEnhanced({
                 <>
                   <img
                     src={image.url}
-                    alt={`Product image ${index + 2}`}
+                    alt={`${title}, image ${index + 2} of ${images.length}`}
                     className="w-full h-full object-cover"
                     loading="lazy"
                     decoding="async"
@@ -101,7 +104,7 @@ const ImageGalleryEnhanced = memo(function ImageGalleryEnhanced({
             {images[currentZoomIndex]?.url && (
               <img
                 src={images[currentZoomIndex].url}
-                alt="Zoomed product image"
+                alt={`${title}, enlarged`}
                 className="max-w-full max-h-[90vh] object-contain"
               />
             )}

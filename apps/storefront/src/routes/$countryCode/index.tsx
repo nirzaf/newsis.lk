@@ -4,7 +4,10 @@ import { createFileRoute } from "@tanstack/react-router"
 import { getRegion, listRegions } from "@/lib/data/regions"
 import { buildRegionsReturnPolicies } from "@/lib/utils/store-policies"
 import { homeProductsQuery, productsInfiniteQueryOptions } from "@/lib/hooks/use-products"
-import { getSiteUrl, listCountryCodes, STORE_NAME } from "@/lib/utils/site"
+import { HOME } from "@/lib/seo/config"
+import { buildHead, pageCache } from "@/lib/seo/head"
+import { onlineStore, webSite } from "@/lib/seo/structured-data"
+import { getSiteUrl, listCountryCodes } from "@/lib/utils/site"
 
 export const Route = createFileRoute("/$countryCode/")({
   loader: async ({ params, context }) => {
@@ -38,92 +41,21 @@ export const Route = createFileRoute("/$countryCode/")({
       returnPolicies,
     }
   },
-  headers: () => ({
-    "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=600",
-  }),
-  head: ({ loaderData }) => {
+  headers: pageCache,
+  head: ({ loaderData, params }) => {
     const siteUrl = getSiteUrl()
-    const homeUrl = `${siteUrl}/${loaderData?.countryCode}`
-    const countryCodes = loaderData?.countryCodes ?? []
-    const structuredData = [
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        name: STORE_NAME,
-        url: homeUrl,
-        potentialAction: {
-          "@type": "SearchAction",
-          target: {
-            "@type": "EntryPoint",
-            urlTemplate: `${homeUrl}/search?q={search_term_string}`,
-          },
-          "query-input": "required name=search_term_string",
-        },
-      },
-      {
-        "@context": "https://schema.org",
-        "@type": "Organization",
-        name: STORE_NAME,
-        url: siteUrl,
-        logo: `${siteUrl}/images/newsis.png`,
-        ...(loaderData?.returnPolicies?.length
-          ? { hasMerchantReturnPolicy: loaderData.returnPolicies }
-          : {}),
-      },
-    ]
-    const title = `Newsis | Personal care and grooming in Sri Lanka`
-    const description = `Discover our curated collection of products. Browse our latest featured items and shop with confidence.`
-
-    return {
-      meta: [
-        {
-          title,
-        },
-        {
-          name: "description",
-          content: description,
-        },
-        {
-          property: "og:title",
-          content: title,
-        },
-        {
-          property: "og:description",
-          content: description,
-        },
-        {
-          property: "og:type",
-          content: "website",
-        },
-        {
-          property: "twitter:card",
-          content: "summary_large_image",
-        },
-        {
-          property: "twitter:title",
-          content: title,
-        },
-        {
-          property: "twitter:description",
-          content: description,
-        },
+    const countryCode = params.countryCode.toLowerCase()
+    return buildHead({
+      siteUrl,
+      title: HOME.title,
+      description: HOME.description,
+      canonical: `${siteUrl}/${countryCode}`,
+      countryCodes: loaderData?.countryCodes,
+      structuredData: [
+        onlineStore({ siteUrl, countryCode, returnPolicies: loaderData?.returnPolicies }),
+        webSite({ siteUrl, countryCode }),
       ],
-      links: [
-        { rel: "canonical", href: homeUrl },
-        ...countryCodes.map((code) => ({
-          rel: "alternate",
-          hrefLang: `en-${code.toUpperCase()}`,
-          href: `${siteUrl}/${code}`,
-        })),
-        { rel: "alternate", hrefLang: "x-default", href: `${siteUrl}/` },
-      ],
-      scripts: [
-        {
-          type: "application/ld+json",
-          children: JSON.stringify(structuredData),
-        },
-      ],
-    }
+    })
   },
   component: Home,
 })

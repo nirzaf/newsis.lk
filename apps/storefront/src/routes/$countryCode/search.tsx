@@ -1,5 +1,7 @@
 import { listProducts } from "@/lib/data/products"
 import { getRegion } from "@/lib/data/regions"
+import { buildHead } from "@/lib/seo/head"
+import { getSiteUrl } from "@/lib/utils/site"
 import { sanitize } from "@/lib/utils/sanitize"
 import Search from "@/pages/search"
 import { createFileRoute, notFound } from "@tanstack/react-router"
@@ -47,15 +49,12 @@ export const Route = createFileRoute("/$countryCode/search")({
   },
   head: ({ loaderData }) => {
     const query = loaderData?.query
-    const title = query ? `Search results for "${query}" | Newsis` : "Search | Newsis"
-
-    return {
-      meta: [
-        { title },
-        { name: "description", content: "Search our products." },
-        { name: "robots", content: "noindex, follow" },
-      ],
-    }
+    return buildHead({
+      siteUrl: getSiteUrl(),
+      title: query ? `Search results for "${query}" | NEWSIS Sri Lanka` : "Search | NEWSIS Sri Lanka",
+      description: "Search NEWSIS personal care and grooming products.",
+      robots: "noindex, follow",
+    })
   },
   component: Search,
 })
