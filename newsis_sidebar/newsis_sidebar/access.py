@@ -9,7 +9,18 @@ PORTAL = "portal.newsis.lk"
 
 
 def login_host(user):
-    return ADMIN if user == "Administrator" else PORTAL
+    if user == "Administrator":
+        return ADMIN
+
+    # The site may designate one existing Desk manager. This setting only
+    # selects a login host. It never assigns a role or substitutes a user.
+    conf = getattr(frappe.local, "conf", None)
+    designated = getattr(conf, "newsis_erp_admin_user", None)
+    if user and user != "Guest" and user == designated:
+        if {"System Manager", "Desk User"}.issubset(frappe.get_roles(user)):
+            if frappe.get_cached_value("User", user, "enabled"):
+                return ADMIN
+    return PORTAL
 
 
 def check_user(user):
@@ -21,8 +32,11 @@ def check_user(user):
         # Private Docker service names are used by the catalog bridge and workers.
         return
     frappe.local.conf.host_name = "https://" + host
-    if user and user != "Guest" and host != login_host(user):
-        frappe.throw("Please sign in at https://" + login_host(user) + "/login", frappe.PermissionError)
+    if user and user != "Guest":
+        expected = login_host(user)
+        if host != expected:
+            message = frappe._("Please sign in at {0}").format(f"https://{expected}/login")
+            frappe.throw(message, frappe.PermissionError)
 
 
 def on_login(login_manager):

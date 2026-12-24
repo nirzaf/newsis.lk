@@ -32,17 +32,17 @@ At the 21 December 2026 check, the ERPNext API returned `pong` and all nine long
 | Compose directory | `/opt/erpnext` on the VPS |
 | Private frontend | `127.0.0.1:8080` on the VPS |
 | Local access | [ERPNext Home](http://127.0.0.1:18080/desk/setup/home) while the SSH tunnel is running |
-| Built-in Administrator only | [erp.newsis.lk](https://erp.newsis.lk/login) |
-| All other accounts | [portal.newsis.lk](https://portal.newsis.lk/login) |
+| Built-in Administrator and designated System Manager | [erp.newsis.lk](https://erp.newsis.lk/login) |
+| Other named accounts | [portal.newsis.lk](https://portal.newsis.lk/login) |
 | Cloudflare | Both proxied CNAMEs use the same active `cloudflared-newsis` tunnel. |
 
-The same database, roles and permissions apply to both hosts. The login and authentication hooks in `newsis_sidebar` check the authenticated identity. Named System Managers use the portal. Public sign-in pages, password recovery and product files remain accessible to guests. The private catalog bridge uses its Docker service address.
+The same database, roles and permissions apply to both hosts. The login and authentication hooks in `newsis_sidebar` check the authenticated identity. By default only Administrator uses the admin host. A site operator can set `newsis_erp_admin_user` in the private site configuration to the exact User ID of one enabled System User with the System Manager role. All other named users, including other System Managers, use the staff portal. Removing the setting or the role returns the named account to the portal. End existing sessions for the affected user when changing access. This setting routes logins and reset links without changing permissions or granting the built-in identity. Public sign-in pages, password recovery and product files remain accessible to guests. The private catalog bridge uses its Docker service address.
 
 Use `https://portal.newsis.lk` as the site's default `host_name` for generated links. The User extension selects the correct host for password reset and welcome links. Deploy [the nginx template](deploy/erpnext/newsis-nginx.template) as `/opt/erpnext/newsis-nginx.template`, mounted by private.yaml. It normalizes forwarded host headers and checks realtime requests. Keep both explicit hostname entries pointing to `http://127.0.0.1:8080` before the tunnel's final 404 rule. Avoid overriding the incoming Host header.
 
 ### Newsis role dashboards
 
-The default portal landing page is [My dashboard](https://portal.newsis.lk/newsis). The Administrator continues to use the original ERPNext Desk on the admin host. Assign roles in ERPNext under User and review the applicable Role Permission Manager and User Permission restrictions. The dashboard chooses the first available area in the [area definitions](newsis_sidebar/newsis_sidebar/www/newsis.py) and exposes other allowed areas as tabs. A requested area outside that set falls back to the first permitted area.
+The default portal landing page is [My dashboard](https://portal.newsis.lk/newsis). The built-in Administrator and the designated System Manager use the original ERPNext Desk on the admin host. Assign roles in ERPNext under User and review the applicable Role Permission Manager and User Permission restrictions. The dashboard chooses the first available area in the [area definitions](newsis_sidebar/newsis_sidebar/www/newsis.py) and exposes other allowed areas as tabs. A requested area outside that set falls back to the first permitted area.
 
 | Assigned roles | Dashboard |
 | --- | --- |
