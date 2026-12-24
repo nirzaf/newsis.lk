@@ -61,7 +61,8 @@ export const listCatalogIndex = (region_id: string) =>
   cachedOnServer(`catalog-index:${region_id}`, CATALOG_TTL_MS, () => listAll(async offset => {
     const { products, count } = await sdk.store.product.list({
       region_id, offset, limit: BATCH, order: "title",
-      fields: "id,title,handle,description,thumbnail,updated_at,collection_id,categories.id,variants.id,*variants.calculated_price",
+      // Medusa leaves categories out unless the whole relation is named. "categories.id" returns nothing.
+      fields: "id,title,handle,description,thumbnail,updated_at,collection_id,*categories,variants.id,*variants.calculated_price",
     })
     return { items: products, count }
   }), CATALOG_STALE_MS)

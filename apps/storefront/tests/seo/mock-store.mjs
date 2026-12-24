@@ -75,12 +75,14 @@ function list(rows, name, query) {
 }
 
 /** Like Medusa, leave out metadata and variant details that the request did not name. */
-function select({ metadata, variants, ...rest }, fields) {
+function select({ metadata, variants, categories, ...rest }, fields) {
   const named = new Set(fields.split(/,\s*/))
   const everything = named.has("*variants")
   return {
     ...rest,
     ...(named.has("+metadata") ? { metadata } : {}),
+    // Medusa ignores "categories.id" here and returns the relation only when it is named as a whole.
+    ...(named.has("*categories") ? { categories } : {}),
     variants: variants.map(({ metadata, images, inventory_quantity, ...variant }) => ({
       ...(everything ? { ...variant, metadata } : { id: variant.id, title: variant.title, thumbnail: variant.thumbnail,
         manage_inventory: variant.manage_inventory, allow_backorder: variant.allow_backorder, calculated_price: variant.calculated_price }),

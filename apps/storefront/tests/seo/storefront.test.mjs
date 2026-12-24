@@ -29,7 +29,7 @@ before(async () => {
     assert.ok(attempt < 60, "The storefront did not start")
     await wait(250)
   }
-  catalogue = (await (await fetch(backend + "/store/products?limit=100&fields=*variants,%2Bmetadata,variants.inventory_quantity")).json()).products
+  catalogue = (await (await fetch(backend + "/store/products?limit=100&fields=*variants,*categories,%2Bmetadata,variants.inventory_quantity")).json()).products
 })
 after(() => {
   shop?.kill()
@@ -142,6 +142,9 @@ describe("one catalogue in every format", () => {
     assert.ok(page.anchors.includes("/lk/categories/shave"))
     assert.ok(page.anchors.includes("/lk/blog#the-perfect-shave"))
     assert.equal(new Set(page.anchors.filter(href => href.startsWith("/lk/products/"))).size, 4)
+    const tonic = await get("/lk/products/hair-tonic-05")
+    assert.deepEqual(tonic.anchors.filter(href => /^\/lk\/products\//.test(href)).filter((href, index, all) => all.indexOf(href) === index),
+      ["06", "07", "08", "09"].map(number => "/lk/products/hair-tonic-" + number), "Related products come from the same category")
     assert.deepEqual(page.data.find(item => item["@type"] === "BreadcrumbList").itemListElement.map(item => item.name),
       ["Home", "All products", "Shaving", "Newsis Shaving Gel Earth"])
     assert.ok((await get("/lk/blog")).anchors.includes("/lk/products/shaving-gel-earth"))
@@ -190,7 +193,7 @@ describe("discovery", () => {
     assert.equal(new Set(urls).size, urls.length)
     const paths = urls.map(url => url.replace(SITE, ""))
     for (const path of ["/lk", "/lk/store", "/lk/blog", "/lk/gallery", "/lk/about", "/lk/contact", "/lk/shipping", "/lk/returns", "/lk/faq",
-      "/lk/collections/gift-sets", ...catalogue.map(productPath)]) assert.ok(paths.includes(path), path)
+      "/lk/categories/hair", "/lk/categories/shave", "/lk/collections/gift-sets", ...catalogue.map(productPath)]) assert.ok(paths.includes(path), path)
     for (const path of paths) assert.ok(!/\?|cart|checkout|account|search|our-story|empty/.test(path), path)
     const pages = await Promise.all(paths.map(path => get(path)))
     const problems = pages.flatMap((page, index) => checkPage(page, urls[index]).map(problem => `${paths[index]}: ${problem}`))

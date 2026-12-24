@@ -77,8 +77,10 @@ await each(products, async path => {
 const internal = new Set([...pages.values()].flatMap(page => page.anchors)
   .filter(href => href.startsWith("/") && !href.startsWith("//")).map(href => href.split("#")[0]).filter(href => href && !paths.includes(href)))
 await each(internal, async href => {
-  const { status } = await visit(href)
-  if (status >= 400) problems.push(`${href}: linked page answers ${status}`)
+  const page = await visit(href)
+  if (page.status >= 400) problems.push(`${href}: linked page answers ${page.status}`)
+  // Later pages of a list are found through their links, so the sitemap leaves them out.
+  if (page.canonicals[0] === site + href && !/[?&]page=\d+$/.test(href)) problems.push(`${href}: indexable page is not in the sitemap`)
 })
 const llms = await visit("/llms.txt")
 if (llms.status !== 200 || /cloth/i.test(llms.html)) problems.push("/llms.txt: wrong status or description")
