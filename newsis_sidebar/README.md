@@ -19,6 +19,20 @@ Organization group and Stock available. From the repository root run
 `playwright-cli -s=newsistiles run-code --filename=newsis_sidebar/tests/workspace-tiles.js`.
 Also check hidden modules and long labels on mobile after Frappe upgrades.
 
+## Manual stock approval
+
+The Stock Entry and Stock Reconciliation hooks cover submission and cancellation, including imports and API calls. Role checks still apply. Only the enabled Desk System Manager designated by the private site setting `newsis_erp_admin_user` and the built-in Administrator can post directly. The designated mailbox receives the receipts for both. No role, document flag or request parameter selects the recipient.
+
+Before activation, confirm the designation points to the intended enabled user, the site has an encryption key, the default outgoing SMTP account works and the email queue is running. Never copy these settings to a test site. A live site without a valid approver blocks ordinary users. Isolated Field Sales pilot sites without a designation retain their existing fixture behaviour.
+
+* Deploy the custom app on all ERP workers, then run `bench --site SITE clear-cache` in the ERP backend. Check both form scripts and the document hooks before reopening stock entry. Refresh open Desk tabs. No schema changes or new services are needed.
+* On a disposable site, confirm that submitting a saved draft triggers the administrator email. Check the document reference, proposed quantities and recipient. Confirm the final receipt against the Stock Ledger and check Email Queue for delivery failures. Withhold approval if the request is unexpected.
+* Desk requests an emailed code, verifies it and then runs the normal ERPNext action. API clients use POST on `newsis_sidebar.stock_approval.request_code` and `newsis_sidebar.stock_approval.verify_code` with `document_type`, `document_name` and `operation` (`submit` or `cancel`). Pass the code only as the verification request's `password` field over HTTPS. Keep it out of URLs, logs, document fields and support tickets. Use the same signed-in session for the native action within 45 seconds. Large reconciliations queued by ERPNext must start before the original code expires.
+* The approval expires in ten minutes, allows five attempts, limits resends to once a minute and caps each requester at 20 emails per clock hour. SMTP carries the code directly. Redis stores a keyed verifier. A failed post consumes the approval. The audit email is queued inside the voucher transaction and sent after commit. If delivery later fails, retry the queued message and leave the posted stock intact.
+* Only the exact server-created Material Transfer in the existing Field Sales allocation flow is excluded. A manual transfer in Desk still needs approval. Ordinary sales, delivery and purchase documents do not use these hooks.
+
+Run `bash deploy/ci/check.sh` from the repository root. For the ERP integration test, use the disposable `sales-test.local` NEWSIS pilot with both custom apps installed and email muted. From the bench's `sites` directory, run `../env/bin/python ../apps/newsis_sidebar/tests/stock_approval_integration.py`. It captures OTP mail, exercises ERPNext submission, cancellation and the audit queue, then rolls back its fixtures.
+
 ## Docker deployment
 
 The source lives in /opt/erpnext/newsis_sidebar on the VPS. From /opt/erpnext,

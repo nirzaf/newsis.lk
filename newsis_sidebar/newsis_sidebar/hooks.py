@@ -14,3 +14,15 @@ after_request = ["newsis_sidebar.access.after_request"]
 on_login = "newsis_sidebar.access.on_login"
 auth_hooks = ["newsis_sidebar.access.check_request"]
 extend_doctype_class = {"User": ["newsis_sidebar.access.HostAwareUser"]}
+
+_stock_forms = ("Stock Reconciliation", "Stock Entry")
+doctype_js = {dt: "public/js/stock-approval.js" for dt in _stock_forms}
+doc_events = {
+    dt: {
+        "before_validate": "newsis_sidebar.stock_approval.before_adjustment",
+        "before_cancel": "newsis_sidebar.stock_approval.before_adjustment",
+        "on_submit": "newsis_sidebar.stock_approval.after_adjustment",
+        "on_cancel": "newsis_sidebar.stock_approval.after_adjustment",
+    }
+    for dt in _stock_forms
+}
