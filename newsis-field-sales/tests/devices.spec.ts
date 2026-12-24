@@ -5,7 +5,7 @@ for (const width of [390, 1280])
     await page.setViewportSize({ width, height: 850 })
     const devices = [
       { deviceId: 'requested', user: 'Seller', status: 'Pending' },
-      { deviceId: 'existing', user: 'Seller', status: 'Active' },
+      { deviceId: 'existing', revision: 'r1', user: 'Seller', status: 'Active' },
       { deviceId: 'other', user: 'Someone', status: 'Active' },
     ]
     const changes: string[] = []
@@ -18,6 +18,8 @@ for (const width of [390, 1280])
       const method = route.request().url().split('.').pop()
       if (method === 'device_status') {
         const { deviceId, status } = route.request().postDataJSON()
+        if (deviceId === 'existing' && status === 'Active')
+          expect(route.request().postDataJSON().reapproveRevision).toBe('r1')
         changes.push(deviceId + ':' + status)
         if (changes.length === 2) return route.fulfill({ status: 409, json: {} })
         const device = devices.find((d) => d.deviceId === deviceId)!
@@ -61,5 +63,22 @@ for (const width of [390, 1280])
     await click('Approve device')
     await expect(page.getByText(/Device approved for Seller/)).toBeVisible()
     expect(changes).toEqual(['existing:Revoked', 'requested:Active', 'requested:Active'])
+    await page.getByLabel('Filter records').fill('existing')
+    await click('Review conflict')
+    await expect(modal).toContainText('requested')
+    await click('Cancel')
+    await page.getByLabel('Filter records').fill('requested')
+    await click('Revoke')
+    await modal.getByRole('checkbox').check()
+    await click('Revoke device')
+    await expect(page.getByText(/Device revoked for Seller/)).toBeVisible()
+    await page.getByLabel('Filter records').fill('existing')
+    await expect(page.getByRole('cell', { name: 'existing' })).toBeVisible()
+    await click('Re-approve')
+    await expect(modal.getByRole('button', { name: 'Re-approve device' })).toBeDisabled()
+    await modal.getByRole('checkbox').check()
+    await click('Re-approve device')
+    await expect(page.getByText(/Device approved for Seller/)).toBeVisible()
+    expect(changes.slice(-2)).toEqual(['requested:Revoked', 'existing:Active'])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })

@@ -57,6 +57,7 @@ export interface Invoice {
   returned?: Record<string, number>
 }
 export interface Bootstrap {
+  readOnly?: boolean
   user: string
   salesperson: string
   route: string

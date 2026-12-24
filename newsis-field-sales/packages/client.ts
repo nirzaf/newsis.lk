@@ -16,7 +16,7 @@ function issueDevice() {
   localStorage.setItem(deviceKey, id)
   return id
 }
-export type Session = NativeSession & { csrfToken?: string; demo?: boolean }
+export type Session = NativeSession & { csrfToken?: string; readOnly?: boolean; demo?: boolean }
 const base = '/api/method/'
 async function request<T>(path: string, post?: object, csrf?: string): Promise<T> {
   const res = await fetch(base + path, {
@@ -102,7 +102,7 @@ export async function resumeBrowser(): Promise<Session | undefined> {
 }
 
 async function openBrowserSession(deviceId: string, expiresAt: number): Promise<Session> {
-  const session = {
+  const session: Session = {
     ...(await request<Pick<Session, 'user' | 'roles' | 'csrfToken'>>('newsis_field_sales.api.v1.session')),
     deviceId,
     expiresAt,
@@ -110,13 +110,14 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
   if (!session.user || !session.csrfToken || !Array.isArray(session.roles))
     throw new ApiError(401, 'Sign in again to continue.')
   if (!management(session)) {
-    const result = await rpc<{ status: string }>('register', session, { deviceId })
+    const result = await rpc<{ status: string; readOnly?: boolean }>('register', session, { deviceId })
+    session.readOnly = result.readOnly
     if (result.status !== 'Active') {
       await logout(session).catch(() => undefined)
       throw Error(
         result.status === 'Pending'
           ? 'Device approval requested. Ask your manager to approve this device and sign in again.'
-          : 'Device revoked. Contact your manager.',
+          : 'Device revoked. Ask your manager to verify this device and re-approve it in Devices.',
       )
     }
   }
@@ -133,7 +134,7 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
     'bootstrap?deviceId=' +
     encodeURIComponent(s.deviceId) +
     (route ? '&route=' + encodeURIComponent(route) : '') +
-    '&pricingVersion=2&revisions=' +
+    '&pricingVersion=2&browse=1&revisions=' +
     encodeURIComponent(prior?.revisions ?? 'full')
   const data = await rpc<Bootstrap & { revisions?: string }>(path, s)
   if (!data.revisions) return data
