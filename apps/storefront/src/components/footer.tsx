@@ -3,6 +3,7 @@ import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { useCategories } from "@/lib/hooks/use-categories"
 import { useFestive } from "@/lib/hooks/use-festive"
 import { department } from "@/lib/utils/catalog"
+import { businessAddress, policies } from "@/lib/constants/customer-care"
 
 export default function Footer() {
   const root = "/" + (getCountryCodeFromPath(useLocation().pathname) || "lk")
@@ -12,7 +13,7 @@ export default function Footer() {
     <div className="shop-width">
       <section>
         <a href={root}><img src="/images/wordmark.png" width="140" alt="Newsis"/></a>
-        <p>Newsis Ceylon Herbal (Pvt) Ltd<br/>Batugoda, Kandy, Sri Lanka</p>
+        <p>Newsis Ceylon Herbal (Pvt) Ltd<br/>{businessAddress}</p>
         <a href="mailto:info@newsis.lk">info@newsis.lk</a>
         <a href="tel:+94767929085">+94 76 792 9085</a>
       </section>
@@ -30,9 +31,9 @@ export default function Footer() {
       <nav aria-label="Help"><h2>Customer care</h2>
         <a href={root + "/faq"}>FAQs</a>
         <a href={root + "/shipping"}>Shipping</a>
-        <a href={root + "/returns"}>Returns</a>
-        <a href={root + "/terms"}>Terms</a>
-        <a href={root + "/privacy"}>Privacy</a>
+        {Object.entries(policies).map(([path, label]) => (
+          <a key={path} href={`${root}/${path}`}>{label}</a>
+        ))}
       </nav>
     </div>
     {festive && <p className="festive-wish">{festive === "christmas"
