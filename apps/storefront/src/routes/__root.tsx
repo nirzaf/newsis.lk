@@ -34,6 +34,10 @@ export const Route = createRootRouteWithContext<{
   },
   head: ({ matches }) => ({
     links: [
+      // Linked here, not imported by the stylesheet, so the browser asks for both at the same time.
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" },
       { rel: "icon", type: "image/png", sizes: "96x96", href: "/images/icon-96.png" },
       { rel: "apple-touch-icon", sizes: "180x180", href: "/images/icon-180.png" },
       { rel: "stylesheet", href: appCss },

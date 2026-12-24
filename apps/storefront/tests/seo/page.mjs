@@ -33,7 +33,7 @@ export async function read(url, options) {
       alt: decode(card.match(/<img\b[^>]*alt="([^"]*)"/)?.[1] ?? ""),
       text: text(card),
     })),
-    data: graphs.flatMap(graph => graph["@graph"] ?? [graph]),
+    data: graphs.flat().flatMap(graph => graph["@graph"] ?? [graph]),
   }
 }
 
@@ -53,7 +53,7 @@ const required = {
 const banned = ["aggregateRating", "review", "priceValidUntil"]
 
 /** Problems in structured data, following the published rules for the types this shop uses. */
-export function checkData(item, path = item["@type"]) {
+export function checkData(item, path = String(item["@type"])) {
   const problems = []
   const needs = path.endsWith("hasVariant") ? ["name", "image", "sku", "offers"] : required[item["@type"]] ?? []
   for (const key of needs) if (item[key] == null || item[key] === "" || item[key].length === 0) problems.push(`${path}: ${key} is missing`)
