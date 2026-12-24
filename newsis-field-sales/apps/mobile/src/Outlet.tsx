@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Payloads } from '../../../packages/contracts'
+import type { Customer, Payloads } from '../../../packages/contracts'
 import type { Policy } from '../../../packages/policy'
 import { cents, Find, money, Row, useDesk } from './desk'
 
@@ -67,8 +67,15 @@ export function OutletChoice({
   )
 }
 
-export function VisitObservations({ policy }: { policy?: Policy }) {
-  const [observe, setObserve] = useState(false)
+export function VisitObservations({
+  policy,
+  observe,
+  setObserve,
+}: {
+  policy?: Policy
+  observe: boolean
+  setObserve: (value: boolean) => void
+}) {
   if (!policy || !(policy.competitor || policy.surveys.length || policy.displays.length)) return null
   return (
     <section className="nf-card nf-stack">
@@ -88,8 +95,16 @@ export function VisitObservations({ policy }: { policy?: Policy }) {
           {observe && (
             <>
               <label>
+                Brand
+                <input name="brand" maxLength={140} required />
+              </label>
+              <label>
                 Competitor product
                 <input name="product" maxLength={140} required />
+              </label>
+              <label>
+                Promotion or “None”
+                <input name="promotion" maxLength={140} required />
               </label>
               <div className="nf-pair">
                 <label>
@@ -134,9 +149,21 @@ export function observations(data: FormData, policy?: Policy) {
   const read = (key: string) => String(data.get(key) ?? '').trim()
   if (policy?.competitor && data.has('competitor')) {
     const price = cents(read('price'))
-    if (!read('product') || !/^\d+$/.test(read('stock')) || price === null)
-      throw new Error('Check the competitor product, stock and price.')
-    extras.competitor = { product: read('product'), stock: Number(read('stock')), price }
+    if (
+      !read('brand') ||
+      !read('promotion') ||
+      !read('product') ||
+      !/^\d+$/.test(read('stock')) ||
+      price === null
+    )
+      throw new Error('Check the competitor brand, product, quantity, price and promotion.')
+    extras.competitor = {
+      brand: read('brand'),
+      promotion: read('promotion'),
+      product: read('product'),
+      stock: Number(read('stock')),
+      price,
+    }
   }
   const survey = policy?.surveys
     .map((question, i) => ({
@@ -156,7 +183,8 @@ export function VisitSummary({ visit }: { visit: Payloads['visit'] }) {
     <>
       {competitor && (
         <small>
-          {competitor.product} · {competitor.stock} units · {money(competitor.price)}
+          {competitor.brand} {competitor.product} · {competitor.stock} units · {money(competitor.price)}{' '}
+          {competitor.promotion}
         </small>
       )}
       {survey?.map(({ question, answer }) => (
@@ -166,5 +194,119 @@ export function VisitSummary({ visit }: { visit: Payloads['visit'] }) {
       ))}
       {!!displays?.length && <small>Merchandising · {displays.join(', ')}</small>}
     </>
+  )
+}
+
+type Approval = Extract<Payloads['customer'], { request: string }>
+const changes = {
+  name: 'Business name',
+  contactName: 'Owner name',
+  phone: 'Contact phone',
+  mobile: 'Mobile',
+  address: 'Street address · line 1',
+  email: 'Email',
+}
+
+export function OutletActions({ customer }: { customer?: Customer }) {
+  const { state, dispatch, run, done, busy, queue } = useDesk()
+  const [kind, setKind] = useState<Approval['request']>(customer ? 'customer_change' : 'out_of_route')
+  const [field, setField] = useState<keyof typeof changes>('phone')
+  const routes = state.routes?.filter((r) => r !== state.route)
+  if (!state.sessionId || state.readOnly) return null
+  const wait = kind === 'route_change' && (state.draft || queue.some((row) => row.status !== 'Synced'))
+  return (
+    <details className="nf-card">
+      <summary className="nf-link">
+        {customer ? 'Request a customer change' : 'Route and sharing requests'}
+      </summary>
+      <form
+        className="nf-stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (wait) return
+          const input = new FormData(e.currentTarget)
+          const read = (key: string) => String(input.get(key) ?? '').trim()
+          run(async () => {
+            await dispatch('customer', {
+              id: '',
+              request: kind,
+              target: customer?.id ?? read('target'),
+              reason: read('reason'),
+              ...(customer ? { changes: { [field]: read('value') } } : {}),
+            })
+            done('Request saved. Sync to send it for approval and refresh after review.', 'Customers')
+          })
+        }}
+      >
+        {customer ? (
+          <>
+            <label>
+              Detail to change
+              <select value={field} onChange={(e) => setField(e.target.value as keyof typeof changes)}>
+                {Object.entries(changes).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              New {changes[field].toLowerCase()}
+              <input
+                key={field}
+                name="value"
+                type={field === 'email' ? 'email' : field === 'phone' || field === 'mobile' ? 'tel' : 'text'}
+                maxLength={140}
+                required
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Approval needed
+              <select value={kind} onChange={(e) => setKind(e.target.value as Approval['request'])}>
+                <option value="out_of_route">Visit outside my route</option>
+                <option value="shared_customer">Share an existing customer</option>
+                {!!routes?.length && <option value="route_change">Switch route this tour</option>}
+              </select>
+            </label>
+            {kind === 'route_change' ? (
+              <label>
+                New route
+                <select name="target" required defaultValue="">
+                  <option value="">Choose assigned route</option>
+                  {routes?.map((route) => (
+                    <option key={route}>{route}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                ERP customer ID
+                <input name="target" key={kind} required maxLength={140} autoCapitalize="none" />
+                <small>
+                  {kind === 'out_of_route'
+                    ? 'One visit this tour. No sales or balance access.'
+                    : 'The customer stays on their existing route.'}
+                </small>
+              </label>
+            )}
+          </>
+        )}
+        <label>
+          Reason for request
+          <textarea required name="reason" maxLength={500} />
+        </label>
+        <small>
+          {wait
+            ? 'Finish the draft and sync all work first.'
+            : 'Leave out identity numbers. Changes take effect after approval.'}
+        </small>
+        <button className="nf-secondary" disabled={busy || Boolean(wait)} type="submit">
+          Request approval
+        </button>
+      </form>
+    </details>
   )
 }

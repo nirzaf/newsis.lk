@@ -1,6 +1,14 @@
+import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
+import { businessDay, creditCheck, grant, needsDiscount, overdue } from './sale-rules'
 import { reportSchema } from './reporting'
-import { validateCollection, validateSalePayments } from './payments'
+import {
+  collectable,
+  distributePayment,
+  recordPending,
+  validateCollection,
+  validateSalePayments,
+} from './payments'
 import { z } from 'zod'
 import type { Line, State, FieldEvent, Kind, Payloads, Invoice, Bootstrap } from './contracts'
 const integer = z.number().int().min(0).max(1_000_000_000)
@@ -36,7 +44,7 @@ export const bootstrapSchema = z.object({
       unit: z.string(),
       group: z.string(),
       price: integer,
-      stock: integer,
+      stock: z.number().int().min(-1_000_000_000).max(1_000_000_000),
       caseSize: qty.min(2).optional(),
       customerPrices: z.record(z.string(), integer).optional(),
       barcode: z
@@ -51,6 +59,7 @@ export const bootstrapSchema = z.object({
       discountBps: bps.optional(),
       maxDiscountBps: bps.optional(),
       freeIssueAllowed: z.boolean().optional(),
+      freeLimit: integer.optional(),
       catalogOnly: z.boolean().optional(),
       batch: z.string().optional(),
       expiry: z.string().optional(),
@@ -75,6 +84,29 @@ export const bootstrapSchema = z.object({
         .nullish()
         .transform((v) => v ?? undefined),
       creditLimit: integer,
+      creditApproved: z.boolean().optional(),
+      overdue: z.boolean().optional(),
+      saleReviews: z
+        .array(
+          z.object({
+            id: uuid,
+            kind: z.enum(['discount', 'overdue', 'special_order', 'cancel_invoice', 'cancel_order', 'order']),
+            status: z.string(),
+            resolution: z.string().optional(),
+            reference: z.string().optional(),
+            lines: z.array(line).optional(),
+            delivered: bps.optional(),
+            billed: bps.optional(),
+            delivery: z.string().optional(),
+            consumed: z.boolean().optional(),
+          }),
+        )
+        .optional(),
+      bouncedCheque: z.boolean().optional(),
+      pendingCheque: z.number().int().nonnegative().optional(),
+      pendingBank: z.number().int().nonnegative().optional(),
+      advanceBalance: z.number().int().nonnegative().optional(),
+      pendingAdvance: z.number().int().nonnegative().optional(),
       outstanding: z.number().int(),
     }),
   ),
@@ -87,6 +119,8 @@ export const bootstrapSchema = z.object({
       dueDate: z.string().optional(),
       total: integer,
       paid: integer,
+      pendingCheque: z.number().int().nonnegative().optional(),
+      pendingBank: z.number().int().nonnegative().optional(),
       outstanding: z.number().int().optional(),
       returnEligible: z.boolean().optional(),
       lines: z.array(
@@ -195,10 +229,28 @@ export function newEvent<K extends Kind>(
     payload = structuredClone(input)
   if (type === 'customer') (payload as Payloads['customer']).id = id
   if (type === 'sale') (payload as Payloads['sale']).reference ||= 'NS-' + id.toUpperCase()
+  if (type === 'sale' || type === 'order') {
+    const p = payload as Payloads['sale' | 'order']
+    const shop = s.customers.find((c) => c.id === p.customerId)
+    p.offline = s.online === false
+    if (shop && !('review' in p && p.review)) {
+      const discount = grant(shop, p.lines, 'discount')
+      const credit = grant(shop, p.lines, 'overdue')
+      if (discount && !('special' in p && p.special)) p.discountApproval = discount
+      if (credit && overdue(s, shop) && (!('cash' in p) || p.total > p.cash + (p.returnCredit?.amount ?? 0)))
+        p.creditApproval = credit
+    }
+  }
+  const buyer =
+    (type === 'sale' || type === 'payment') &&
+    'customerId' in payload &&
+    s.customers.find((c) => c.id === payload.customerId)
   return {
+    ...(buyer ? { previousBalance: Math.max(0, buyer.outstanding - (buyer.pendingCheque ?? 0)) } : {}),
     id,
     createdAt,
     deviceId: s.deviceId,
+    route: s.route,
     sessionId: type === 'checkin' ? id : s.sessionId || '',
     type,
     payload,
@@ -212,6 +264,7 @@ export function apply(s: State, e: FieldEvent): State {
     requireRule(JSON.stringify(prior) === JSON.stringify(e), 'Transaction ID collision')
     return s
   }
+  requireRule(e.route === undefined || e.route === s.route, 'Wrong route for this transaction')
   requireRule(!s.readOnly, 'Posting disabled')
   if (e.type === 'checkin')
     requireRule(!s.sessionId && e.sessionId === e.id, 'An active shift already exists')
@@ -241,6 +294,23 @@ export function apply(s: State, e: FieldEvent): State {
       'Invoice unavailable',
     )
   switch (e.type) {
+    case 'transfer': {
+      const p = e.payload
+      const item = product(p.sku)
+      requireRule(
+        s.policy?.vehicles?.includes(p.destination) && p.destination !== s.warehouse,
+        'Select another assigned vehicle',
+      )
+      requireRule(
+        !item.catalogOnly && !item.batch && qty.safeParse(p.qty).success && item.stock >= p.qty,
+        'Insufficient transferable stock',
+      )
+      requireRule(
+        z.string().trim().min(1).max(400).safeParse(p.reason).success,
+        'Give the reason for transfer',
+      )
+      break
+    }
     case 'checkin':
     case 'checkout': {
       const p = e.payload
@@ -268,8 +338,9 @@ export function apply(s: State, e: FieldEvent): State {
         )
       }
       requireRule(
-        Object.keys(p.stock).length === s.products.length &&
-          s.products.every((item) => integer.safeParse(p.stock[item.sku]).success),
+        (e.type === 'checkout' && Object.keys(p.stock).length === 0) ||
+          (Object.keys(p.stock).length === s.products.length &&
+            s.products.every((item) => integer.safeParse(p.stock[item.sku]).success)),
         'Count every product',
       )
       if (e.type === 'checkin') {
@@ -278,12 +349,11 @@ export function apply(s: State, e: FieldEvent): State {
             (e.payload.route === s.route || (e.payload.route === undefined && (s.routes?.length ?? 0) <= 1)),
           'Confirm your assigned route before check-in',
         )
-        requireRule(
-          s.products.every((item) => p.stock[item.sku] === item.stock),
-          'Opening stock mismatch. Contact the warehouse.',
-        )
+        // Compare submitted counts to ERP under warehouse lock. Only approval can adjust stock.
+        if (s.policy?.version !== undefined) requireRule(!!p.photo, 'Take a selfie before duty')
         next.sessionId = e.id
       } else {
+        if (s.policy?.version !== undefined) requireRule(!!p.photo, 'Take a selfie before checkout')
         requireRule(integer.safeParse(e.payload.cash).success, 'Check cash declaration')
         next.sessionId = null
       }
@@ -292,6 +362,50 @@ export function apply(s: State, e: FieldEvent): State {
     case 'customer': {
       const p = e.payload
       const field = z.string().trim().min(1).max(140)
+      if ('request' in p) {
+        const changes = z.strictObject({
+          name: field.optional(),
+          contactName: field.optional(),
+          address: field.optional(),
+          phone: field.refine((value) => outletPhone.test(value.replace(/[ -]/g, ''))).optional(),
+          mobile: field
+            .refine((value) => /^(?:0|(?:\+|00)?94)7\d{8}$/.test(value.replace(/[ -]/g, '')))
+            .optional(),
+          email: z.email().max(140).optional(),
+        })
+        requireRule(
+          p.id === e.id &&
+            z
+              .strictObject({
+                id: uuid,
+                request: z.enum(['customer_change', 'shared_customer', 'out_of_route', 'route_change']),
+                target: field,
+                reason: z.string().trim().min(1).max(500),
+                changes: changes.optional(),
+              })
+              .safeParse(p).success,
+          'Check your request and give a reason.',
+        )
+        if (p.request === 'customer_change') {
+          customer(p.target)
+          requireRule(p.changes && Object.values(p.changes).some(Boolean), 'Add a change for review.')
+        } else {
+          requireRule(!p.changes, 'Customer changes require a separate request.')
+          if (p.request === 'route_change') {
+            requireRule(
+              s.routes?.includes(p.target) && s.route !== p.target,
+              'Choose a different assigned route.',
+            )
+            requireRule(!s.draft, 'Finish your draft before changing routes.')
+          } else {
+            requireRule(
+              !s.customers.some((c) => c.id === p.target),
+              'This customer is already on your route.',
+            )
+          }
+        }
+        break
+      }
       const registration = z.strictObject({
         id: uuid,
         name: field,
@@ -302,7 +416,11 @@ export function apply(s: State, e: FieldEvent): State {
         channel: field.optional(),
         phone: field.max(30),
         mobile: field.max(30).optional(),
-        contactName: field.optional(),
+        contactName: field,
+        accuracy: z.number().min(0).max(10000).optional(),
+        nic: field.refine(validNic).optional(),
+        brNumber: field.refine(validBr).optional(),
+        duplicateReason: z.string().trim().min(1).max(500).optional(),
         email: z.email().max(140).optional(),
         creditLimit: z.literal(0),
         outstanding: z.literal(0),
@@ -312,7 +430,7 @@ export function apply(s: State, e: FieldEvent): State {
       })
       requireRule(
         p.id === e.id && registration.safeParse(p).success,
-        'Complete customer details. New customers require cash.',
+        'Check the owner, phone, optional IDs and shop details. New customers require cash.',
       )
       for (const [key, list] of [
         ['town', s.policy?.towns],
@@ -335,18 +453,16 @@ export function apply(s: State, e: FieldEvent): State {
           (!p.mobile || /^(?:0|(?:\+|00)?94)7\d{8}$/.test(compact(p.mobile))),
         'Enter a Sri Lankan phone number, such as 081 000 0101, and check the optional mobile.',
       )
-      const numbers = [p.phone, p.mobile].map((n) => n && compact(n).slice(-9))
-      const norm = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase()
       requireRule(
-        ![...s.customers, ...s.events.filter((e) => e.type === 'customer').map((e) => e.payload)].some(
-          (c) =>
-            norm(c.name) === norm(p.name) ||
-            (p.email && c.email && norm(c.email) === norm(p.email)) ||
-            [c.phone, c.mobile].some((n) => n && numbers.includes(n.replace(/\D/g, '').slice(-9))),
-        ),
-        'A customer with this name, phone number or email already exists.',
+        s.policy?.identification !== false || !(p.nic || p.brNumber),
+        'Identification collection is disabled.',
       )
-      if (s.policy?.outletApproval) break
+      const duplicate = duplicateOutlet(s, p)
+      requireRule(
+        !duplicate || (s.policy?.duplicateApproval !== false && p.duplicateReason),
+        'A customer with these details already exists. Request management approval.',
+      )
+      if (s.policy?.outletApproval || duplicate || p.duplicateReason) break
       next.customers.push({
         id: p.id,
         name: p.name,
@@ -365,11 +481,31 @@ export function apply(s: State, e: FieldEvent): State {
     }
     case 'visit': {
       const p = e.payload
-      customer(p.customerId)
+      if (!s.customers.some((shop) => shop.id === p.customerId)) {
+        requireRule(
+          s.policy?.approvedVisits?.includes(p.customerId) &&
+            !s.events.some(
+              (event) =>
+                event.type === 'visit' &&
+                event.sessionId === e.sessionId &&
+                event.payload.customerId === p.customerId,
+            ),
+          'Ask a supervisor to approve this out-of-route visit.',
+        )
+      } else {
+        const expected = nextStop(s)
+        requireRule(
+          !expected || expected.id === p.customerId || p.sequenceReason?.trim(),
+          'Explain why you changed the visit sequence.',
+        )
+      }
       const field = z.string().trim().min(1).max(140)
       const observations = gps
         .extend({
           customerId: field,
+          sequenceReason: z.string().trim().min(1).max(500).optional(),
+          photo: evidence.optional(),
+          reasonCode: z.enum(['owner_away', 'no_demand', 'debt', 'other']).optional(),
           arrival: z.iso.datetime({ offset: true }),
           outcome: z.enum([
             'sale',
@@ -382,7 +518,9 @@ export function apply(s: State, e: FieldEvent): State {
             'non_usable',
           ]),
           remark: z.string().max(500),
-          competitor: z.strictObject({ product: field, stock: integer, price: integer }).optional(),
+          competitor: z
+            .strictObject({ brand: field, promotion: field, product: field, stock: integer, price: integer })
+            .optional(),
           survey: z
             .array(z.strictObject({ question: field, answer: field }))
             .min(1)
@@ -396,8 +534,11 @@ export function apply(s: State, e: FieldEvent): State {
       )
       if (p.outcome === 'non_usable' || p.outcome === 'stock_available') {
         requireRule(s.policy?.outcomes.includes(p.outcome), 'This outcome is unavailable.')
-        requireRule(p.remark.trim(), 'Explain this visit outcome.')
       }
+      requireRule(!p.reasonCode || p.outcome === 'no_sale', 'Choose one visit reason.')
+      if (!['sale', 'collection', 'return'].includes(p.outcome))
+        requireRule(p.remark.trim(), 'Explain this visit outcome.')
+      requireRule(!p.competitor || p.photo, 'Photograph the competitor product.')
       const questions = p.survey?.map((entry) => entry.question) ?? []
       const displays = p.displays ?? []
       requireRule(
@@ -415,6 +556,25 @@ export function apply(s: State, e: FieldEvent): State {
       const { lines, total, customerId } = e.payload
       const cash = e.type === 'sale' ? e.payload.cash : 0
       const c = customer(customerId)
+      const review = e.type === 'order' ? e.payload.review : undefined
+      const special = e.type === 'order' && e.payload.special
+      const day = businessDay(e.createdAt)
+      if (e.type === 'order' && review) {
+        requireRule(
+          ['cancel_invoice', 'cancel_order', 'discount', 'overdue'].includes(review) &&
+            e.payload.reason.trim() &&
+            e.payload.reason.length <= 500 &&
+            !special,
+          'Explain your approval request',
+        )
+        if (review === 'cancel_invoice' || review === 'cancel_order') {
+          requireRule(
+            uuid.safeParse(e.payload.targetId).success && lines.length === 0 && total === 0,
+            'Choose your original transaction',
+          )
+          break
+        }
+      }
       requireRule(
         lines.length && lines.length <= 200 && new Set(lines.map(lineKey)).size === lines.length,
         'Use at most one paid and one free row per item',
@@ -422,11 +582,13 @@ export function apply(s: State, e: FieldEvent): State {
       if (e.type === 'order') {
         const { special, reason, delivery } = e.payload
         requireRule(total > 0, 'An order needs a paid item')
-        requireRule(s.policy?.orders && (!special || s.policy.specialOrders), 'Orders need authorisation')
+        requireRule(
+          review || (s.policy?.orders && (!special || s.policy.specialOrders)),
+          'Orders need authorisation',
+        )
         requireRule(reason.length <= 500 && (!special || reason.trim()), 'Explain the special order')
         requireRule(
-          z.iso.date().safeParse(delivery).success &&
-            delivery >= new Date(Date.parse(e.createdAt) + 19800000).toISOString().slice(0, 10),
+          z.iso.date().safeParse(delivery).success && (review || delivery >= day),
           'Check the delivery date',
         )
       } else {
@@ -445,9 +607,7 @@ export function apply(s: State, e: FieldEvent): State {
             !item.catalogOnly &&
             l.price > 0 &&
             l.price === sellingPrice(item, customerId) &&
-            (!l.freeIssue || item.freeIssueAllowed === true) &&
-            l.discountBps <= (item.maxDiscountBps ?? 0) &&
-            (l.discountAmount ?? 0) * 10000 <= (item.maxDiscountBps ?? 0) * l.price &&
+            (!l.freeIssue || (item.freeIssueAllowed === true && l.qty <= (item.freeLimit ?? 100000))) &&
             l.taxBps === (item.taxBps ?? 0) &&
             l.batch === item.batch,
           'Check allocated price and units',
@@ -457,7 +617,20 @@ export function apply(s: State, e: FieldEvent): State {
             item.expiry >= new Date(Date.parse(e.createdAt) + 19800000).toISOString().slice(0, 10),
           'Expired batch',
         )
-        requireRule(l.qty <= item.stock, 'Not enough vehicle stock for ' + item.name)
+        if (needsDiscount(l, item) && !special && !review)
+          requireRule(
+            e.payload.discountApproval && e.payload.discountApproval === grant(c, lines, 'discount'),
+            'Request supervisor approval for this discount',
+          )
+        requireRule(
+          l.qty <= item.stock ||
+            review ||
+            special ||
+            (e.type === 'sale' && s.policy?.negativeStock === true && !item.batch),
+          e.type === 'order'
+            ? 'Unavailable stock requires a special order'
+            : 'Not enough vehicle stock for ' + item.name,
+        )
         item.stock -= l.qty
       }
       requireRule(
@@ -468,24 +641,69 @@ export function apply(s: State, e: FieldEvent): State {
           cash <= total,
         'Invoice total does not match',
       )
-      requireRule(total === cash || c.outstanding + total - cash <= c.creditLimit, 'Credit limit exceeded')
+      if (review) {
+        next.products = s.products
+        // The event already contains the basket. Holding an active draft prevents a decision refresh.
+        next.draft = undefined
+        break
+      }
+      const note = e.type === 'sale' ? e.payload.returnCredit : undefined
+      const offset = note?.amount ?? 0
+      if (e.type === 'sale' && note !== undefined) {
+        const available = s.policy?.returnCredits?.find(
+          (r) => r.note === note?.note && r.customerId === customerId,
+        )
+        const other = (e.payload.payments ?? []).reduce((sum, p) => sum + p.amount, 0)
+        requireRule(
+          available &&
+            integer.positive().safeParse(offset).success &&
+            offset <= available.amount &&
+            offset + cash + other <= total,
+          'Check approved credit note and payment amounts',
+        )
+        next.policy = structuredClone(s.policy)
+        const reserved = next.policy?.returnCredits?.find(
+          (r) => r.note === note.note && r.customerId === customerId,
+        )
+        if (reserved) {
+          reserved.amount -= offset
+          if (!reserved.amount && next.policy)
+            next.policy.returnCredits = next.policy.returnCredits?.filter((r) => r !== reserved)
+        }
+      }
+      const owing = total - cash - offset
+      const blocked = creditCheck(e.payload.offline ? { ...s, online: false } : s, c, lines, owing, day)
+      requireRule(!blocked, blocked)
+      if (owing > 0 && overdue(s, c, day))
+        requireRule(e.payload.creditApproval, 'Overdue credit requires an approved request')
+      for (const [kind, id] of [
+        ['discount', e.payload.discountApproval],
+        ['overdue', e.payload.creditApproval],
+      ] as const) {
+        if (!id) continue
+        requireRule(id === grant(c, lines, kind), 'Approval does not cover this transaction')
+        const item = c.saleReviews?.find((r) => r.id === id)
+        if (item) item.consumed = true
+      }
       next.draft = undefined
       if (e.type === 'order') {
         // Stock validation used the private clone. A request never moves stock or receivables.
         next.products = s.products
         break
       }
-      validateSalePayments(e.payload, s.policy)
-      c.outstanding += total - cash
+      validateSalePayments(e.payload, s.policy, e.createdAt)
+      c.outstanding += owing
       next.invoices.push({
         id: e.id,
         customerId,
         reference: e.payload.reference,
         createdAt: e.createdAt,
+        dueDate: businessDay(e.createdAt, s.policy?.creditDays ?? 30),
         total,
-        paid: cash,
+        paid: cash + offset,
         lines: structuredClone(lines),
       })
+      if (e.payload.payments) recordPending(c, next.invoices[next.invoices.length - 1], e.payload.payments)
       break
     }
     case 'payment': {
@@ -499,7 +717,8 @@ export function apply(s: State, e: FieldEvent): State {
           new Set(p.allocations.map((a) => a.invoiceId)).size === p.allocations.length,
         'Invalid payment or repeated invoice',
       )
-      let remainingCash = validateCollection(p, s.policy)
+      validateCollection(p, s.policy, e.createdAt)
+      const distribution = distributePayment(p, c)
       let allocated = 0
       for (const a of p.allocations) {
         const inv = invoice(a.invoiceId)
@@ -507,51 +726,127 @@ export function apply(s: State, e: FieldEvent): State {
           inv.customerId === p.customerId &&
             integer.safeParse(a.amount).success &&
             a.amount > 0 &&
-            a.amount <= balance(inv),
+            a.amount <= collectable(inv, balance(inv)),
           'Check invoice allocation',
         )
         allocated += a.amount
-        // Split collections allocate cash first, in the displayed invoice order.
-        const applied = Math.min(remainingCash, a.amount)
-        inv.paid += applied
-        if (inv.outstanding != null) inv.outstanding -= applied
-        c.outstanding -= applied
-        remainingCash -= applied
+        distribution.apply(inv, a.amount)
       }
       requireRule(allocated <= p.amount, 'Allocation exceeds payment')
-      requireRule(p.method !== 'Split' || allocated === p.amount, 'Allocate the entire split payment')
+      distribution.advance()
       break
     }
     case 'return': {
-      const p = e.payload,
-        inv = invoice(p.invoiceId),
-        item = product(p.sku)
-      const originals = inv.lines.filter((x) => x.sku === p.sku && !!x.freeIssue === !!p.freeIssue)
-      const l = lookup(originals[0], 'Not sold on this invoice')
+      const p = e.payload
+      const item = product(p.sku)
+      const category = p.category ?? (p.damaged ? 'Damage' : 'Other')
+      const condition = p.condition ?? (p.damaged ? 'Damaged' : 'Good')
+      const resolution = p.resolution ?? 'credit'
       requireRule(
-        inv.returnEligible !== false &&
-          originals.length === 1 &&
-          !item.catalogOnly &&
-          Number.isSafeInteger(l.qty) &&
-          (!l.unit || l.unit === item.unit),
-        'This return requires ERPNext review',
+        typeof p.invoiceId === 'string' &&
+          typeof p.damaged === 'boolean' &&
+          (p.freeIssue === undefined || typeof p.freeIssue === 'boolean') &&
+          ['Damage', 'Expiry', 'Incorrect item', 'Excess supply', 'Manufacturing defect', 'Other'].includes(
+            category,
+          ) &&
+          ['Good', 'Damaged', 'Expired'].includes(condition) &&
+          p.damaged === (condition !== 'Good') &&
+          (category !== 'Damage' || condition === 'Damaged') &&
+          (category !== 'Expiry' || condition === 'Expired'),
+        'Check return reason and condition',
       )
-      inv.returned ??= {}
-      const key = lineKey(l)
-      const returned = inv.returned,
-        old = Object.hasOwn(returned, key) ? returned[key] : 0
       requireRule(
-        qty.safeParse(p.qty).success && Number.isSafeInteger(old) && old + p.qty <= l.qty && p.reason.trim(),
+        qty.safeParse(p.qty).success && z.string().trim().min(1).max(500).safeParse(p.reason).success,
         'Check eligible quantity and reason',
       )
-      requireRule(!p.damaged || evidence.safeParse(p.photo).success, 'Photograph damaged goods')
-      const due = balance(inv)
-      returned[key] = old + p.qty
-      if (inv.outstanding != null) {
-        inv.outstanding = Math.max(0, due - calculate([{ ...l, qty: p.qty }]).total)
+      requireRule(
+        p.photo === undefined || evidence.safeParse(p.photo).success,
+        'Photograph must be a valid JPEG',
+      )
+      const inv = p.invoiceId ? invoice(p.invoiceId) : undefined
+      const shop = customer(inv?.customerId ?? p.customerId ?? '')
+      requireRule(!p.customerId || p.customerId === shop.id, 'Check the invoice customer')
+      requireRule(
+        resolution === 'credit' ||
+          (resolution === 'replacement' && s.policy?.allowReplacements !== false) ||
+          (resolution === 'refund' &&
+            s.policy?.allowReturnRefunds !== false &&
+            !p.freeIssue &&
+            (!inv || (inv.outstanding ?? balance(inv)) === 0)),
+        'Check the selected return settlement. Refunds require a paid invoice.',
+      )
+      requireRule(
+        !item.catalogOnly && ['pcs', 'nos'].includes(item.unit.toLowerCase()),
+        'This return requires ERPNext review',
+      )
+      // Approval reserves pieces only. It never changes ERP balances or vehicle stock on the device.
+      const pending =
+        s.policy?.pendingReturns ??
+        s.events.flatMap((entry) =>
+          entry.type === 'return' && entry.sessionId === e.sessionId
+            ? [
+                {
+                  id: entry.id,
+                  invoiceId: entry.payload.invoiceId,
+                  sku: entry.payload.sku,
+                  customerId:
+                    entry.payload.customerId ??
+                    s.invoices.find((i) => i.id === entry.payload.invoiceId)?.customerId ??
+                    '',
+                  freeIssue: !!entry.payload.freeIssue,
+                  qty: entry.payload.qty,
+                },
+              ]
+            : [],
+        )
+      const reserved = pending.reduce(
+        (n, r) =>
+          r.invoiceId === p.invoiceId &&
+          r.customerId === shop.id &&
+          r.sku === p.sku &&
+          r.freeIssue === !!p.freeIssue
+            ? n + r.qty
+            : n,
+        0,
+      )
+      if (inv) {
+        const originals = inv.lines.filter((x) => x.sku === p.sku && !!x.freeIssue === !!p.freeIssue)
+        const l = lookup(originals[0], 'Not sold on this invoice')
+        requireRule(
+          inv.returnEligible !== false &&
+            originals.length === 1 &&
+            Number.isSafeInteger(l.qty) &&
+            (!l.unit || l.unit === item.unit) &&
+            (l.freeIssue || l.price > 0),
+          'This return requires ERPNext review',
+        )
+        const old = inv.returned?.[lineKey(l)] ?? 0
+        requireRule(Number.isSafeInteger(old) && old + reserved + p.qty <= l.qty, 'Check eligible quantity')
+      } else {
+        requireRule(
+          s.policy?.allowUnlinkedReturns !== false &&
+            !p.freeIssue &&
+            integer.safeParse(sellingPrice(item, shop.id) * p.qty).success &&
+            sellingPrice(item, shop.id) > 0,
+          'Select a priced product or use the original invoice',
+        )
+        requireRule(!reserved, 'This item is already awaiting management approval')
       }
-      customer(inv.customerId).outstanding -= due - balance(inv)
-      if (!p.damaged) item.stock += p.qty
+      if (s.policy)
+        next.policy = {
+          ...s.policy,
+          pendingReturns: [
+            ...pending,
+            {
+              id: e.id,
+              invoiceId: p.invoiceId,
+              customerId: shop.id,
+              sku: p.sku,
+              freeIssue: !!p.freeIssue,
+              qty: p.qty,
+            },
+          ],
+        }
       break
     }
   }

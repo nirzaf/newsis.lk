@@ -17,17 +17,15 @@ from .access import (
     text,
 )
 from .policy import config
-from .catalog import balances, catalogue, credit
+from .catalog import catalogue
 
 
 def receive(settings, customer, amount, allocations, method, number=None, day=None):
-    from .payments import destination, terminal_reference
+    from .payments import destination
 
     integer(amount, 1)
     require(isinstance(allocations, dict) and len(allocations) <= 100)
     mode, account = destination(settings, method)
-    if method == "Card":
-        terminal_reference(number)
     company = frappe.get_doc("Company", settings.company)
     require(
         account
@@ -111,6 +109,7 @@ def receive(settings, customer, amount, allocations, method, number=None, day=No
         entry.docstatus == 1 and entry.mode_of_payment == mode
         and entry.paid_to == account and entry.paid_from == company.default_receivable_account
         and cents(entry.paid_amount) == cents(entry.received_amount) == amount
+        and cents(entry.unallocated_amount) == amount - sum(allocations.values())
         and len(entry.references) == len(allocations)
         and {row.reference_name: cents(row.allocated_amount) for row in entry.references} == allocations,
         "ERP payment differs from authorised allocation",
@@ -120,7 +119,9 @@ def receive(settings, customer, amount, allocations, method, number=None, day=No
 
 def _priced_lines(ctx, p):
     customer = customer_id(ctx, p.get("customerId"))
-    frappe.get_doc("Customer", customer, for_update=True)
+    # Serialise representatives sharing this customer before pricing and credit checks.
+    buyer = frappe.get_doc("Customer", customer, for_update=True)
+    require(not buyer.disabled, "Customer is disabled")
     prices = {
         item["sku"]: item for item in catalogue(ctx, lock=True, customer=customer)
     }
@@ -128,6 +129,8 @@ def _priced_lines(ctx, p):
     total = 0
     items = []
     seen = set()
+    quantities = {}
+    exceptional = False
     for line in p["lines"]:
         require(isinstance(line, dict))
         sku = text(line.get("sku"))
@@ -140,15 +143,15 @@ def _priced_lines(ctx, p):
         seen.add((sku, free))
         item = prices.get(sku)
         consistent(
-            item and not item["catalogOnly"] and item["stock"] >= qty,
-            "Insufficient vehicle stock or unsupported product",
+            item and not item["catalogOnly"],
+            "Unsupported product. Review serial, batch, price and unit requirements.",
         )
         if "caseSize" in line:
             consistent(
                 integer(line["caseSize"], 2, 100000) == item.get("caseSize"),
                 "Case size changed",
             )
-        item["stock"] -= qty
+        quantities[sku] = quantities.get(sku, 0) + qty
         price = integer(line.get("price"), 1)
         bps = integer(line.get("discountBps"), 0, 9999)
         fixed = integer(line.get("discountAmount", 0))
@@ -158,20 +161,27 @@ def _priced_lines(ctx, p):
             and not line.get("batch"),
             "Pricing changed or requires review",
         )
+        require(not (fixed and bps), "Choose one discount type")
+        if (
+            bps > item["maxDiscountBps"]
+            or fixed * 10000 > item["maxDiscountBps"] * price
+        ):
+            exceptional = True
         require(
-            not (fixed and bps)
-            and bps <= item["maxDiscountBps"]
-            and fixed * 10000 <= item["maxDiscountBps"] * price,
-            "Discount not approved",
-        )
-        require(
-            not free or (item["freeIssueAllowed"] and not fixed and not bps),
+            not free
+            or (
+                item["freeIssueAllowed"]
+                and qty <= item["freeLimit"]
+                and not fixed
+                and not bps
+            ),
             "Free issue not approved",
         )
         discount = fixed or (price * bps + 5000) // 10000
         rate = 0 if free else price - discount
         require(free or rate > 0, "Paid price must remain positive")
-        total += qty * rate
+        net = qty * rate
+        total += net + (net * item["taxBps"] + 5000) // 10000
         items.append(
             dict(
                 item_code=sku,
@@ -186,10 +196,33 @@ def _priced_lines(ctx, p):
             )
         )
     require(total == integer(p.get("total")), "Invalid invoice total")
-    return customer, items, total
+    shortages = [
+        dict(
+            sku=sku,
+            before=prices[sku]["stock"],
+            qty=qty,
+            after=prices[sku]["stock"] - qty,
+        )
+        for sku, qty in quantities.items()
+        if qty > prices[sku]["stock"]
+    ]
+    return customer, items, total, exceptional, shortages
 
 
 def order(ctx, p, record):
+    from . import sales_approval as review
+    from .returns import default_taxes
+
+    if "review" in p:
+        kind = text(p["review"])
+        require(p.get("special") is False, "Invalid review")
+        if kind in review.CANCEL:
+            require(p.get("lines") == [] and p.get("total") == 0)
+            return review.request_cancel(ctx, p, record)
+        require(kind in ("discount", "overdue"))
+        customer, _, total, exceptional, _ = _priced_lines(ctx, p)
+        require(total > 0)
+        return review.request_exception(ctx, p, record, customer, exceptional)
     special = p.get("special")
     settings = config()
     require(
@@ -205,13 +238,12 @@ def order(ctx, p, record):
     except ValueError as exc:
         raise frappe.ValidationError("Check delivery date") from exc
     consistent(requested >= date.fromisoformat(today()), "Review delivery date")
-    customer, items, total = _priced_lines(ctx, p)
+    customer, items, total, exceptional, shortages = _priced_lines(ctx, p)
     company = ctx.settings.company
-    require(
-        total > 0
-        and total + balances(company, [customer])[customer]
-        <= credit(company, [customer]).get(customer, 0),
-        "Credit unavailable",
+    require(total > 0, "Order requires a paid item")
+    consistent(special or not shortages, "Unavailable stock requires a special order")
+    review.check_terms(
+        ctx, p, customer, record, total, exceptional=exceptional and not special
     )
     for item in items:
         item["delivery_date"] = delivery
@@ -223,6 +255,7 @@ def order(ctx, p, record):
         order_type="Sales",
         currency="LKR",
         selling_price_list=ctx.settings.price_list,
+        taxes=default_taxes(company),
         transaction_date=today(),
         delivery_date=delivery,
         disable_rounded_total=1,
@@ -234,8 +267,10 @@ def order(ctx, p, record):
         ("Special order for approval" if special else "Field order")
         + (" — " + frappe.utils.escape_html(reason) if reason else ""),
     )
-    if not special and settings.get("submitOrders") is True:
-        doc.submit()
+    if special:
+        review.request_special(ctx, p, record, doc)
+    elif settings.get("submitOrders") is True:
+        review.submit_checked(doc)
     require(
         total == cents(doc.grand_total)
         and len(doc.items) == len(items)
@@ -256,34 +291,62 @@ def order(ctx, p, record):
 
 
 def sale(ctx, p, record):
+    from erpnext.stock.stock_ledger import NegativeStockError
+    from frappe.utils import add_days, getdate
+    from . import sales_approval as review
     from .payments import prepare, register
+    from .returns import default_taxes
 
-    customer, items, total = _priced_lines(ctx, p)
+    customer, items, total, exceptional, shortages = _priced_lines(ctx, p)
     cash = integer(p.get("cash"), 0, total)
-    pending = prepare(ctx.settings, p, checkout=True)
+    pending = prepare(ctx.settings, p, checkout=True, occurred=record.occurred)
     company = ctx.settings.company
-    if cash < total:
-        require(
-            total - cash + balances(company, [customer])[customer]
-            <= credit(company, [customer]).get(customer, 0),
-            "Credit unavailable",
+    policy = config()
+    if shortages:
+        consistent(
+            policy.get("negativeStock") is True,
+            "Replenish vehicle stock before retrying.",
         )
+        review.audit(record, negativeStock=shortages)
+    offset = 0
+    if "returnCredit" in p:
+        note = p["returnCredit"]
+        require(isinstance(note, dict) and set(note) == {"note", "amount"})
+        offset = integer(note["amount"], 1, total)
+        require(
+            offset + cash + sum(part for _, part, _ in pending) <= total,
+            "Payments and credit note exceed invoice total",
+        )
+    review.check_terms(
+        ctx, p, customer, record, total - cash - offset, exceptional=exceptional
+    )
     record.mobile_reference = text(p.get("reference"))
-    doc = submit(
+    posting = today()
+    due = add_days(posting, policy.get("creditDays", 30))
+    doc = insert(
         "Sales Invoice",
         company=company,
         customer=customer,
         currency="LKR",
         selling_price_list=ctx.settings.price_list,
-        posting_date=today(),
-        due_date=today(),
+        taxes=default_taxes(company),
+        posting_date=posting,
+        due_date=due,
         update_stock=1,
         disable_rounded_total=1,
         items=items,
         sales_team=[dict(sales_person=ctx.salesperson, allocated_percentage=100)],
     )
-    require(
+    try:
+        review.submit_checked(doc)
+    except NegativeStockError:
+        consistent(
+            False,
+            "ERPNext blocked negative stock. Replenish the vehicle or review item stock settings and retry.",
+        )
+    consistent(
         total == cents(doc.grand_total)
+        and getdate(doc.due_date) == getdate(due)
         and doc.update_stock
         and not doc.is_pos
         and len(doc.items) == len(items)
@@ -302,6 +365,11 @@ def sale(ctx, p, record):
         receive(ctx.settings, customer, cash, {doc.name: cash}, "Cash")
     for line, part, details in pending:
         register(ctx, record, customer, line, {doc.name: part}, details, child=True)
+    if offset:
+        from .returns import apply_credit
+
+        apply_credit(ctx, doc, p["returnCredit"])
+        review.audit(record, returnCredit=p["returnCredit"])
     record.customer = customer
     record.amount = money(total)
     record.cash = money(cash)
@@ -309,22 +377,29 @@ def sale(ctx, p, record):
 
 
 def payment(ctx, p, record):
-    from .payments import allocate, prepare, register
+    from .payments import allocate, prepare, register, reservations
 
     customer = customer_id(ctx, p.get("customerId"))
-    amount = integer(p.get("amount"), 1)
+    frappe.get_doc("Customer", customer, for_update=True)
+    amount = integer(p.get("amount"), 1, 1_000_000_000)
     allocations = {}
     require(type(p.get("allocations")) is list and len(p["allocations"]) <= 100)
+    held = reservations(customer) if p["allocations"] else {}
     for part in p["allocations"]:
         require(isinstance(part, dict) and set(part) == {"invoiceId", "amount"})
         doc = invoice(ctx, part.get("invoiceId"), customer)
         require(doc.name not in allocations)
-        allocations[doc.name] = integer(
-            part.get("amount"), 1, cents(doc.outstanding_amount)
-        )
+        requested = integer(part.get("amount"), 1)
+        consistent(requested <= cents(doc.outstanding_amount) - held.get(doc.name, 0),
+                   "Invoice balance changed or a payment is pending finance review")
+        allocations[doc.name] = requested
     require(sum(allocations.values()) <= amount, "Overallocated payment")
-    lines = prepare(ctx.settings, p)
-    require(len(lines) == 1 or sum(allocations.values()) == amount, "Allocate the entire split payment")
+    lines = prepare(ctx.settings, p, occurred=record.occurred)
+    advance = amount - sum(allocations.values())
+    if advance:
+        require(config().get("advances", True) is True, "Advances disabled")
+    if "advance" in p or (len(lines) > 1 and advance):
+        require(integer(p.get("advance"), 1) == advance, "Confirm the unallocated advance")
     # One transaction per register row keeps per-line clearance, totals and notifications independent.
     for index, (line, part, details) in enumerate(lines):
         parts = allocate(allocations, part)
@@ -348,105 +423,10 @@ def payment(ctx, p, record):
 
 
 def credit_note(ctx, p, record):
-    doc = invoice(ctx, p.get("invoiceId"))
-    sku = text(p.get("sku"))
-    damaged = p.get("damaged")
-    require(
-        type(damaged) is bool
-        and doc.update_stock
-        and doc.selling_price_list == ctx.settings.price_list
-    )
-    require(
-        frappe.db.exists(
-            "Mobile Sync Transaction",
-            dict(
-                kind="sale", reference=doc.name, state="Synced", warehouse=ctx.warehouse
-            ),
-        ),
-        "Return requires manager review",
-    )
-    free = p.get("freeIssue", False)
-    require(type(free) is bool)
-    lines = [
-        line
-        for line in doc.items
-        if line.item_code == sku and bool(line.is_free_item) == free
-    ]
-    require(len(lines) == 1 and lines[0].warehouse == ctx.warehouse)
-    line = lines[0]
-    qty = integer(p.get("qty"), 1, line.qty)
-    returned = frappe.get_all(
-        "Sales Return Inspection",
-        filters={"invoice": doc.name, "item_code": sku, "free_issue": int(free)},
-        pluck="qty",
-    )
-    require(sum(returned) + qty <= line.qty, "Return exceeds remaining quantity")
-    warehouse = ctx.settings.damaged if damaged else ctx.warehouse
-    require(
-        warehouse
-        and (
-            not damaged
-            or warehouse
-            not in (
-                ctx.settings.finished,
-                ctx.settings.vehicle_one,
-                ctx.settings.vehicle_two,
-                "FINISHED GOODS STORES - NCH",
-            )
-        )
-        and frappe.db.exists(
-            "Warehouse",
-            dict(name=warehouse, company=ctx.settings.company, is_group=0, disabled=0),
-        ),
-        "Configure damaged goods warehouse",
-    )
-    note = submit(
-        "Sales Invoice",
-        company=doc.company,
-        customer=doc.customer,
-        currency=doc.currency,
-        selling_price_list=doc.selling_price_list,
-        posting_date=today(),
-        is_return=1,
-        return_against=doc.name,
-        update_outstanding_for_self=int(cents(doc.outstanding_amount) <= 0),
-        update_stock=1,
-        disable_rounded_total=1,
-        items=[
-            dict(
-                item_code=sku,
-                qty=-qty,
-                uom=line.uom,
-                rate=line.rate,
-                is_free_item=int(free),
-                price_list_rate=line.price_list_rate,
-                discount_amount=line.discount_amount,
-                discount_percentage=line.discount_percentage,
-                warehouse=warehouse,
-                sales_invoice_item=line.name,
-            )
-        ],
-    )
-    require(
-        note.items[0].warehouse == warehouse
-        and note.items[0].stock_qty == -qty
-        and bool(note.items[0].is_free_item) == free
-        and cents(note.grand_total) == (0 if free else -qty * cents(line.rate))
-    )
-    inspection = insert(
-        "Sales Return Inspection",
-        transaction_id=record.name,
-        invoice=doc.name,
-        credit_note=note.name,
-        item_code=sku,
-        qty=qty,
-        reason=text(p.get("reason"), 500),
-        damaged=int(damaged),
-        free_issue=int(free),
-        warehouse=warehouse,
-    )
-    if damaged:
-        photo(p.get("photo"), inspection, "damage")
-    record.customer = doc.customer
-    record.amount = note.grand_total
-    return note.name
+    """Accept a request only. Inventory and accounting wait for inspection."""
+    from . import returns
+
+    reference = returns.request(ctx, p, record)
+    if p.get("photo") is not None:
+        photo(p["photo"], record, "return")
+    return reference

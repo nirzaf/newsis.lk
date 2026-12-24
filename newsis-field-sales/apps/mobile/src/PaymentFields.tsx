@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { terminalReference, type Method, type PaymentLine } from '../../../packages/payments'
+import { lastChequeDate, type Method, type PaymentLine } from '../../../packages/payments'
 import { Amount, cents, money, useDesk } from './desk'
 import { Photo } from './Capture'
 
@@ -56,24 +56,9 @@ function BankPicker({ bank, select }: { bank?: string; select: (bank: string) =>
 }
 
 function Evidence({ line, patch }: { line: Draft; patch: (change: Partial<Draft>) => void }) {
+  const days = useDesk().state.policy?.chequeDays ?? 120
+  const latest = lastChequeDate(new Date().toISOString(), days)
   if (line.method === 'Cash') return null
-  if (line.method === 'Card')
-    return (
-      <label>
-        Terminal reference
-        <small>Use only the transaction ID from the terminal. Never enter card details.</small>
-        <input
-          required
-          autoComplete="off"
-          value={line.referenceNo ?? ''}
-          onChange={(e) => {
-            const referenceNo = e.target.value
-            patch({ referenceNo: terminalReference.test(referenceNo) ? referenceNo : '' })
-          }}
-        />
-        <small>Up to 12 characters, or 11 for a numeric ID.</small>
-      </label>
-    )
   const cheque = line.method === 'Cheque'
   return (
     <>
@@ -103,9 +88,16 @@ function Evidence({ line, patch }: { line: Draft; patch: (change: Partial<Draft>
             <input
               required
               type="date"
+              max={latest}
               value={line.chequeDate ?? ''}
               onChange={(e) => patch({ chequeDate: e.target.value })}
             />
+            <small>
+              Latest accepted date · {latest} ({days} days)
+            </small>
+            {line.chequeDate && line.chequeDate > latest && (
+              <small role="alert">Ask for a cheque dated on or before {latest}.</small>
+            )}
           </label>
         </>
       ) : (
@@ -140,10 +132,6 @@ function paymentLine(draft: Draft, amount: number, banks: string[], needs: strin
   if (amount <= 0) needs.push(method.toLowerCase() + ' amount')
   if (method === 'Cash') return { method, amount }
   const referenceNo = draft.referenceNo?.trim() ?? ''
-  if (method === 'Card') {
-    if (!terminalReference.test(referenceNo)) needs.push('terminal reference')
-    return { method, amount, referenceNo }
-  }
   if (!banks.includes(bankId)) needs.push('bank')
   if (method === 'Bank') {
     if (!referenceNo) needs.push('transfer reference')
@@ -165,8 +153,7 @@ export function usePayments(total: number, checkout: boolean) {
   const [drafts, setDrafts] = useState<Draft[]>([{ method: 'Cash', value: '' }])
   const [mixed, setMixed] = useState(false)
   const methods: Method[] = ['Cash']
-  for (const method of ['Bank', 'Cheque', 'Card'] as const) {
-    if (method === 'Card' && !policy?.cardEnabled) continue
+  for (const method of ['Bank', 'Cheque'] as const) {
     if (!checkout || policy?.checkoutMethods?.includes(method)) methods.push(method)
   }
   const split = drafts.length > 1
@@ -180,11 +167,19 @@ export function usePayments(total: number, checkout: boolean) {
       : drafts.map((d) =>
           paymentLine(d, adjustable ? (cents(d.value) ?? 0) : total, policy?.banks ?? [], needs),
         )
+  if (
+    lines.some(
+      (line) =>
+        line.method === 'Cheque' &&
+        line.chequeDate > lastChequeDate(new Date().toISOString(), policy?.chequeDays),
+    )
+  )
+    needs.push('a cheque within the permitted period')
   const cash = lines.find((l) => l.method === 'Cash')?.amount ?? 0
   const proposed = lines.reduce((sum, line) => sum + line.amount, 0)
   const available = methods.filter((m) => !drafts.some((d) => d.method === m))
   if (proposed > total) needs.push('payments within the total')
-  if (mixed && !split && cash >= total) needs.push('cash below the invoice total')
+  if (total > 0 && mixed && !split && cash >= total) needs.push('cash below the invoice total')
   if (!checkout && split && proposed !== total) needs.push('lines matching the allocation')
   const selected = split ? 'Split' : mixed ? 'Mixed' : (drafts[0]?.method ?? 'Credit')
   function choose(method: Method | 'Mixed' | 'Credit') {
@@ -226,7 +221,10 @@ export function usePayments(total: number, checkout: boolean) {
           {checkout && buttons(['Cash', 'Credit', 'Mixed'])}
           {buttons(checkout ? methods.slice(1) : methods)}
           {drafts.some((d) => d.method !== 'Cash') && (
-            <p>Bank, cheque and card payments stay outstanding until finance clears them.</p>
+            <p>
+              Cheques reduce the displayed balance on receipt. Finance must clear each transfer or cheque
+              before ERP settlement.
+            </p>
           )}
           {drafts.map((draft) => {
             const patch = (change: Partial<Draft>) =>
@@ -298,7 +296,10 @@ export function usePayments(total: number, checkout: boolean) {
           )}
           {split && !checkout && (
             <>
-              <small>Amounts apply in the invoice order shown, cash first. Record advances separately.</small>
+              <small>
+                Amounts apply in the invoice order shown, cash first. Excess becomes customer credit after
+                clearance.
+              </small>
               <div className="nf-row">
                 Payment lines
                 <strong>

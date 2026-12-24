@@ -8,6 +8,14 @@ In production, use Sales Management setup to select ERPNext mappings and assign 
 
 ![Training sign-in with the local sample route highlighted](../../assets/field/training.png)
 
+## Business settings and review
+
+The client-decision update requires a coordinated site upgrade. Earlier screenshots illustrate the navigation. Confirm the installed version before pilot use.
+
+- Managers open **Business settings**, review the current Field Policy Version, change approved values and give a reason. Check the new version in history and refresh the device.
+- Use **Approval centre** to inspect each Field Approval. Confirm the subject, evidence and requesting user before acting. A rejection needs an explanation. Restricted Field Outlet Identity records expose only masked suffixes to reviewers.
+- Accounts uses **Collections** for proof, clearance, holds and advance allocation. Field Collection Action keeps the history. An encrypted Field Pending Upload can restore unsent work after an authorised replacement if the original device completed its backup.
+
 ## Prepare a route and approve a device
 
 1. A System Manager checks [Field Sales Settings](../17-system-configuration/README.md). Link the seller's user to an active Employee and a non-group Sales Person in the same company. Assign **Field Salesperson** and review native document permissions.
@@ -16,7 +24,7 @@ In production, use Sales Management setup to select ERPNext mappings and assign 
 4. The manager opens **Devices**, searches for the seller, opens the pending request and compares the identifier directly with the operator. Choose **Approve** and review the confirmation. Verify **Active** before the seller signs in again.
 5. If there is already an active registration, keep it and use that browser. For an authorised replacement, reconcile pending work first. Verify the old ID, choose **Revoke** on that active registration and review the confirmation. Check **Revoked** before approving the new pending ID. Revocation is permanent for that device ID. Report lost devices immediately for revocation and reconcile from the last acknowledgement.
 
-At morning check-in, sellers with multiple routes must choose **Today's route**. Connect to download a different area, then confirm the vehicle stock. Only the loaded route is available offline. The selected route stays fixed until checkout. Sync before choosing another route. Single-route sellers can check in directly.
+At morning check-in, sellers with multiple routes must choose **Today's route**. Connect to download a different area, then confirm the vehicle stock. Only the loaded route is available offline. A mid-duty change requires supervisor approval. Sync before choosing another route. Single-route sellers can check in directly.
 
 ![A manager sees why a second device cannot be approved in the test dashboard](../../assets/field/device.png)
 
@@ -24,7 +32,7 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 
 1. The **Field Warehouse Officer** checks that all affected devices are online, synchronised and out of shift. In **Van stock** review the vehicle, SKU, direction and whole quantity. Check the source before confirming. Verify the Stock Entry and both balances. If interrupted, retry the same operation after checking ERP history.
 2. On the approved device finish the online download. Confirm route, vehicle, prices and physical quantities. Report differences before accepting them. A searchable product may have no vehicle stock or price.
-3. Choose **Home → Check in**, confirm the count, permit location access and capture GPS. A selfie is optional. Confirm check-in once. The demo simulates GPS. Real attendance requires a valid position.
+3. Choose **Home → Check in**, verify the opening count and take the required selfie. Allow precise location so the app can capture GPS automatically. Only the sample route uses simulated evidence.
 4. Before travelling offline, open **Customers** and check an assigned shop and its invoice history. A different browser, cleared site storage or a different host will not have the same queue.
 
 ![Check in on the sample route](../../assets/field/home.png)
@@ -34,8 +42,8 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 ## Visit or register a shop
 
 1. In **Customers** search by name, telephone or email. Check the existing profile, directions, paid history and outstanding invoices. Search before adding a shop.
-2. For a new shop enter its name, unique phone and address. Capture the required shop picture and GPS pin at the entrance. Open the Google Maps link when online to confirm the entrance. If the pin is wrong, recapture on site. A new shop has no credit allowance.
-3. Record the visit with time, position, photo and outcome, even if the visit produces no sale. The optional attendance selfie rule does not remove shop evidence requirements.
+2. Enter the shop, owner, phone and physical address. Capture the required outlet photo and GPS pin. NIC and business registration are optional. Review possible duplicates with a supervisor. An eligible new customer may pay cash immediately. Obtain approval for credit.
+3. Record each visit and its location. Choose an outcome and include remarks for an unsuccessful visit. A visit photo is optional. Explain sequence changes. Ask for approval before visiting outside the route or changing routes during duty.
 
 ## Sell, discount and issue free packs
 
@@ -45,7 +53,7 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 4. Choose **Review sale**. Check the shop, pack counts, reductions and balance. Use cash, permitted credit or mixed payment. Enter the amount actually received. Confirm once and check the saved reference.
 5. Use **Print receipt** on the saved invoice. For a paper or pairing fault, reprint that receipt. Retain the provisional number until the ERP number arrives.
 
-**Limits.** Enter whole pieces. Paid and free quantities share available stock. A priced, supported item is required even for a giveaway. Discounts allow two decimal places within the company cap and must leave at least one cent per paid unit. If blocked, reduce the quantity or seek approval. Never change the base price.
+**Limits.** Use whole pieces or the configured case conversion. A negative-stock warning shows the expected balance for eligible products. Serial and batch restrictions still apply. A manager can review a discount above the product limit. Approved customers may exceed their credit limit online with a recorded warning. Overdue or bounced debt still needs clearance. Check separate offline limits and reconnect within 12 hours.
 
 ![Sample customer selection](../../assets/field/customer.png)
 
@@ -59,18 +67,18 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 
 ## Collect an outstanding balance
 
-1. In **Collections** or **Collect payment**, select the same shop. Choose the outstanding invoices. For the mixed example select LKR 275 due. Never collect a credit balance.
-2. Enter the received amount and allocate it to the correct invoices. Check the sum and keep any authorised advance separate. Add transfer evidence for bank payments. For cheques enter bank, branch, number and date and capture both faces.
-3. Review, choose **Record payment** once and retain the receipt. Check the invoice balance after sync. An image alone does not clear a transfer.
-4. A separate **Field Accounts Officer** uses **Collections** to check evidence against bank records. Cash follows the cash posting path. For transfers clear verified receipts or cancel an invalid pending record. For cheques track pending deposit, deposit and clearance or bounce. Cancel only while allowed before deposit. A pre-clearance bounce has no posted Payment Entry to reverse. Escalate disputes after clearance.
+1. Under **Collections** choose the customer. Match the existing invoices and check any available advances.
+2. Allocate the receipt oldest first or adjust the invoice amounts. Record an advance against the customer even without an invoice. Bank transfers need proof and a reference. Photograph both sides of a cheque. Post-dating is limited to 120 days.
+3. Check the amount, select **Record payment** once, and retain the receipt. Verify the relevant balance after sync.
+4. A separate **Field Accounts Officer** verifies non-cash receipts. Cheque receipt reduces operational due. Clearance settles ERP debt. A bounce restores the balance once and blocks further credit until finance approves release.
 
 ![Record the outstanding amount against the selected invoice](../../assets/field/collection.png)
 
 ## Return stock and close the day
 
-1. Open the original invoice in history. In the sample try **Rose Studio → TRAINING-INV-001**. Select the correct paid or free row, reason, unreturned quantity and condition. Photograph damage. Only paid lines can generate monetary credit. Separate damaged packs for inspection.
+1. Open the original invoice in history. Choose the paid or free row, reason, remaining quantity and condition. A photo of damage or expiry is optional. Request management approval for a return without an invoice. Wait for inspection before treating goods as saleable. Accounts authorises approved cash payouts.
 2. Sync pending events before requesting a fresh download. Finish or clear only an unwanted draft, then sync again. Never discard a submitted sale. Resolve changed stock with the warehouse.
-3. At **Check out** count goods and cash, declare the actual handover, explain differences and capture closing GPS. A closing selfie is optional. Confirm and reconnect until pending records clear.
+3. At **Check out**, declare the actual cash handover and explain differences. The closing stock count is optional. Take the closing selfie with GPS. Read any unsent-work warning and reconnect to finish uploading. Preserve every pending record.
 4. Match ERP references and handover with the manager. In **Settlements** recount discrepancies before approving a genuine adjustment. Stock Reconciliation changes stock. Accounts must resolve cash differences independently.
 
 ```mermaid

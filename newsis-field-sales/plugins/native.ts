@@ -20,23 +20,32 @@ export interface NativeSnapshot {
 }
 
 export interface FieldSalesNative {
-  login(options: {username: string; password: string; deviceId: string}): Promise<NativeSession>
+  login(options: { username: string; password: string; deviceId: string }): Promise<NativeSession>
   resume(): Promise<NativeSession>
-  biometric(options: {enabled?: boolean}): Promise<{enabled: boolean}>
+  biometric(options: { enabled?: boolean }): Promise<{ enabled: boolean }>
   logout(): Promise<void>
-  bootstrap(options: {deviceId: string; route?: string; revisions?: string}): Promise<{data: string}>
+  bootstrap(options: { deviceId: string; route?: string; revisions?: string }): Promise<{ data: string }>
+  registration(): Promise<import('../packages/recovery').Registration>
+  restorePending(options: { version: number; eventId: string }): Promise<void>
   load(): Promise<NativeSnapshot>
   commit(options: {
     version: number
     state: string
-    events: {id: string; payload: string; dependsOn?: string}[]
-  }): Promise<{version: number}>
-  sync(options?: {retry?: boolean}): Promise<void>
-  shareInvoice(options: {reference:string; total:number}): Promise<void>
-  printers(): Promise<{printers: {name: string; address: string}[]}>
+    events: { id: string; payload: string; dependsOn?: string }[]
+  }): Promise<{ version: number }>
+  sync(options?: { retry?: boolean }): Promise<void>
+  shareReceipt(options: { id: string }): Promise<void>
+  shareInvoice(options: { reference: string; total: number }): Promise<void>
+  printers(): Promise<{ printers: { name: string; address: string }[] }>
   pair(): Promise<void>
-  invoice(options: {html: string}): Promise<void>
-  print(options: {address: string; width: 58 | 80; text: string; qr?: string; duplicate?: boolean}): Promise<void>
+  invoice(options: { html: string }): Promise<void>
+  print(options: {
+    address: string
+    width: 58 | 80
+    text: string
+    qr?: string
+    duplicate?: boolean
+  }): Promise<void>
 }
 
 export const isAndroid = Capacitor.getPlatform() === 'android'

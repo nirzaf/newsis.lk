@@ -41,7 +41,15 @@ def authorized(*roles, restricted=False):
     elif user == "Administrator":
         allowed = {MANAGER, ACCOUNTS, STOCK}.intersection(roles)
     elif assigned.intersection({MANAGER, "Sales Manager"}):
-        allowed = MANAGER in roles and not restricted
+        allowed = MANAGER in roles and not restricted and REP not in assigned
+    elif assigned.intersection({ACCOUNTS, STOCK}):
+        # Live finance and warehouse desks are separate, dedicated officer identities.
+        office = assigned.intersection({ACCOUNTS, STOCK})
+        allowed = (
+            len(office) == 1
+            and REP not in assigned
+            and bool(office.intersection(roles))
+        )
     else:
         # Live sales identities must never inherit approval or finance privileges.
         allowed = (
@@ -192,7 +200,7 @@ def assigned_routes(doc):
     return [doc.route, *extra]
 
 
-def scope(device, lock=False, selected=None):
+def scope(device, lock=False, selected=None, *, preview=False):
     user = authorized(REP)
     device = device_id(device)
     if not frappe.db.exists("Registered Mobile Device", device):
@@ -230,12 +238,34 @@ def scope(device, lock=False, selected=None):
     routes = frappe.get_all(
         "Field Sales Route",
         filters={"enabled": 1, "name": ["in", assigned_routes(route)]},
-        pluck="name", order_by="name asc",
+        pluck="name",
+        order_by="name asc",
     )
-    active = frappe.db.get_value("Field Sales Session", {"active_agent": user}, "route")
-    chosen = selected or active or route.route
+    day = frappe.db.get_value(
+        "Field Sales Session",
+        {"active_agent": user},
+        ["route", "pending_route", "device", "warehouse", "state"],
+        as_dict=True,
+    )
+    # A download may offer the approved destination. Uploads continue under
+    # the original route until the device acknowledges it with a new event.
+    offered = (
+        day.pending_route
+        if preview
+        and day
+        and day.device == device
+        and day.warehouse == vehicle.warehouse
+        and day.state == "Open"
+        and day.route in routes
+        and day.pending_route in routes
+        else None
+    )
+    chosen = selected or offered or (day.route if day else route.route)
     require(chosen in routes, "Route not assigned. Refresh your routes.")
-    require(not active or active == chosen, "Close the current shift before changing route.")
+    require(
+        not day or chosen in (day.route, offered),
+        "Close the current shift before changing route.",
+    )
     check_vehicle(settings, vehicle.warehouse)
     return frappe._dict(
         user=user,

@@ -184,6 +184,18 @@ def assign(seller, vehicle, route, customers, create, additional=None, revision=
         require(frappe.db.exists("Field Sales Route", dict(name=name, enabled=1))
                 and frappe.db.exists("Field Route Stop", dict(route=name)),
                 "Each route must be enabled and contain customers.")
+    # Never let new assignments bypass the shared-customer review. Existing
+    # portfolios may already contain approved shared stops and must remain usable.
+    added = set(chosen) - set(assigned.get(user, {}).get("routes", []))
+    if taken and added:
+        candidates = set(customers)
+        candidates.update(frappe.get_all(
+            "Field Route Stop", filters={"route": ["in", sorted(added)]}, pluck="customer"
+        ))
+        if candidates:
+            require(not frappe.db.exists("Field Route Stop", {
+                "route": ["in", sorted(taken)], "customer": ["in", sorted(candidates)],
+            }), "Assign unshared outlets first. The salesperson must request approval to share an outlet.")
     if create:
         require(customers and not frappe.db.exists("Field Sales Route", route))
         shops = frappe.get_list(

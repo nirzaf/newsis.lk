@@ -67,7 +67,6 @@ it('offers only approved scans, keeps live selfie and GPS gates, and queues no r
   click(/Remove scan/)
   click(/Scan fixture/)
   await screen.findByText(/Scanned ·/)
-  click(/Capture GPS/)
   expect(button(/Confirm check-in/).disabled).toBe(true)
   click(/Selfie fixture/)
   click(/Confirm check-in/)
@@ -102,9 +101,9 @@ it('closes the tour with a separate scan, counted stock, cash, selfie and GPS', 
   fireEvent.click(screen.getByRole('checkbox'))
   click(/Scan fixture/)
   await screen.findByText(/Scanned ·/)
-  click(/Selfie fixture/)
   expect(button(/Confirm check-out/).disabled).toBe(true)
-  click(/Capture GPS/)
+  click(/Selfie fixture/)
+  expect(screen.getByText(/GPS captured/)).toBeTruthy()
   click(/Confirm check-out/)
   await waitFor(() => expect(value.done).toHaveBeenCalledWith(expect.stringContaining('Tour ended'), 'Home'))
   expect(state.sessionId).toBeNull()
@@ -115,7 +114,6 @@ it('drops evidence on reassignment and blocks capture in browse mode', async () 
   const state = assigned()
   const view = render(<Context.Provider value={desk(state)}><Attendance /></Context.Provider>)
   fireEvent.click(screen.getByRole('checkbox'))
-  click(/Capture GPS/)
   click(/Selfie fixture/)
   click(/Scan fixture/)
   await screen.findByText(/Scanned ·/)
@@ -152,13 +150,14 @@ it('supports old check-ins but blocks unapproved QR, route mismatch, duplicate s
 
 it('keeps planned stop numbers across search and shows actual visit order and times for this tour', () => {
   const initial = assigned()
-  let state = apply(initial, newEvent(initial, 'checkin', { ...gps, stock }))
+  let state = apply(initial, newEvent(initial, 'checkin', { ...gps, stock, photo:'data:image/jpeg;base64,YWJj' }))
   const departure = '2026-01-08T06:45:00.000Z'
   vi.setSystemTime(new Date(departure))
   for (const index of [2, 0]) {
     state = apply(state, newEvent(state, 'visit', {
       ...gps, photo: 'data:image/jpeg;base64,YWJj', customerId: state.customers[index].id,
-      outcome: 'closed', arrival: instant, remark: '',
+      outcome: 'closed', arrival: instant, remark: 'Shop closed for repairs',
+      ...(index === 2 ? { sequenceReason: 'Earlier closing time' } : {}),
     }))
   }
   const value = desk(state)

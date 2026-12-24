@@ -1,3 +1,4 @@
+import { operatingBalance } from "../../../packages/payments";
 import type { Invoice } from "../../../packages/contracts";
 import { paymentTotals } from "../../../packages/payments";
 import { balance } from "../../../packages/engine";
@@ -315,7 +316,7 @@ export function CustomerSelect({
 			<div className="nf-row nf-card">
 				<div className="nf-grow">
 					<strong>{selectedCustomer.name}</strong>
-					<small>Outstanding {money(selectedCustomer.outstanding)}</small>
+					<small>Outstanding {money(operatingBalance(selectedCustomer))}</small>
 					{!!prior && (
 						<button
 							type="button"
@@ -343,7 +344,8 @@ function CustomerPicker({
 }) {
 	const { go } = useDesk();
 	const { controls, found } = useCustomerSearch("Find a customer");
-	if (owingFirst) found.sort((a, b) => b.outstanding - a.outstanding);
+	if (owingFirst)
+		found.sort((a, b) => operatingBalance(b) - operatingBalance(a));
 	return (
 		<div className="nf-stack">
 			{controls}
@@ -355,8 +357,10 @@ function CustomerPicker({
 						detail={c.address || c.phone}
 						onClick={() => change(c.id)}
 						side={
-							c.outstanding > 0 ? (
-								<small className="nf-due">{money(c.outstanding)} due</small>
+							operatingBalance(c) > 0 ? (
+								<small className="nf-due">
+									{money(operatingBalance(c))} due
+								</small>
 							) : undefined
 						}
 					/>

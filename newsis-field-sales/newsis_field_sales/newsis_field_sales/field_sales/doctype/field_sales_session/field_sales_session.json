@@ -44,6 +44,13 @@
    "search_index": 1
   },
   {
+   "fieldname": "pending_route",
+   "label": "Approved Next Route",
+   "fieldtype": "Link",
+   "options": "Field Sales Route",
+   "read_only": 1
+  },
+  {
    "fieldname": "warehouse",
    "label": "Warehouse",
    "fieldtype": "Link",
@@ -83,6 +90,24 @@
    "fieldname": "opening",
    "label": "Opening",
    "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "hr_employee",
+   "label": "Hr Employee",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hr_sync",
+   "label": "Hr Sync",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attendance_reference",
+   "label": "Attendance Reference",
+   "fieldtype": "Data",
+   "read_only": 1
   }
  ],
  "field_order": [
@@ -90,16 +115,20 @@
   "agent",
   "device",
   "route",
+  "pending_route",
   "warehouse",
   "started_at",
   "ended_at",
   "state",
   "active_vehicle",
   "active_agent",
-  "opening"
+  "opening",
+  "hr_employee",
+  "hr_sync",
+  "attendance_reference"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-20 00:00:00.000000",
+ "modified": "2026-12-24 15:45:00.000000",
  "autoname": "field:session_id"
 }

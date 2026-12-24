@@ -1,5 +1,9 @@
-import { expect, it } from 'vitest'
-import { defaultPrinter } from '../packages/receipt'
+import { createElement } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { Context, type Desk } from '../apps/mobile/src/desk'
+import { Receipt } from '../apps/mobile/src/Billing'
+import { afterEach, expect, it, vi } from 'vitest'
+import { defaultPrinter, printEvent } from '../packages/receipt'
 import { invoiceHtml, printMarkup, receipt } from '../packages/print-layout'
 import type { Snapshot } from '../packages/store'
 import { sample } from '../packages/client'
@@ -11,6 +15,7 @@ function fixture() {
     state,
     newEvent(state, 'checkin', {
       stock: Object.fromEntries(state.products.map((p) => [p.sku, p.stock])),
+      photo: 'data:image/jpeg;base64,YQ==',
       latitude: 7,
       longitude: 80,
       accuracy: 5,
@@ -30,7 +35,8 @@ function fixture() {
   state = apply(state, sale)
   state.customers[0].name = '<script>bad()</script>'
   const data: Snapshot = { state, version: 1, queue: [] }
-  return { data, id: sale.id }
+  if (!data.state.policy) throw Error('Missing training policy')
+  return { data, id: sale.id, policy: data.state.policy }
 }
 it('chooses a single paired CX80B without guessing between nearby units', () => {
   const printer = { address: 'fixture', name: 'CX-80B' }
@@ -69,10 +75,246 @@ it('prints an assigned ERP history copy from recorded totals, never recalculatin
 
 it('separates returns from payments without recording another sale', () => {
   const { data, id } = fixture()
-  const invoice = data.state.invoices.find((i) => i.id === id)!
+  const invoice = data.state.invoices.find((i) => i.id === id)
+  if (!invoice) throw Error('Missing fixture sale')
   invoice.returned = { N045: 1 }
   const n = data.state.events.length
   expect(receipt(data, id)).toMatch(/Total Return Value +405\.00/)
   expect(receipt(data, id)).toMatch(/Balance Amount +305\.00/)
   expect(data.state.events.length).toBe(n)
+})
+
+it('keeps the balance at issue stable and prints an escaped bank instruction and QR', () => {
+  const { data, id } = fixture()
+  if (!data.state.policy) throw Error('Training policy unavailable')
+  data.state.policy.bankDetails = 'Bank <instruction>'
+  const first = receipt(data, id)
+  expect(first).toContain('Previous outstanding')
+  expect(first).toContain('Updated balance')
+  expect(first).toContain('PROVISIONAL')
+  data.state.customers[0].outstanding += 90000
+  expect(receipt(data, id)).toBe(first)
+  const bill = invoiceHtml(data, id)
+  expect(bill).toContain('Bank &lt;instruction&gt;')
+  expect(bill).toContain('aria-label="Document QR"')
+  expect(bill).toContain('Updated balance')
+})
+
+const native = vi.hoisted(() => ({
+  isAndroid: false,
+  Native: { print: vi.fn(), invoice: vi.fn(), printers: vi.fn() },
+}))
+vi.mock('../plugins/native', () => native)
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  native.isAndroid = false
+  vi.restoreAllMocks()
+  vi.resetAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('Q113–115, Q118 prints one original, marks subsequent roll copies and only encodes the document reference', async () => {
+  native.isAndroid = true
+  const { data, id } = fixture()
+  localStorage.setItem('ns-printer', 'printer-fixture')
+  await printEvent(data, id)
+  expect(native.Native.print).toHaveBeenCalledTimes(1)
+  expect(native.Native.print).toHaveBeenCalledWith(
+    expect.objectContaining({
+      width: 80,
+      duplicate: false,
+      text: expect.stringContaining('PROVISIONAL'),
+      qr: 'TEMP',
+    }),
+  )
+  data.queue.push({ id, status: 'Synced', reference: 'INV-9' })
+  await printEvent(data, id)
+  expect(native.Native.print.mock.calls[1][0]).toMatchObject({ duplicate: true, qr: 'INV-9' })
+  expect(native.Native.print.mock.calls[1][0].text).not.toContain('PROVISIONAL')
+  await printEvent(data, id, false, 'invoice')
+  expect(native.Native.invoice.mock.calls[0][0].html).toContain('COPY · DUPLICATE')
+})
+
+it('Q113–115, Q120 sends a single Epson job with the configured copies and one QR per copy', async () => {
+  native.isAndroid = true
+  const { data, id, policy } = fixture()
+  Object.assign(policy, { printer: 'Epson LQ-310', copies: 3, bankDetails: 'Training <bank>' })
+  await printEvent(data, id)
+  expect(native.Native.print).not.toHaveBeenCalled()
+  expect(native.Native.invoice).toHaveBeenCalledTimes(1)
+  const html = native.Native.invoice.mock.calls[0][0].html
+  expect(html.match(/Original/g)).toHaveLength(1)
+  expect(html.match(/COPY · DUPLICATE/g)).toHaveLength(2)
+  expect(html.match(/aria-label="Document QR"/g)).toHaveLength(3)
+  expect(html).toContain('Training &lt;bank&gt;')
+  expect(html).toContain('Training rep')
+  expect(printMarkup(invoiceHtml(data, id), true, 210)).toContain('210mm 11in')
+  await printEvent(data, id, true)
+  expect(native.Native.invoice.mock.calls[1][0].html.match(/COPY · DUPLICATE/g)).toHaveLength(1)
+})
+
+it('Q114–115 leaves partially printed sets marked as copies after a Bluetooth failure', async () => {
+  native.isAndroid = true
+  const { data, id, policy } = fixture()
+  Object.assign(policy, { printer: 'CX80B', copies: 3, paperWidth: 58 })
+  native.Native.printers.mockResolvedValue({ printers: [{ name: 'CX80B', address: 'test' }] })
+  native.Native.print.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Disconnected'))
+  await expect(printEvent(data, id)).rejects.toThrow('Disconnected')
+  expect(native.Native.print.mock.calls.map(([p]) => [p.width, p.duplicate])).toEqual([
+    [58, false],
+    [58, true],
+  ])
+  localStorage.setItem('ns-paper', '80')
+  await printEvent(data, id)
+  expect(native.Native.print.mock.calls[2][0]).toMatchObject({ width: 80, duplicate: true })
+  expect(native.Native.print).toHaveBeenCalledTimes(3)
+})
+
+it('Q116–117 prints balances using applied tender order, excluding unallocated advances and unverified bank funds', () => {
+  const { data, id } = fixture()
+  const bank = {
+    method: 'Bank' as const,
+    bankId: 'Training Bank',
+    amount: 20000,
+    referenceNo: 'private-proof',
+    photo: 'data:image/jpeg;base64,YQ==',
+  }
+  const cheque = {
+    method: 'Cheque' as const,
+    bankId: 'Training Bank',
+    amount: 30000,
+    chequeNo: 'private-cheque',
+    branch: 'Sample',
+    chequeDate: '2026-01-01',
+    photo: bank.photo,
+    backPhoto: bank.photo,
+  }
+  const collection = newEvent(data.state, 'payment', {
+    method: 'Split',
+    customerId: 'training-0',
+    amount: 60000,
+    advance: 20000,
+    allocations: [{ invoiceId: id, amount: 40000 }],
+    payments: [{ method: 'Cash', amount: 10000 }, bank, cheque],
+  })
+  data.state = apply(data.state, collection)
+  const text = receipt(data, collection.id)
+  expect(text).toMatch(/Previous outstanding +710\.00/)
+  expect(text).toMatch(/Updated balance +510\.00/)
+  expect(text).toMatch(/Customer advance +200\.00/)
+  expect(text).not.toMatch(/private-proof|private-cheque|base64/)
+  expect(text).toContain('pending verification')
+})
+
+it('Q119 blocks printing outside the assigned route and in browse-only mode before opening a printer', async () => {
+  native.isAndroid = true
+  const { data, id } = fixture()
+  data.state.readOnly = true
+  await expect(printEvent(data, id)).rejects.toThrow('unavailable')
+  data.state.readOnly = false
+  data.state.customers = []
+  expect(() => receipt(data, id)).toThrow('assigned route')
+  await expect(printEvent(data, id, false, 'invoice')).rejects.toThrow('assigned route')
+  expect(native.Native.printers).not.toHaveBeenCalled()
+  expect(native.Native.invoice).not.toHaveBeenCalled()
+})
+
+it('Q119 allows minimal confirmed summaries only for an assigned customer with permission and explicit confirmation', () => {
+  const { data, policy } = fixture()
+  const share = vi.fn()
+  vi.stubGlobal('navigator', { share })
+  const consent = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const inv = data.state.invoices[0]
+  const show = (id: string) => {
+    cleanup()
+    const value: Desk = {
+      ...data,
+      online: true,
+      syncing: false,
+      demo: true,
+      busy: false,
+      cart: { customerId: '', lines: [] },
+      dispatch: vi.fn(),
+      saveDraft: vi.fn(),
+      chooseRoute: vi.fn(),
+      sync: vi.fn(),
+      logout: vi.fn(),
+      print: vi.fn(),
+      go: vi.fn(),
+      back: vi.fn(),
+      done: vi.fn(),
+      update: vi.fn(),
+      run: (action) => void action(),
+    }
+    render(createElement(Context.Provider, { value }, createElement(Receipt, { id, fresh: false })))
+    return screen.queryByRole('button', { name: /WhatsApp or email/ })
+  }
+  const clickShare = (id: string) => {
+    show(id)
+    fireEvent.click(screen.getByRole('button', { name: /WhatsApp or email/ }))
+  }
+  expect(show(inv.id)).toBeNull()
+  policy.share = true
+  clickShare(inv.id)
+  expect(share).not.toHaveBeenCalled()
+  consent.mockReturnValue(true)
+  clickShare(inv.id)
+  expect(share.mock.calls[0][0]).toEqual({
+    text: 'NEWSIS TRAINING ONLY · Invoice TRAINING-INV-001 · LKR 810.00',
+  })
+  data.state.readOnly = true
+  expect(show(inv.id)).toBeNull()
+  data.state.readOnly = false
+  const payment = newEvent(data.state, 'payment', {
+    customerId: 'training-0',
+    method: 'Cash',
+    amount: 10000,
+    allocations: [],
+    advance: 10000,
+  })
+  data.state = apply(data.state, payment)
+  expect(show(payment.id)).toBeNull()
+  data.queue.push({ id: payment.id, status: 'Synced', reference: 'REC-1' })
+  clickShare(payment.id)
+  expect(share.mock.calls[1][0]).toEqual({
+    title: 'NEWSIS receipt',
+    text: 'NEWSIS TRAINING ONLY · Receipt REC-1 · LKR 100.00',
+  })
+  data.state.customers = []
+  expect(show(payment.id)).toBeNull()
+  expect(show(inv.id)).toBeNull()
+})
+
+it('Q116–118 separates confirmed cash and return credit from a pending cheque at checkout', () => {
+  const { data, id } = fixture()
+  const event = data.state.events.find((e) => e.id === id)
+  if (event?.type !== 'sale') throw Error('Missing sale')
+  event.previousBalance = 20000
+  event.payload.returnCredit = { note: 'credit', amount: 5000 }
+  const photo = 'data:image/jpeg;base64,YQ=='
+  event.payload.payments = [
+    {
+      method: 'Cheque',
+      amount: 25000,
+      branch: 'sample',
+      bankId: 'Training Bank',
+      chequeDate: '2026-01-01',
+      chequeNo: 'private',
+      photo,
+      backPhoto: photo,
+    },
+  ]
+  const invoice = data.state.invoices.find((i) => i.id === id)
+  if (!invoice) throw Error('Missing invoice')
+  invoice.paid = 15000
+  const slip = receipt(data, id)
+  expect(slip).toMatch(/Previous outstanding +200\.00/)
+  expect(slip).toMatch(/Updated balance +610\.00/)
+  expect(slip).toMatch(/Balance Amount +660\.00/)
+  expect(slip).toMatch(/Includes return credit +50\.00/)
+  expect(slip).toMatch(/Cheque pending verification +250\.00/)
+  expect(invoiceHtml(data, id)).not.toMatch(/private|base64/)
+  delete event.previousBalance
+  expect(invoiceHtml(data, id)).toContain('Unavailable on this record')
 })

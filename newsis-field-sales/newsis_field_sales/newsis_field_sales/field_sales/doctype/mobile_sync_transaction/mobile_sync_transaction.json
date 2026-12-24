@@ -68,6 +68,12 @@
    "reqd": 1
   },
   {
+   "fieldname": "source_route",
+   "label": "Route at Capture",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
    "fieldname": "reference",
    "label": "Reference",
    "fieldtype": "Data"
@@ -109,6 +115,12 @@
    "fieldname": "reason",
    "label": "Reason",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "evidence_expired",
+   "label": "Evidence Expired",
+   "fieldtype": "Check",
+   "read_only": 1
   }
  ],
  "field_order": [
@@ -120,6 +132,7 @@
   "kind",
   "digest",
   "warehouse",
+  "source_route",
   "reference",
   "mobile_reference",
   "amount",
@@ -127,10 +140,11 @@
   "customer",
   "state",
   "details",
-  "reason"
+  "reason",
+  "evidence_expired"
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-20 00:00:00.000000",
+ "modified": "2026-12-24 15:45:00.000000",
  "autoname": "field:event_id"
 }

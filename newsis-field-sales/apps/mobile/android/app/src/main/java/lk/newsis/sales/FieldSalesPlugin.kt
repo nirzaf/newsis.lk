@@ -45,7 +45,7 @@ class FieldSalesPlugin : Plugin() {
                 if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
                 else call.reject("ERP request failed (HTTP ${e.code}).")
             } catch (_: IOException) {
-                call.reject("Connection failed. Check your network or printer and try again.")
+                call.reject("Connection failed. Check your network or printer and try again.", "NETWORK_UNAVAILABLE")
             } catch (_: Exception) {
                 call.reject("Operation failed. Reopen the app and review pending records before retrying.")
             }
@@ -147,7 +147,21 @@ class FieldSalesPlugin : Plugin() {
         }
     }
 
-    @PluginMethod fun load(call: PluginCall) = run(call) { it.load() }
+    @PluginMethod fun registration(call: PluginCall) = run(call, true) { db ->
+        SalesApi.registration(db.session())
+    }
+
+    @PluginMethod fun restorePending(call: PluginCall) = run(call, true) { db ->
+        val s = db.session()
+        val id = requireNotNull(call.getString("eventId"))
+        db.restore(s, call.data.getLong("version"), id, SalesApi.restore(s, id))
+        null
+    }
+
+    @PluginMethod fun load(call: PluginCall) = run(call) { db ->
+        db.expireEvidence(db.session())
+        db.load()
+    }
 
     @PluginMethod fun commit(call: PluginCall) = run(call) { db ->
         val version = db.commit(call.data.getLong("version"),requireNotNull(call.data.getString("state")),call.data.getJSONArray("events"))
@@ -161,6 +175,30 @@ class FieldSalesPlugin : Plugin() {
         null
     }
 
+    @PluginMethod fun shareReceipt(call: PluginCall) = run(call) { db ->
+        val saved = db.load()
+        val state = JSONObject(saved.getString("state"))
+        require(state.getJSONObject("policy").optBoolean("share") && !state.optBoolean("readOnly"))
+        val id = requireNotNull(call.getString("id"))
+        val queue = saved.getJSONArray("queue")
+        val synced = (0 until queue.length()).map { queue.getJSONObject(it) }
+            .single { it.getString("id") == id && it.getString("status") == "Synced" }
+        val events = state.getJSONArray("events")
+        val payment = (0 until events.length()).map { events.getJSONObject(it) }
+            .single { it.getString("id") == id && it.getString("type") == "payment" }.getJSONObject("payload")
+        val customers = state.getJSONArray("customers")
+        require((0 until customers.length()).any { customers.getJSONObject(it).getString("id") == payment.getString("customerId") })
+        val amount = java.math.BigDecimal.valueOf(payment.getLong("amount"),2).toPlainString()
+        val ref = synced.getString("reference")
+        val note = if (payment.getString("method") == "Cash") "" else " · Subject to clearance"
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "NEWSIS TRAINING ONLY · Receipt $ref · LKR $amount$note")
+        }
+        activity.runOnUiThread { activity.startActivity(Intent.createChooser(share, "Share receipt")) }
+        null
+    }
+
     @PluginMethod fun shareInvoice(call: PluginCall) = run(call) { db ->
         // Share a minimal summary of an assigned, downloaded invoice only.
         val data = JSONObject(db.load().getString("state"))
@@ -171,6 +209,10 @@ class FieldSalesPlugin : Plugin() {
         val invoice = (0 until invoices.length()).map { invoices.getJSONObject(it) }.single {
             it.getString("reference") == reference && it.has("serverDue")
         }
+        val customers = data.getJSONArray("customers")
+        require((0 until customers.length()).any {
+            customers.getJSONObject(it).getString("id") == invoice.getString("customerId")
+        })
         val total = invoice.getLong("total")
         require(total == call.data.getLong("total"))
         val amount = java.math.BigDecimal.valueOf(total, 2).toPlainString()

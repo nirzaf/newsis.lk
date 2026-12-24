@@ -1,0 +1,58 @@
+{
+ "doctype": "DocType",
+ "name": "Field Policy Version",
+ "module": "Field Sales",
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "revision_id",
+   "label": "Revision Id",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "Revision",
+   "fieldtype": "Int",
+   "search_index": 1
+  },
+  {
+   "fieldname": "previous_values",
+   "label": "Previous Values",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "policy_values",
+   "label": "Policy Values",
+   "fieldtype": "Long Text"
+  },
+  {
+   "fieldname": "changed_by",
+   "label": "Changed By",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "effective_at",
+   "label": "Effective At",
+   "fieldtype": "Datetime"
+  }
+ ],
+ "field_order": [
+  "revision_id",
+  "revision",
+  "previous_values",
+  "policy_values",
+  "changed_by",
+  "reason",
+  "effective_at"
+ ],
+ "engine": "InnoDB",
+ "modified": "2026-12-24 00:00:00.000000",
+ "autoname": "field:revision_id"
+}

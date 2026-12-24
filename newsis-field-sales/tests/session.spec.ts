@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-test('manager refresh verifies the session, survives day 59 and stops at day 60', async ({ page }) => {
+test('manager refresh verifies the session, survives hour 11 and expires at hour 12', async ({ page }) => {
   const start = Date.UTC(2026, 0, 1)
-  const day = 86400000
+  const hour = 3600000
   await page.clock.setFixedTime(start)
   let logins = 0,
     checks = 0,
@@ -36,14 +36,14 @@ test('manager refresh verifies the session, survives day 59 and stops at day 60'
   await page.reload()
   await expect(page.getByText('Field overview')).toBeVisible()
   expect([logins, checks]).toEqual([1, 2])
-  await page.clock.setFixedTime(start + 59 * day)
+  await page.clock.setFixedTime(start + 11 * hour)
   failure = 503
   await page.reload()
   await expect(page.getByText('Welcome back')).toBeVisible()
   failure = 0
   await page.reload()
   await expect(page.getByText('Field overview')).toBeVisible()
-  await page.clock.setFixedTime(start + 60 * day)
+  await page.clock.setFixedTime(start + 12 * hour)
   await page.reload()
   await expect(page.getByText('Welcome back')).toBeVisible()
   expect(checks).toBe(4)

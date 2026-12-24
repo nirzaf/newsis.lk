@@ -1,0 +1,395 @@
+"""Q30–56 exercise real sales, ledgers and decisions on the isolated training site."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, getdate, today
+
+from newsis_field_sales import approvals, catalog, pilot, recovery, sales_approval
+from newsis_field_sales.access import FieldConflict, cents, insert
+from newsis_field_sales.api import v1
+from newsis_field_sales.tests import test_route as route
+
+
+class TestApprovedSales(IntegrationTestCase):
+    def tearDown(self):
+        route.TestRoute.tearDown(self)
+        # A savepoint rollback restores Item, but not ERPNext's document cache.
+        frappe.clear_document_cache("Item", self.sku)
+
+    event = route.TestRoute.event
+    send = route.TestRoute.send
+    rejected = route.TestRoute.rejected
+    sale = route.TestRoute.sale
+
+    def setUp(self):
+        route.TestRoute.setUp(self)
+        self.send("checkin", dict(stock=self.stock, **route.evidence()))
+
+    def decision(self, key, state="Approved", reason="Reviewed"):
+        frappe.set_user(pilot.MANAGER_USER)
+        try:
+            result = approvals.decide_request(key, state, reason)
+            self.assertEqual(approvals.decide_request(key, state, reason), result)
+            self.assertEqual(result["state"], state)
+            return result["result"]
+        finally:
+            frappe.set_user(pilot.REP_USER)
+
+    def order(self, sale, **changes):
+        payload = {key: sale[key] for key in ("customerId", "lines", "total")}
+        payload.update(delivery=today(), special=False, reason="Review wholesale quote")
+        return payload | changes
+
+    def exposure(self):
+        self.assertRaises(frappe.PermissionError, sales_approval.sales_exposure)
+        frappe.set_user(pilot.MANAGER_USER)
+        try:
+            return sales_approval.sales_exposure()
+        finally:
+            frappe.set_user(pilot.REP_USER)
+
+    def test_signed_stock_and_replay(self):
+        frappe.set_user("Administrator")
+        product = frappe.get_doc("Item", self.sku)
+        product.allow_negative_stock = 1
+        product.save()
+        frappe.clear_document_cache("Item", self.sku)
+        frappe.set_user(pilot.REP_USER)
+        self.send("sale", self.sale(40) | dict(cash=self.rate * 40))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 10)
+        event, name = self.send("sale", self.sale(15) | dict(cash=self.rate * 15))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], -5)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 2)
+        self.assertEqual(
+            frappe.db.count("Stock Ledger Entry", dict(voucher_no=name)), 1
+        )
+        self.assertEqual(
+            self.exposure()[0]["negativeStock"],
+            [dict(sku=self.sku, before=10, after=-5, qty=15)],
+        )
+        self.assertEqual(self.exposure()[0]["id"], event)
+        self.assertFalse(frappe.get_cached_doc("Stock Settings").allow_negative_stock)
+
+    def test_stock_block_rolls_back_and_policy_caps_are_authoritative(self):
+        with patch.dict(
+            frappe.conf,
+            field_sales_mobile=dict(
+                negativeStock=True,
+                discountLimits={self.sku: 500},
+                freeLimits={self.sku: 1},
+            ),
+        ):
+            from erpnext.stock.stock_ledger import is_negative_stock_allowed
+
+            frappe.clear_document_cache("Item", self.sku)
+            self.assertFalse(is_negative_stock_allowed(item_code=self.sku))
+            event = self.event("sale", self.sale(51))
+            recovery.backup_pending(event)
+            blocked = v1.push(event)
+            self.assertEqual(blocked["state"], "Pending")
+            self.assertIn("negative stock", blocked["reason"])
+            self.assertEqual(v1.push(event), blocked)
+            self.assertFalse(frappe.db.exists("Mobile Sync Transaction", event["id"]))
+            self.assertEqual(frappe.db.count("Payment Entry"), 0)
+            data = v1.bootstrap(self.device, "2")
+            item = next(i for i in data["products"] if i["sku"] == self.sku)
+            self.assertEqual(item["maxDiscountBps"], 500)
+            self.assertEqual(item["freeLimit"], 1)
+            sale = self.sale(2)
+            sale["lines"][0]["freeIssue"] = True
+            self.rejected(self.event("sale", sale | dict(cash=0, total=0)))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 50)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+
+    def test_default_tax_is_posted_once_without_erp_autofill(self):
+        frappe.set_user("Administrator")
+        self.assertFalse(
+            frappe.get_single_value(
+                "Accounts Settings", "add_taxes_from_taxes_and_charges_template"
+            )
+        )
+        account = insert(
+            "Account",
+            account_name="Training sales tax",
+            account_type="Tax",
+            parent_account="Duties and Taxes - NCH",
+            company=pilot.COMPANY,
+        )
+        insert(
+            "Sales Taxes and Charges Template",
+            title="Training sales tax",
+            company=pilot.COMPANY,
+            is_default=1,
+            taxes=[
+                dict(
+                    charge_type="On Net Total",
+                    account_head=account.name,
+                    description="Training 10 percent",
+                    rate=10,
+                )
+            ],
+        )
+        frappe.set_user(pilot.REP_USER)
+        self.assertEqual(catalog.sales_tax(pilot.COMPANY), 1000)
+        sale = self.sale(2)
+        sale["lines"][0].update(discountAmount=3, taxBps=1000)
+        net = (self.rate - 3) * 2
+        tax = (net + 5) // 10
+        sale["total"] = sale["cash"] = net + tax
+        _, order = self.send("order", self.order(sale))
+        _, invoice = self.send("sale", sale)
+        for dt, name in (("Sales Order", order), ("Sales Invoice", invoice)):
+            doc = frappe.get_doc(dt, name)
+            self.assertEqual(doc.docstatus, 1)
+            self.assertEqual([row.account_head for row in doc.taxes], [account.name])
+            self.assertEqual(cents(doc.total_taxes_and_charges), tax)
+            self.assertEqual(cents(doc.grand_total), sale["total"])
+
+    def test_online_exposure_and_term(self):
+        frappe.set_user("Administrator")
+        buyer = frappe.get_doc("Customer", self.customer)
+        buyer.credit_limits[0].credit_limit = 100
+        buyer.save()
+        frappe.set_user(pilot.REP_USER)
+        _, name = self.send("sale", self.sale(2))
+        invoice = frappe.get_doc("Sales Invoice", name)
+        self.assertEqual(invoice.docstatus, 1)
+        self.assertEqual(getdate(invoice.due_date), getdate(add_days(today(), 30)))
+        self.assertEqual(cents(invoice.outstanding_amount), self.rate)
+        self.assertEqual(
+            self.exposure()[0]["credit"],
+            dict(
+                outstanding=0,
+                limit=10000,
+                total=2 * self.rate,
+                projected=self.rate,
+                exposure=self.rate,
+                excess=self.rate - 10000,
+            ),
+        )
+        self.assertEqual(frappe.db.count("Payment Entry"), 1)
+
+    def offline_event(self, kind, payload):
+        event = self.event(kind, payload | dict(offline=True))
+        event.update(
+            offline=True, offlinePermit=v1.register(self.device)["offlinePermit"]
+        )
+        recovery.backup_pending(event)
+        return event
+
+    def test_shared_customer_serialises_competing_offline_credit(self):
+        limit = catalog.credit(pilot.COMPANY, [self.customer])[self.customer]
+        qty = limit // (2 * self.rate) + 1
+        self.assertLessEqual(qty * self.rate, limit)
+        self.assertLessEqual(2 * qty, self.stock[self.sku])
+        with patch.dict(frappe.conf, field_sales_mobile=dict(offlineCreditLimit=limit)):
+            # Both outbox entries saw the same headroom before either reached ERP.
+            first, second = [
+                self.offline_event("sale", self.sale(qty) | dict(cash=0))
+                for _ in range(2)
+            ]
+            # A separate reader can still see the old balance but cannot acquire
+            # this customer's posting lock until the first sale is settled.
+            with self.primary_connection(), self.secondary_connection():
+                frappe.set_user(pilot.REP_USER)
+                self.assertEqual(
+                    catalog.balances(pilot.COMPANY, [self.customer])[self.customer], 0
+                )
+                self.assertEqual(
+                    frappe.db.get_value("Customer", self.customer), self.customer
+                )
+                with self.primary_connection():
+                    receipt = v1.push(first)
+                self.assertIsNone(
+                    frappe.db.get_value(
+                        "Customer", self.customer, for_update=True, skip_locked=True
+                    )
+                )
+                self.assertEqual(
+                    catalog.balances(pilot.COMPANY, [self.customer])[self.customer], 0
+                )
+            # Keep the fixture rollback-only. Replay the contender on the writer
+            # connection and prove both credit reads bypass a stale snapshot.
+            with patch.object(
+                frappe.local.db, "get_values", wraps=frappe.db.get_values
+            ) as reads:
+                blocked = v1.push(second)
+            locked = {
+                call.args[0]
+                for call in reads.call_args_list
+                if call.args and call.kwargs.get("for_update")
+            }
+            self.assertTrue({"Customer Credit Limit", "Sales Invoice"} <= locked)
+            self.assertEqual(blocked["state"], "Pending")
+            self.assertIn("Offline credit exceeded", blocked["reason"])
+            self.assertEqual(v1.push(first), receipt)
+            self.assertEqual(v1.push(second), blocked)
+            self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+            self.assertEqual(
+                catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku] - qty
+            )
+            self.assertEqual(
+                catalog.locked_credit(pilot.COMPANY, self.customer),
+                (limit, qty * self.rate, False),
+            )
+
+    def test_offline_special_order_rechecks_credit_at_approval(self):
+        limit = catalog.credit(pilot.COMPANY, [self.customer])[self.customer]
+        qty = limit // (2 * self.rate) + 1
+        with patch.dict(frappe.conf, field_sales_mobile=dict(offlineCreditLimit=limit)):
+            event = self.offline_event(
+                "order", self.order(self.sale(qty), special=True)
+            )
+            draft = v1.push(event)["reference"]
+            self.send("sale", self.sale(qty) | dict(cash=0))
+            with self.assertRaisesRegex(FieldConflict, "Offline credit exceeded"):
+                self.decision(event["id"])
+            self.assertEqual(frappe.db.get_value("Sales Order", draft, "docstatus"), 0)
+            self.assertEqual(
+                frappe.db.get_value("Field Approval", event["id"], "state"), "Pending"
+            )
+
+    def test_overdue_cash_and_single_use_exception(self):
+        frappe.set_user("Administrator")
+        yesterday = add_days(today(), -1)
+        pilot.submit(
+            "Sales Invoice",
+            customer=self.customer,
+            company=pilot.COMPANY,
+            posting_date=yesterday,
+            due_date=yesterday,
+            set_posting_time=1,
+            currency="LKR",
+            selling_price_list="RETAIL",
+            items=[
+                dict(
+                    item_code=self.sku,
+                    qty=1,
+                    rate=self.rate / 100,
+                    warehouse=pilot.WAREHOUSE,
+                )
+            ],
+        )
+        frappe.set_user(pilot.REP_USER)
+        sale = self.sale(2)
+        self.rejected(self.event("sale", sale), FieldConflict)
+        self.send("sale", self.sale(1))
+        key, ref = self.send("order", self.order(sale, review="overdue"))
+        self.assertEqual(key, ref)
+        self.assertRaises(
+            frappe.PermissionError, approvals.decide_request, key, "Approved"
+        )
+        self.decision(key)
+        self.rejected(self.event("sale", self.sale(3) | dict(creditApproval=key)))
+        self.send("sale", sale | dict(creditApproval=key))
+        self.rejected(self.event("sale", self.sale(2) | dict(creditApproval=key)))
+        customer = next(
+            c
+            for c in v1.bootstrap(self.device, "2")["customers"]
+            if c["id"] == self.customer
+        )
+        self.assertTrue(customer["overdue"])
+        self.assertTrue(customer["saleReviews"][0]["consumed"])
+
+    def test_discount_exception_binds_exact_lines(self):
+        with patch.dict(
+            frappe.conf, field_sales_mobile=dict(discountLimits={self.sku: 100})
+        ):
+            sale = self.sale(1)
+            sale["lines"][0]["discountAmount"] = self.rate // 10
+            sale.update(cash=0, total=self.rate - self.rate // 10)
+            self.rejected(self.event("sale", sale))
+            key, ref = self.send("order", self.order(sale, review="discount"))
+            self.assertEqual(key, ref)
+            self.rejected(self.event("sale", sale | dict(discountApproval=key)))
+            self.decision(key)
+            self.send("sale", sale | dict(discountApproval=key))
+            grant = frappe.get_doc("Mobile Sync Transaction", key)
+            self.assertTrue(json.loads(grant.details)["consumedBy"])
+            self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+
+    def test_special_reject_resubmit_fulfil_and_cancel(self):
+        special = self.order(self.sale(2), special=True)
+        key, first = self.send("order", special)
+        self.assertRaises(frappe.ValidationError, self.decision, key, "Rejected", "")
+        self.decision(key, "Rejected", "Reduce quantity")
+        changed = self.order(self.sale(1), special=True, replaces=key)
+        second, number = self.send("order", changed)
+        self.rejected(self.event("order", changed))
+        self.assertEqual(self.decision(second), number)
+        self.assertEqual(frappe.db.get_value("Sales Order", first, "docstatus"), 0)
+        self.assertEqual(frappe.db.get_value("Sales Order", number, "docstatus"), 1)
+        self.assertEqual(frappe.db.count("Sales Order"), 2)
+        result = v1.bootstrap(self.device, "2")
+        vehicle = next(item for item in result["products"] if item["sku"] == self.sku)
+        self.assertEqual(vehicle["stock"], 50)
+        buyer = next(c for c in result["customers"] if c["id"] == self.customer)
+        reviews = {r["id"]: r for r in buyer["saleReviews"]}
+        self.assertEqual(reviews[key]["resolution"], "Reduce quantity")
+        self.assertEqual(reviews[second]["delivered"], 0)
+        self.assertEqual(reviews[second]["billed"], 0)
+        request, _ = self.send(
+            "order",
+            self.order(
+                self.sale(1), review="cancel_order", lines=[], total=0, targetId=second
+            ),
+        )
+        self.assertEqual(self.decision(request), number)
+        self.assertEqual(frappe.db.get_value("Sales Order", number, "docstatus"), 2)
+
+    def test_invoice_cancellation_reverses_stock_once(self):
+        event, invoice = self.send("sale", self.sale(1) | dict(cash=0))
+        p = self.order(
+            self.sale(1), review="cancel_invoice", targetId=event, lines=[], total=0
+        )
+        key, _ = self.send("order", p)
+        self.rejected(self.event("order", p))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 49)
+        self.assertEqual(self.decision(key), invoice)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 50)
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "docstatus"), 2)
+
+    def test_cancellation_waits_for_both_deposited_cheque_and_transfer(self):
+        event, invoice = self.send("sale", self.sale(2) | dict(cash=0))
+        key, _ = self.send(
+            "order",
+            self.order(
+                self.sale(2), review="cancel_invoice", targetId=event, lines=[], total=0
+            ),
+        )
+        receipt = dict(
+            customerId=self.customer,
+            amount=self.rate,
+            bank="Training Bank",
+            allocations=[dict(invoiceId=event, amount=self.rate)],
+            photo=route.evidence()["photo"],
+        )
+        bank, _ = self.send("payment", receipt | dict(method="Bank"))
+        with self.assertRaisesRegex(frappe.ValidationError, "Finance must resolve"):
+            self.decision(key)
+        cheque, _ = self.send(
+            "payment",
+            receipt
+            | dict(
+                method="Cheque",
+                chequeDate=today(),
+                chequeNo="HOLD-1",
+                branch="Sample",
+                backPhoto=route.evidence()["photo"],
+            ),
+        )
+        frappe.set_user(pilot.MANAGER_USER)
+        v1.verify_collection(bank, "Cancelled")
+        v1.verify_collection(cheque, "Pending deposit")
+        v1.verify_collection(cheque, "Deposited")
+        with self.assertRaisesRegex(frappe.ValidationError, "Finance must resolve"):
+            self.decision(key)
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "docstatus"), 1)
+        self.assertEqual(frappe.db.get_value("Field Approval", key, "state"), "Pending")
+        frappe.set_user(pilot.MANAGER_USER)
+        v1.verify_collection(cheque, "Bounced")
+        self.assertEqual(self.decision(key), invoice)
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "docstatus"), 2)

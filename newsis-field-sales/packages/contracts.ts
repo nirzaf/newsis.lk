@@ -13,6 +13,7 @@ export interface Product {
   discountBps?: number
   maxDiscountBps?: number
   freeIssueAllowed?: boolean
+  freeLimit?: number
   catalogOnly?: boolean
   batch?: string
   expiry?: string
@@ -28,8 +29,16 @@ export interface Customer {
   area?: string
   latitude?: number
   longitude?: number
+  bouncedCheque?: boolean
+  pendingCheque?: number
+  pendingBank?: number
+  pendingAdvance?: number
+  advanceBalance?: number
   serverDue?: number
   creditLimit: number
+  creditApproved?: boolean
+  overdue?: boolean
+  saleReviews?: import('./sale-rules').SaleReview[]
   outstanding: number
 }
 export interface Line {
@@ -57,6 +66,8 @@ export interface Invoice {
   paid: number
   projected?: boolean
   dueDate?: string
+  pendingCheque?: number
+  pendingBank?: number
   serverDue?: number
   outstanding?: number
   returnEligible?: boolean
@@ -88,16 +99,33 @@ type AttendanceEvidence = Omit<Evidence, 'photo'> & {
   qrProof?: { scannedAt: string; digest: string }
 }
 export interface Payloads {
+  transfer: { sku: string; qty: number; destination: string; reason: string }
   checkin: AttendanceEvidence & { route?: string; stock: Record<string, number> }
   checkout: AttendanceEvidence & { stock: Record<string, number>; cash: number; remark: string }
-  customer: Customer & {
-    photo: string
-    address2?: string
-    town?: string
-    category?: string
-    channel?: string
-  }
-  visit: Evidence & {
+  customer:
+    | (Customer & {
+        contactName: string
+        nic?: string
+        brNumber?: string
+        duplicateReason?: string
+        accuracy?: number
+        photo: string
+        address2?: string
+        town?: string
+        category?: string
+        channel?: string
+      })
+    | {
+        id: string
+        request: 'shared_customer' | 'customer_change' | 'route_change' | 'out_of_route'
+        target: string
+        reason: string
+        changes?: Partial<Record<'name' | 'contactName' | 'phone' | 'address' | 'email' | 'mobile', string>>
+      }
+  visit: Omit<Evidence, 'photo'> & {
+    photo?: string
+    sequenceReason?: string
+    reasonCode?: 'owner_away' | 'no_demand' | 'debt' | 'other'
     customerId: string
     outcome:
       | 'sale'
@@ -110,11 +138,17 @@ export interface Payloads {
       | 'non_usable'
     arrival: string
     remark: string
-    competitor?: { product: string; stock: number; price: number }
+    competitor?: { brand: string; product: string; stock: number; price: number; promotion: string }
     survey?: { question: string; answer: string }[]
     displays?: string[]
   }
   order: {
+    review?: 'discount' | 'overdue' | 'cancel_invoice' | 'cancel_order'
+    targetId?: string
+    replaces?: string
+    discountApproval?: string
+    creditApproval?: string
+    offline?: boolean
     customerId: string
     lines: Line[]
     total: number
@@ -123,6 +157,10 @@ export interface Payloads {
     delivery: string
   }
   sale: {
+    discountApproval?: string
+    creditApproval?: string
+    offline?: boolean
+    returnCredit?: { note: string; amount: number }
     customerId: string
     reference: string
     lines: Line[]
@@ -134,7 +172,9 @@ export interface Payloads {
   payment: {
     customerId: string
     amount: number
+    /** Card is read-only for historical records. */
     method: 'Cash' | 'Bank' | 'Cheque' | 'Card' | 'Split'
+    advance?: number
     payments?: import('./payments').PaymentLine[]
     allocations: { invoiceId: string; amount: number }[]
     bank?: string
@@ -148,7 +188,12 @@ export interface Payloads {
   }
   return: {
     freeIssue?: boolean
+    /** Empty only for a separately approved, unlinked return with a customerId. */
     invoiceId: string
+    customerId?: string
+    category?: 'Damage' | 'Expiry' | 'Incorrect item' | 'Excess supply' | 'Manufacturing defect' | 'Other'
+    condition?: 'Good' | 'Damaged' | 'Expired'
+    resolution?: 'credit' | 'refund' | 'replacement'
     sku: string
     qty: number
     damaged: boolean
@@ -161,8 +206,12 @@ export type FieldEvent = {
   [K in Kind]: {
     id: string
     deviceId: string
+    /** Absent on immutable, pre-upgrade outbox records. */
+    route?: string
     sessionId: string
     createdAt: string
+    previousBalance?: number
+    location?: Omit<Evidence, 'photo'>
     type: K
     payload: Payloads[K]
   }
@@ -174,6 +223,7 @@ export type QueueRow = {
   reference?: string
 }
 export interface State extends Bootstrap {
+  online?: boolean
   recovery?: {
     draft: NonNullable<State['draft']>
     createdAt: number
@@ -187,7 +237,7 @@ export interface State extends Bootstrap {
   draft?: {
     customerId: string
     lines: Line[]
-    order?: Pick<Payloads['order'], 'special' | 'delivery' | 'reason'>
+    order?: Pick<Payloads['order'], 'special' | 'delivery' | 'reason' | 'replaces'>
   }
 }
 export interface MobileProps {
