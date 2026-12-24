@@ -134,7 +134,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
       )
   }, [data, key, q, sort, desc, from])
   const fields = useMemo(
-    () => Object.keys(rows[0] || {}).filter((k) => key !== 'sessions' || k !== 'id'),
+    () => Object.keys(rows[0] || {}).filter((k) => (key !== 'sessions' || k !== 'id') && (key !== 'devices' || k !== 'revision')),
     [rows, key],
   )
   const columns = useMemo(

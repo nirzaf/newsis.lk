@@ -136,7 +136,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 	return (
 		<>
 			<Title
-				back={!selling}
+				back={!selling && !state.readOnly}
 				sub={selling ? undefined : state.warehouse}
 				action={
 					selling && count > 0 ? (
@@ -157,7 +157,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 					) : undefined
 				}
 			>
-				{selling ? "New sale" : "Vehicle stock"}
+				{selling ? "New sale" : state.readOnly ? "Products" : "Vehicle stock"}
 			</Title>
 			<div className="nf-stack">
 				{selling && (

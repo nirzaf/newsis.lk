@@ -20,9 +20,10 @@ export function DeviceActions({
   const client = useQueryClient()
   const dialog = useRef<HTMLDialogElement>(null)
   const [synced, setSynced] = useState(false)
-  const approve = item.status === 'Pending'
+  const reapprove = item.status === 'Revoked'
+  const approve = reapprove || item.status === 'Pending'
   const active = approve && devices.find((d) => d.user === item.user && d.status === 'Active')
-  const verb = approve ? 'Approve' : 'Revoke'
+  const verb = reapprove ? 'Re-approve' : approve ? 'Approve' : 'Revoke'
   const Icon = active ? TriangleAlert : approve ? ShieldCheck : ShieldOff
   const action = useMutation({
     mutationFn: async () => {
@@ -30,6 +31,7 @@ export function DeviceActions({
       const result = await rpc<{ status: string }>('device_status', session, {
         deviceId: item.deviceId,
         status,
+        ...(reapprove ? { reapproveRevision: item.revision } : {}),
       })
       if (result.status !== status) throw Error('Unexpected status')
     },
@@ -71,7 +73,7 @@ export function DeviceActions({
           <h2>{active ? 'Another device is active' : verb + ' device?'}</h2>
         </div>
         <p>{String(item.user)}</p>
-        <strong>{approve ? 'Requested device' : 'Active device'}</strong>
+        <strong>{reapprove ? 'Revoked device' : approve ? 'Requested device' : 'Active device'}</strong>
         <code>{String(item.deviceId)}</code>
         {active ? (
           <>
@@ -82,11 +84,16 @@ export function DeviceActions({
               revoke it, then approve this request.
             </p>
           </>
+        ) : reapprove ? (
+          <label>
+            <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />
+            I verified this device ID with the salesperson and reviewed any unsynced work before restoring access.
+          </label>
         ) : approve ? (
           <p>Confirm this ID with the salesperson before granting access to field sales.</p>
         ) : (
           <>
-            <p>This device will lose access and cannot be reactivated. Unsynced work could be lost.</p>
+            <p>This device will lose access. Unsynced work could be lost.</p>
             <label>
               <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />
               All work on this device has synced
@@ -120,7 +127,7 @@ export function DeviceActions({
             <button
               type="button"
               className={approve ? 'approve' : 'danger'}
-              disabled={action.isPending || (!approve && !synced)}
+              disabled={action.isPending || ((!approve || reapprove) && !synced) || (reapprove && !item.revision)}
               onClick={() => action.mutate()}
             >
               <Icon aria-hidden />

@@ -58,11 +58,11 @@ def register(deviceId: str):
         doc = insert(
             "Registered Mobile Device", agent=user, device_id=key, state="Pending"
         )
-    return {"status": doc.state}
+    return {"status": doc.state, "readOnly": doc.state != "Active" or not _can_post(configuration())}
 
 
 @frappe.whitelist(methods=["POST"])
-def device_status(deviceId: str, status: str):
+def device_status(deviceId: str, status: str, reapproveRevision: str = ""):
     authorized(MANAGER)
     doc = frappe.get_doc(
         "Registered Mobile Device", device_id(deviceId), for_update=True
@@ -72,9 +72,12 @@ def device_status(deviceId: str, status: str):
         if status == "Active":
             frappe.get_doc("Route Assignment", doc.agent, for_update=True)
             require(
-                doc.state == "Pending"
-                and not frappe.db.exists(
-                    "Registered Mobile Device", dict(agent=doc.agent, state="Active")
+                (
+                    (doc.state == "Pending" and not reapproveRevision)
+                    or (doc.state == "Revoked" and reapproveRevision == str(doc.modified))
+                )
+                and not frappe.db.get_value(
+                    "Registered Mobile Device", dict(agent=doc.agent, state="Active"), for_update=True
                 ),
                 "Review existing device",
             )
@@ -103,11 +106,14 @@ def _posting_ready(settings):
 
 
 @frappe.whitelist(methods=["GET"])
-def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", route: str = ""):
+def bootstrap(deviceId: str, pricingVersion: str = "1", revisions: str = "", route: str = "", browse: str = "0"):
     require(pricingVersion in ("1", "2"))
     ctx = scope(deviceId, selected=route)
-    _posting_ready(ctx.settings)
-    result = catalog.download(ctx, pricingVersion == "2")
+    if browse != "1" or pricingVersion != "2":
+        _posting_ready(ctx.settings)
+    read_only = not _can_post(ctx.settings)
+    result = catalog.download(ctx, pricingVersion == "2", read_only=read_only)
+    result["readOnly"] = read_only
     result["routes"] = ctx.routes
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
@@ -324,7 +330,7 @@ def dashboard():
     )
     if manager:
         for d in frappe.get_all(
-            "Registered Mobile Device", fields=["name", "agent", "state"]
+            "Registered Mobile Device", fields=["name", "agent", "state", "modified"]
         ):
             blocked = frappe.cache.get_value(f"field-sales:blocked:{d.name}")
             if (
@@ -342,7 +348,7 @@ def dashboard():
             ):
                 result["incidents"].append(blocked)
             result["devices"].append(
-                dict(deviceId=d.name, user=d.agent, status=d.state)
+                dict(deviceId=d.name, user=d.agent, status=d.state, revision=str(d.modified))
             )
         for d in frappe.get_all(
             "Field Sales Session",

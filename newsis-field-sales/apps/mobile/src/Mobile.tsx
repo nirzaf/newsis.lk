@@ -235,6 +235,77 @@ function Sync() {
 		</>
 	);
 }
+function Browse({ view }: { view: View }) {
+	const { state, online, chooseRoute, queue, busy, run, logout, go } =
+		useDesk();
+	const locked =
+		!!state.sessionId ||
+		!!state.draft ||
+		queue.some((q) => q.status !== "Synced");
+	const customer =
+		view.name === "Customer" && state.customers.find((c) => c.id === view.id);
+	return (
+		<div className="nf-stack">
+			<section className="nf-card nf-stack">
+				<div className="nf-row">
+					<strong>Browse only · Posting disabled</strong>
+					<button
+						type="button"
+						className="nf-secondary"
+						style={{ width: "auto", flexShrink: 0 }}
+						disabled={busy}
+						onClick={() => run(logout)}
+					>
+						Sign out
+					</button>
+				</div>
+				{locked && (
+					<small>Saved work stays on this device until posting resumes.</small>
+				)}
+				{!customer && (state.routes?.length ?? 0) > 1 && (
+					<label>
+						Assigned route
+						<select
+							value={state.route}
+							disabled={busy || !online || locked}
+							onChange={(e) => {
+								const route = e.currentTarget.value;
+								run(() => chooseRoute(route));
+							}}
+						>
+							{state.routes?.map((name) => (
+								<option key={name}>{name}</option>
+							))}
+						</select>
+					</label>
+				)}
+				<div className="nf-pair">
+					<button
+						type="button"
+						className={view.name === "Stock" ? "nf-secondary" : "nf-primary"}
+						onClick={() => go("Customers")}
+					>
+						Customers
+					</button>
+					<button
+						type="button"
+						className={view.name === "Stock" ? "nf-primary" : "nf-secondary"}
+						onClick={() => go("Stock")}
+					>
+						Products
+					</button>
+				</div>
+			</section>
+			{customer ? (
+				<CustomerPage customer={customer} />
+			) : view.name === "Stock" ? (
+				<Catalog selling={false} />
+			) : (
+				<Directory key={state.route} />
+			)}
+		</div>
+	);
+}
 function Screen({ view }: { view: View }) {
 	const { state, printerSettings } = useDesk();
 	switch (view.name) {
@@ -304,7 +375,8 @@ export default function Mobile(props: MobileProps) {
 		if (task.current) return;
 		inform(undefined);
 		const next = { name, id };
-		if (nav.some((n) => n.name === name) && !id) navigate([next]);
+		if (state.readOnly && !id) navigate([next]);
+		else if (nav.some((n) => n.name === name) && !id) navigate([next]);
 		else
 			navigate((t) => [...t.map((page) => ({ ...page, fresh: false })), next]);
 	};
@@ -374,7 +446,7 @@ export default function Mobile(props: MobileProps) {
 						<button
 							type="button"
 							className={`nf-status${failed ? " failed" : !online || pending ? " waiting" : ""}`}
-							onClick={() => go("Sync")}
+							onClick={() => (state.readOnly ? run(props.sync) : go("Sync"))}
 						>
 							{failed ? (
 								<CircleAlert size={18} />
@@ -415,29 +487,35 @@ export default function Mobile(props: MobileProps) {
 					)}
 				</header>
 				<main className="nf-width" ref={main} aria-busy={busy}>
-					<Screen view={view} key={`${view.name}:${view.id}`} />
+					{state.readOnly ? (
+						<Browse view={view} />
+					) : (
+						<Screen view={view} key={`${view.name}:${view.id}`} />
+					)}
 				</main>
-				<nav className="nf-nav" aria-label="Field sales">
-					<div className="nf-width">
-						{nav.map(({ name, Icon }) => (
-							<button
-								type="button"
-								key={name}
-								onClick={() => go(name)}
-								aria-current={trail[0].name === name ? "page" : undefined}
-								disabled={busy}
-							>
-								<span>
-									<Icon size={22} />
-									{name === "Sell" && cart.lines.length > 0 && (
-										<b>{cart.lines.length}</b>
-									)}
-								</span>
-								{name}
-							</button>
-						))}
-					</div>
-				</nav>
+				{!state.readOnly && (
+					<nav className="nf-nav" aria-label="Field sales">
+						<div className="nf-width">
+							{nav.map(({ name, Icon }) => (
+								<button
+									type="button"
+									key={name}
+									onClick={() => go(name)}
+									aria-current={trail[0].name === name ? "page" : undefined}
+									disabled={busy}
+								>
+									<span>
+										<Icon size={22} />
+										{name === "Sell" && cart.lines.length > 0 && (
+											<b>{cart.lines.length}</b>
+										)}
+									</span>
+									{name}
+								</button>
+							))}
+						</div>
+					</nav>
+				)}
 			</div>
 		</Context.Provider>
 	);

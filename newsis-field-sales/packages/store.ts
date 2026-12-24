@@ -98,6 +98,10 @@ export class FieldStore {
           await this.write({ ...saved, state })
           return
         }
+        if (this.session.readOnly && !state.readOnly) {
+          await this.write({ ...saved, state: { ...state, readOnly: true } })
+          return
+        }
         this.publish({ ...saved, state })
       } else {
         const fresh = setup(await download(this.session), this.session.deviceId)
@@ -133,7 +137,10 @@ export class FieldStore {
       this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
-    this.serial(() => this.write({ ...this.data, state: { ...this.data.state, draft } }))
+    this.serial(() => {
+      requireRule(!this.data.state.readOnly, 'Posting disabled')
+      return this.write({ ...this.data, state: { ...this.data.state, draft } })
+    })
   async refresh() {
     if (this.browser) return
     return this.serial(async () => {
@@ -160,11 +167,24 @@ export class FieldStore {
     if (!navigator.onLine) return
     return navigator.locks.request('newsis-sales:' + this.owner, { ifAvailable: true }, async (lock) => {
       if (!lock) return
-      if (!shouldDownload || this.data.state.sessionId || this.data.state.draft) {
-        const access = await rpc<{ status: string }>('register', this.session, {
-          deviceId: this.session.deviceId,
+      const access = await rpc<{ status: string; readOnly?: boolean }>('register', this.session, {
+        deviceId: this.session.deviceId,
+      })
+      if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
+      if (access.readOnly || this.data.state.readOnly) {
+        // Never replace an open shift, draft or outbox with a financial-data-free catalogue.
+        const held = await this.serial(async () => {
+          const { state, queue } = this.data
+          const busy = !!state.sessionId || !!state.draft || queue.some((q) => q.status !== 'Synced')
+          if ((access.readOnly && !state.readOnly) || (busy && state.readOnly && access.readOnly === false))
+            await this.write({ ...this.data, state: { ...state, readOnly: access.readOnly } })
+          return busy
         })
-        if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
+        if (!held) {
+          if (!access.readOnly || shouldDownload) await this.updateRoute(false)
+          return
+        }
+        if (this.data.state.readOnly) return
       }
       for (const entry of this.data.queue) {
         const row = entry as QueueRow & { retryAt?: number; attempts?: number }
@@ -207,6 +227,10 @@ export class FieldStore {
     if ((snapshot.state.sessionId && !refreshShift) || snapshot.state.draft) return
     const updated = setup(await download(this.session), this.session.deviceId)
     requireRule(updated.user === this.session.user, 'Incorrect assignment')
+    if (snapshot.state.sessionId && updated.readOnly) {
+      await this.serial(() => this.write({ ...this.data, state: { ...this.data.state, readOnly: true } }))
+      return
+    }
     if (snapshot.state.sessionId) {
       const current = snapshot.state
       requireRule(

@@ -81,12 +81,36 @@ class TestRoute(IntegrationTestCase):
             ],
         )
 
+    def test_reapprove_requires_current_revocation_and_free_slot(self):
+        other = key()
+        v1.register(other)
+        frappe.set_user(pilot.MANAGER_USER)
+        v1.device_status(self.device, "Revoked")
+        revision = str(frappe.db.get_value("Registered Mobile Device", self.device, "modified"))
+        self.assertRaises(frappe.ValidationError, v1.device_status, self.device, "Active")
+        self.assertRaises(frappe.ValidationError, v1.device_status, self.device, "Active", "stale")
+        frappe.set_user(pilot.REP_USER)
+        self.assertRaises(frappe.PermissionError, v1.bootstrap, self.device, "2", browse="1")
+        self.assertRaises(frappe.PermissionError, v1.device_status, self.device, "Active", revision)
+        frappe.set_user(pilot.MANAGER_USER)
+        v1.device_status(other, "Active")
+        self.assertRaises(frappe.ValidationError, v1.device_status, self.device, "Active", revision)
+        v1.device_status(other, "Revoked")
+        self.assertEqual(v1.device_status(self.device, "Active", revision)["status"], "Active")
+
     def test_live_access_policy_on_disposable_site(self):
         from unittest.mock import patch
 
         with patch.dict(frappe.conf, field_sales_pilot=0, field_sales_posting=0):
             self.assertEqual(v1.session()["user"], pilot.REP_USER)
             self.assertEqual(v1.register(self.device)["status"], "Active")
+            self.assertTrue(v1.register(self.device)["readOnly"])
+            directory = v1.bootstrap(self.device, "2", browse="1")
+            self.assertTrue(directory["readOnly"])
+            self.assertTrue(directory["products"])
+            self.assertTrue(directory["customers"])
+            self.assertEqual(directory["invoices"], [])
+            self.assertFalse(any(c["outstanding"] or c["creditLimit"] for c in directory["customers"]))
             self.assertRaises(frappe.PermissionError, v1.dashboard)
             self.assertRaises(frappe.PermissionError, v1.bootstrap, self.device)
             self.assertRaises(

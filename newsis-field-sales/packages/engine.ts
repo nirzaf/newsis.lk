@@ -17,6 +17,7 @@ const line = z.object({
 })
 const uuid = z.string().uuid()
 export const bootstrapSchema = z.object({
+  readOnly: z.boolean().optional(),
   user: z.string().min(1),
   salesperson: z.string().min(1),
   route: z.string().min(1),
@@ -195,6 +196,7 @@ export function apply(s: State, e: FieldEvent): State {
     requireRule(JSON.stringify(prior) === JSON.stringify(e), 'Transaction ID collision')
     return s
   }
+  requireRule(!s.readOnly, 'Posting disabled')
   if (e.type === 'checkin')
     requireRule(!s.sessionId && e.sessionId === e.id, 'An active shift already exists')
   else requireRule(s.sessionId && e.sessionId === s.sessionId, 'Check in before recording this transaction')

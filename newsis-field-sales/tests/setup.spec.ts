@@ -113,15 +113,18 @@ for (const state of ['locked', 'enabled', 'manager']) {
   })
 }
 
-test('salesperson downloads a second assigned route before check-in', async ({page}) => {
+for (const readOnly of [true, false])
+test(readOnly ? 'approved seller browses routes and products during a posting freeze' : 'salesperson downloads a second assigned route before check-in', async ({page}) => {
   test.skip(process.env.VITE_FIELD_ENV !== 'production','Production UI with simulated ERPNext')
   const routes = ['DAG - KANDY','DAG - DIGANA']
   await page.route('**/api/**', async request => {
     const url = new URL(request.request().url())
     const action = url.pathname.split('.').pop()
+    expect.soft(action).not.toBe('push')
+    if (action === 'bootstrap') expect.soft(url.searchParams.get('browse')).toBe('1')
     const route = url.searchParams.get('route') || routes[0]
     const message = action === 'session' ? {user:'seller',roles:['Field Salesperson'],csrfToken:'test'}
-      : action === 'register' ? {status:'Active'} : action === 'bootstrap' ? {
+      : action === 'register' ? {status:'Active',readOnly} : action === 'bootstrap' ? { readOnly,
         user:'seller', salesperson:'Seller', routes, route, warehouse:'Van', invoices:[],
         products:[{sku:'1',name:'Shampoo',unit:'pack',group:'Hair',price:100,stock:1}],
         customers:[{id:route,name:route+' Salon',phone:'',address:'',area:route === routes[0] ? 'Kandy' : 'Digana',creditLimit:0,outstanding:0}]
@@ -132,6 +135,21 @@ test('salesperson downloads a second assigned route before check-in', async ({pa
   await page.locator('[name=username]').fill('seller')
   await page.locator('[name=password]').fill('test')
   await page.getByRole('button',{name:'Sign in'}).click()
+  if (readOnly) {
+    await page.setViewportSize({width:360,height:760})
+    await expect(page.getByText(/Browse only/)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByLabel('Assigned route').selectOption(routes[1])
+    await page.getByRole('combobox',{name:'Area'}).selectOption({label:'Digana'})
+    await page.getByText('DAG - DIGANA Salon').click()
+    await expect(page.getByText('Outstanding')).toHaveCount(0)
+    await expect(page.getByRole('button',{name:/New sale|Check in|Collections|Record visit/})).toHaveCount(0)
+    await page.context().setOffline(true)
+    await page.getByRole('button',{name:'Products',exact:true}).click()
+    await expect(page.getByText('Shampoo')).toBeVisible()
+    await expect(page.getByRole('button',{name:'Add',exact:true})).toHaveCount(0)
+    return
+  }
   await page.getByRole('button',{name:'Check in',exact:true}).click()
   const picker=page.getByRole('combobox',{name:/Today's route/})
   await expect(picker).toHaveValue('')

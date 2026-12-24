@@ -461,7 +461,9 @@ export function Attendance() {
 
 export function Directory() {
 	const { state, go } = useDesk();
-	const { controls, found } = useCustomerSearch("Search name, phone or address");
+	const { controls, found } = useCustomerSearch(
+		"Search name, phone or address",
+	);
 	const [filter, setFilter] = useState<
 		"Route order" | "Not visited" | "Outstanding" | "A–Z"
 	>("Route order");
@@ -479,39 +481,43 @@ export function Directory() {
 			<Title
 				sub={`${state.route} · ${matches.length} ${matches.length === 1 ? "customer" : "customers"}`}
 				action={
-					<button
-						type="button"
-						className="nf-primary"
-						onClick={() => go("Register")}
-					>
-						<Plus size={18} />
-						Add
-					</button>
+					!state.readOnly && (
+						<button
+							type="button"
+							className="nf-primary"
+							onClick={() => go("Register")}
+						>
+							<Plus size={18} />
+							Add
+						</button>
+					)
 				}
 			>
 				Customers
 			</Title>
 			<div className="nf-stack">
 				{controls}
-				<Chips
-					label="Filter customers"
-					value={filter}
-					change={setFilter}
-					options={[
-						{ value: "Route order", label: "Route order" },
-						{
-							value: "Not visited",
-							label: "Not visited",
-							count: found.filter((c) => !visited.has(c.id)).length,
-						},
-						{
-							value: "Outstanding",
-							label: "Outstanding",
-							count: found.filter((c) => c.outstanding > 0).length,
-						},
-						{ value: "A–Z", label: "A–Z" },
-					]}
-				/>
+				{!state.readOnly && (
+					<Chips
+						label="Filter customers"
+						value={filter}
+						change={setFilter}
+						options={[
+							{ value: "Route order", label: "Route order" },
+							{
+								value: "Not visited",
+								label: "Not visited",
+								count: found.filter((c) => !visited.has(c.id)).length,
+							},
+							{
+								value: "Outstanding",
+								label: "Outstanding",
+								count: found.filter((c) => c.outstanding > 0).length,
+							},
+							{ value: "A–Z", label: "A–Z" },
+						]}
+					/>
+				)}
 				<section className="nf-list">
 					{matches.map((c) => {
 						const outcome = visited.get(c.id) || "unvisited";
@@ -523,14 +529,16 @@ export function Directory() {
 								detail={
 									<>
 										{c.address || c.phone}
-										<span className={`nf-outcome ${outcome}`}>
-											{labels[outcome]}
-										</span>
+										{!state.readOnly && (
+											<span className={`nf-outcome ${outcome}`}>
+												{labels[outcome]}
+											</span>
+										)}
 									</>
 								}
 								onClick={() => go("Customer", c.id)}
 								side={
-									c.outstanding > 0 ? (
+									!state.readOnly && c.outstanding > 0 ? (
 										<small className="nf-due">{money(c.outstanding)} due</small>
 									) : undefined
 								}
@@ -702,12 +710,81 @@ export function Register() {
 	);
 }
 
-export function CustomerPage({ customer: c }: { customer: Customer }) {
-	const { go, state, cart, update } = useDesk();
+function Contact({ customer: c }: { customer: Customer }) {
 	const coords =
 		c.latitude != null && c.longitude != null
 			? [c.latitude, c.longitude].join(",")
 			: c.address;
+	return (
+		<div className="nf-list nf-contact">
+			{c.contactName && (
+				<div className="nf-row nf-item">
+					<UserRound size={19} />
+					<span className="nf-grow">
+						<small>Contact person</small>
+						<strong>{c.contactName}</strong>
+					</span>
+				</div>
+			)}
+			{[c.phone, c.mobile].map((number, i) =>
+				number && (i === 0 || number !== c.phone) ? (
+					<a
+						key={number}
+						className="nf-row nf-item"
+						href={`tel:${number.replace(/[^+0-9]/g, "")}`}
+					>
+						<Phone size={19} />
+						<span className="nf-grow">
+							<small>{i === 0 ? "Phone" : "Mobile"}</small>
+							<strong>{number}</strong>
+						</span>
+						<span className="nf-go">Call</span>
+					</a>
+				) : null,
+			)}
+			{c.email && (
+				<a
+					className="nf-row nf-item"
+					href={`mailto:${encodeURIComponent(c.email).replace("%40", "@")}`}
+				>
+					<Mail size={19} />
+					<span className="nf-grow">
+						<small>Email</small>
+						<strong>{c.email}</strong>
+					</span>
+					<span className="nf-go">Write</span>
+				</a>
+			)}
+			{coords && (
+				<a
+					className="nf-row nf-item"
+					href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`}
+					target="_blank"
+					rel="noreferrer"
+				>
+					<Navigation size={19} />
+					<span className="nf-grow">
+						<small>Address</small>
+						<strong>{c.address || "Saved GPS pin"}</strong>
+					</span>
+					<span className="nf-go">Directions</span>
+				</a>
+			)}
+		</div>
+	);
+}
+
+export function CustomerPage({ customer: c }: { customer: Customer }) {
+	const { go, state, cart, update } = useDesk();
+	if (state.readOnly)
+		return (
+			<>
+				<Title back sub={c.address}>
+					{c.name}
+				</Title>
+				<Contact customer={c} />
+			</>
+		);
 	const invoices = state.invoices
 		.filter((i) => i.customerId === c.id)
 		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -777,61 +854,7 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 							</button>
 						</div>
 					</div>
-					<div className="nf-list nf-contact">
-						{c.contactName && (
-							<div className="nf-row nf-item">
-								<UserRound size={19} />
-								<span className="nf-grow">
-									<small>Contact person</small>
-									<strong>{c.contactName}</strong>
-								</span>
-							</div>
-						)}
-						{[c.phone, c.mobile].map((number, i) =>
-							number && (i === 0 || number !== c.phone) ? (
-								<a
-									key={number}
-									className="nf-row nf-item"
-									href={`tel:${number.replace(/[^+0-9]/g, "")}`}
-								>
-									<Phone size={19} />
-									<span className="nf-grow">
-										<small>{i === 0 ? "Phone" : "Mobile"}</small>
-										<strong>{number}</strong>
-									</span>
-									<span className="nf-go">Call</span>
-								</a>
-							) : null,
-						)}
-						{c.email && (
-							<a
-								className="nf-row nf-item"
-								href={`mailto:${encodeURIComponent(c.email).replace("%40", "@")}`}
-							>
-								<Mail size={19} />
-								<span className="nf-grow">
-									<small>Email</small>
-									<strong>{c.email}</strong>
-								</span>
-								<span className="nf-go">Write</span>
-							</a>
-						)}
-						{coords && (
-							<a
-								className="nf-row nf-item"
-								href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(coords)}`}
-								target="_blank"
-								rel="noreferrer"
-							>
-								<Navigation size={19} />
-								<span className="nf-grow">
-									<small>Address</small>
-									<strong>{c.address || "Saved GPS pin"}</strong>
-								</span>
-								<span className="nf-go">Directions</span>
-							</a>
-						)}
-					</div>
+					<Contact customer={c} />
 				</div>
 				<div className="nf-stack">
 					<h2>Previous invoices ({invoices.length})</h2>

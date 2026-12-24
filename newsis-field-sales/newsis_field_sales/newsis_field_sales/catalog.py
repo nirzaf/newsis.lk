@@ -226,7 +226,7 @@ def linked(records, field, doctype, fields):
     }
 
 
-def customers(ctx, full):
+def customers(ctx, full, read_only=False):
     stops = frappe.get_all(
         "Field Route Stop",
         filters={"route": ctx.route},
@@ -280,8 +280,8 @@ def customers(ctx, full):
         if full
         else {}
     )
-    due = balances(ctx.settings.company, list(records))
-    limits = credit(ctx.settings.company, list(records))
+    due = {} if read_only else balances(ctx.settings.company, list(records))
+    limits = {} if read_only else credit(ctx.settings.company, list(records))
     entries = []
     for stop in stops:
         doc = records.get(stop.customer)
@@ -293,7 +293,7 @@ def customers(ctx, full):
             phone=stop.phone or "",
             address=stop.address or "",
             creditLimit=limits.get(stop.customer, 0),
-            outstanding=due[stop.customer],
+            outstanding=due.get(stop.customer, 0),
         )
         if full:
             person = contacts.get(doc.customer_primary_contact, frappe._dict())
@@ -529,8 +529,8 @@ def _offline_images(items):
                 remaining -= len(image)
 
 
-def download(ctx, full=False):
-    directory = customers(ctx, full)
+def download(ctx, full=False, read_only=False):
+    directory = customers(ctx, full, read_only)
     products = catalogue(ctx, full=full)
     if full:
         _offline_images(products)
@@ -541,5 +541,5 @@ def download(ctx, full=False):
         warehouse=ctx.warehouse,
         customers=directory,
         products=products,
-        invoices=history(ctx, [r["id"] for r in directory], full),
+        invoices=[] if read_only else history(ctx, [r["id"] for r in directory], full),
     )
