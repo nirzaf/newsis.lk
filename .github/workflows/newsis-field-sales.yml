@@ -42,12 +42,40 @@ jobs:
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
           log-accepted-android-sdk-licenses: false
+      - name: Restore Gradle wrapper and Maven dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: field-gradle-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('newsis-field-sales/apps/mobile/android/**/*.gradle*', 'newsis-field-sales/apps/mobile/android/gradle.properties', 'newsis-field-sales/bun.lock') }}
+          restore-keys: |
+            field-gradle-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}-
       - name: Build training APK and instrumentation suite
         run: |
+          set -euo pipefail
           cd apps/mobile
           bun run sync
           cd android
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease --max-workers=4
+          tasks=(:app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease --max-workers=4)
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if ./gradlew "${tasks[@]}" 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Eiq 'status code 429|HTTP[^[:space:]]* 429|429 Too Many Requests' "$log"; then
+            exit 1
+          fi
+          echo "::warning::Repository rate limit. Retrying all Android tasks with cached dependencies."
+          if ./gradlew --offline "${tasks[@]}" 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Eiq 'no cached .*available for offline mode|no cached version|not available for offline mode' "$log"; then
+            exit 1
+          fi
+          echo "::warning::Incomplete dependency cache. Waiting before one final online attempt."
+          sleep 60
+          ./gradlew "${tasks[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: newsis-field-training
