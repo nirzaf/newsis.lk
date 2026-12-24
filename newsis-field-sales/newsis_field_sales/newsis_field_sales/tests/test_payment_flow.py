@@ -67,6 +67,11 @@ class TestPaymentFlow(IntegrationTestCase):
             self.assertEqual(frappe.db.count("Cheque Register"), 0)
             parent, invoice = self.send("sale", sale)  # sends the same event twice
             held = [str(uuid5(UUID(parent), method)) for method in ("Cheque", "Bank")]
+            for event_id in (parent, *held):
+                self.assertEqual(
+                    frappe.db.get_value("Mobile Sync Transaction", event_id, "source_route"),
+                    self.data["route"],
+                )
             self.assertEqual(frappe.db.count("Payment Entry"), 1)
             self.assertEqual(frappe.db.count("Cheque Register"), 2)
             self.assertTrue(

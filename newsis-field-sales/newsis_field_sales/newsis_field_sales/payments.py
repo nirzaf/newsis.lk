@@ -280,6 +280,7 @@ def register(ctx, record, customer, line, allocations, details, *, child=False):
             "Mobile Sync Transaction",
             event_id=key,
             session_id=record.session_id,
+            source_route=record.source_route,
             agent=ctx.user,
             device=ctx.device,
             warehouse=ctx.warehouse,

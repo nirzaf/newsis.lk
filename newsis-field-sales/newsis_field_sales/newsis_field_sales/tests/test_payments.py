@@ -34,6 +34,7 @@ class TestPayments(TestCase):
             name="83ccf49a-4649-40a9-90aa-41632affd5e3",
             digest="fixture",
             session_id="shift",
+            source_route="North",
             occurred="2026-12-24T04:00:00+00:00",
         )
         self.db = Mock()
@@ -253,6 +254,7 @@ class TestPayments(TestCase):
             second["collection_id"], str(uuid5(UUID(self.record.name), "Cheque"))
         )
         self.assertEqual(tx["event_id"], second["collection_id"])
+        self.assertEqual(tx["source_route"], self.record.source_route)
         self.assertEqual(self.record.amount + tx["amount"], 9)
 
     def test_legacy_reference_waits_for_bank_lock_and_rechecks_current_rows(self):
