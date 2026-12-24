@@ -1,10 +1,10 @@
-# Training guide
+# Field Sales operating guide
 
 ## ERP Administrator
 
 Sign in with the built-in ERPNext Administrator identity. The portal combines manager, accounts and warehouse controls for this identity only. Review collections in **Collections**, load or unload vehicles in **Van stock**, and review variances in **Settlements**. Device approval, attendance, setup, reporting and exports remain available during a posting freeze. The company posting switch and complete mappings are required for financial or stock changes. The Administrator cannot impersonate a salesperson or check in on their behalf. Sign out and back in after an access change.
 
-For shared client workflows and optional settings, see [Sales Rep brief v2](BRIEF-V2.md).
+Use [the approved rules and four-role pilot](requirements/BUSINESS_RULES.md) for the client decision release.
 
 ## Production setup
 
@@ -18,16 +18,16 @@ For shared client workflows and optional settings, see [Sales Rep brief v2](BRIE
 
 ## Choose a workspace
 
-[Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use Android Demo 1.3 for the printer layouts. Earlier builds target the retired training address.
+[Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use the matching training APK for the printer layouts. Earlier builds target the retired training address.
 
-Managers can open **Attendance → View attendance** to see Sri Lanka times, elapsed hours, optional photos and separate Google Maps links. Select a photo to enlarge it. Active time runs to the last dashboard refresh. Hours include breaks. Keep employee photos private. A missing photo does not invalidate attendance.
+Managers can open **Attendance → View attendance** to review the duty times and available evidence. Selfies and automatic location are mandatory at both ends of a new duty. Historical records and evidence beyond retention may lack photos. Keep employee details private.
 
 **Try a sample route** opens Kandy North with four fictional shops and simulated evidence. Changes stay in this browser or WebView. **Sign in** uses the isolated ERP training site with two customers, a five-item training catalogue and one vehicle. Do not enter live customer information. Do not use an existing ERPNext administrator password here.
 
 ## Download and sell offline
 
 - Sign in online on an approved device. Wait for the first download before leaving coverage. Open **Customers** to find assigned shops by name, phone or email. Each profile includes the available contact details and prior invoices, including fully paid ones. The app retains the original quantities, discounts, free issues and ERP balances. Credit balances do not appear as money to collect.
-- The catalogue includes enabled ERP sales items beyond the van allocation. Use the product search even when a price or quantity is missing. Only supported, priced goods in the assigned van can be sold or issued free. Refresh after the warehouse finishes loading. During a shift, sync pending records first, finish or clear any draft, then tap sync again to request a fresh download. If vehicle stock differs, stop and reconcile it with the warehouse.
+- Search or scan eligible, priced products. Review the projected balance when stock is short. With negative stock enabled, continue selling eligible goods. ERP batch, serial and valuation controls still apply. If posting is held, keep the transaction and ask the supervisor to resolve it before retrying.
 - To discount one item, add the paid quantity in **Sell**, select **Add discount** and choose **Percent** or **LKR per piece**. Enter up to two decimal places. Switching modes replaces the earlier discount. A paid piece must still cost at least one cent. The company setting limits both modes.
 - To give stock away, tick **Free issue** and set the free quantity separately. Leave the paid quantity at zero for a giveaway. Paid and free pieces share the available stock. A free-only invoice requires no payment. On return, choose the correct paid or free row. Only the paid row can create a monetary credit.
 - For practice, open **Try a sample route**, check in, choose Hilltop Salon and add two N045 pieces at LKR 450 each. A 10% discount produces LKR 810. Switching to LKR 12.50 per piece produces LKR 875. Add one free N045. The total stays LKR 875 and the van quantity drops by three on confirmation. For earlier sales, open Rose Studio and select TRAINING-INV-001.
@@ -35,22 +35,22 @@ Managers can open **Attendance → View attendance** to see Sri Lanka times, ela
 ## Salesperson
 
 1. On the designated Android device, sign in online using your pilot seller account. The first request creates a pending registration. Have the manager approve it from a separate browser. Sign in again, confirm your assignment, check prices and count the stock. Use the same device for all later work.
-2. From **Home**, select **Check in**. Confirm quantities and capture GPS. Selfies are optional at check-in and check-out. Android may ask you to choose the front camera. Report any incorrect opening balance before starting the day.
+2. Use **Check in**, verify opening quantities and take the mandatory selfie. The app captures location automatically. Enable precise location if needed. A count difference goes to management. Request a mid-duty route change from the supervisor. Give a reason when visiting out of sequence.
 3. In **Customers**, **New sale** or **Collections**, choose an **Area** to narrow the customer list, then search within it. **All areas** clears the area filter. The filter works offline. It uses the city on the primary ERPNext address when available. Otherwise it uses the locality after the last spaced dash in imported names such as **Shop - Kandy**. Customers without either value appear under **Area not set**. In **Customers**, search a stop, inspect outstanding invoices and open directions. Record shop visits with a time, photo, position and outcome. A new shop needs a unique phone, name, address, picture and GPS pin. Capture it at the entrance and check the Google Maps link when online. New customers start with no credit allowance.
-4. In **Sell**, choose a customer. Search, scan or filter products and set whole pack quantities. Review the invoice, select cash, credit or mixed settlement, and confirm once. An unfinished sale appears on **Home** as **Continue open sale**. Use the saved draft for interrupted work. Print from the saved invoice, then select **Record visit outcome** if the stop has no visit yet. Lists show the first part of a provisional reference. Open the invoice for the full value. A provisional reference remains linked to the ERP invoice after sync.
-5. From **Collections**, choose the customer and allocate the amount across outstanding invoices. Record unallocated advances only under the applicable company policy. Attach transfer evidence or both cheque faces with bank, branch, number and date. Pending evidence does not settle an invoice. Print the collection receipt as needed.
-6. Use invoice history to return eligible goods. Choose the reason, item, quantity and condition. Photograph damage. Good returns can replenish saleable stock. Damaged returns go to separate inspection inventory.
-7. Before **Check out**, review total sales, cash, pending events and the van count. Declare the actual handover, record a reason for differences and capture closing evidence. A form's button stays grey until everything listed under **Still needed** is complete. Reconnect and verify the queue drains. Compare ERP references and physical handover with a manager.
+4. In **Sell**, select an outlet and add pieces or cases. Review pricing and any stock warnings. Request approval for an exceptional discount or overdue credit. A credit-limit warning alone permits an otherwise eligible online sale. Use cash where credit is unavailable. Wait for ERP confirmation before treating a transaction as final.
+5. Under **Collections**, accept cash, bank transfers or cheques. Review the oldest-first allocation and adjust as needed. Record advances against the customer even without an invoice. Attach transfer proof or both faces of a cheque. A received cheque lowers the operational due amount pending finance clearance.
+6. Request a credit note, replacement or eligible refund in invoice history. For an unlinked return obtain management approval. Damage and expiry photos are optional. Inspection must precede restocking, and damaged and expired goods stay separate from saleable stock.
+7. Check out with a selfie and automatic GPS. Declare actual cash and explain any difference. The closing count is optional. Read the pending-work warning before closing. Reconnect, check the queue and compare references with the office. Never delete data to resolve an upload.
 8. When a print fails, check pairing, paper width and battery and reprint the saved document. Do not make a second sale. For an unsent event, keep the device intact, correct the cause with a supervisor and retry the same UUID. Never clear application data, uninstall or create a replacement invoice to clear a pending record.
 
 ## Management
 
 Use a desktop or tablet browser with the manager pilot account. Under **Devices**, search the pending seller, review the device identifier and confirm it directly with the operator before approval. For an incorrectly revoked device, verify the same physical device and user, review unsynced work, then select **Re-approve** and confirm. Only one device can be active per seller. Never restore a lost device. Leave the revoked test registration revoked. The pilot account combines manager, warehouse and accounts roles for testing. Production should have independent staff with the minimum roles needed.
-
+Open **Business settings** to review limits, report delivery and templates. Use **Approval centre** for decisions, history and evidence. In management reports select a business period and export Excel or PDF. Confirm ERP totals before relying on a local estimate.
 - Use the time selector for sales, conversion and route performance. Search, sort, page through records and open **Review** for details. Export the filtered rows to CSV for a spreadsheet. Print the displayed report. Visit locations open individually in maps.
 - Before loading or unloading a van, confirm all devices are online, closed and synchronized. In **Van stock**, review the SKU, choose the transfer direction and quantity and verify the resulting Stock Entry. If the response is interrupted, keep the page open and retry the same transfer. Verify ERP history before starting a new request.
-- **Collections** permits authorized verification of transfers and cheque transitions. A pre-clearance bounce has no Payment Entry to reverse. Escalate post-clearance disputes to accounts. Never mark an unverified receipt as cleared.
-- Review **Settlements** against counted goods and cash. Have a manager recount, explain and approve a genuine physical difference. The correction creates Stock Reconciliation. Resolve cash differences with accounts. Do not directly edit inventory balances.
+- **Collections** provides finance verification, cheque transitions, unique transfer matching, customer advances and allocation history. Accounts can record a bounce and independently review a credit hold. Do not clear unverified evidence.
+- Review physical discrepancies and cash handover independently. Use the approval history to check for prior decisions. Restricted stock posting requires the existing authorised identity. Do not edit stock ledgers directly.
 - A failed posting remains on the device. The management dashboard includes committed receipts only. Preserve the UUID and check ERPNext before manual correction. If a device is lost, revoke it immediately and reconcile with the last server acknowledgement.
 
 ## Invoice and receipt printers
@@ -71,7 +71,7 @@ before removing access. Refresh options if another manager changed an assignment
 
 At morning check-in, choose today's route. Connect to load a different area.
 Only the cached route can be used offline. Finish drafts and sync pending events
-before switching. The selected route stays fixed through checkout. A salesperson
+before switching. A mid-duty change requires supervisor approval. A salesperson
 with one route can check in without choosing. After a manager changes the list,
 sync before checking in. Upgrade older mobile clients before enabling multiple routes.
 

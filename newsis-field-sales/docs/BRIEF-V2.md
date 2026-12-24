@@ -1,5 +1,7 @@
 # NEWSIS Sales Rep App · Developer Brief v2
 
+Historical implementation notes. The [client decisions](requirements/CLIENT_DECISIONS.md) and [current operating rules](requirements/BUSINESS_RULES.md) supersede the settings and behaviour described below.
+
 This implementation extends the existing browser portal and Capacitor Android app. The Android package remains a training build. Publishing a web release does not distribute an APK. The existing registered device ID, account isolation, encrypted local database, pending UUIDs and approval checks remain in place.
 
 ## Using the updated screens

@@ -13,7 +13,7 @@ Start with the [guide for your job](user-guide/roles/README.md). If you are help
 | Storefront, account recovery and saved products | [Shop on NEWSIS.lk](user-guide/03-storefront/README.md) |
 | Commerce guides and permissions | [Access and invitations](user-guide/02-user-management/README.md) |
 | Pack units and catalogue publication | [Product checklist](user-guide/04-product-management/README.md) |
-| Field Sales 1.2 and Frappe app 0.3.0 | [Check your workspace](user-guide/15-field-sales/README.md) |
+| Field Sales 1.6 and Frappe app 0.4.0 (pilot candidate) | [Check your workspace](user-guide/15-field-sales/README.md) |
 | Checkout stock checks and finance review | [Order processing](user-guide/08-order-management/README.md) and [cash matching](user-guide/09-payment-management/README.md) |
 | Automatic delivery from main | [Release and recovery](user-guide/18-maintenance-and-backup/README.md) |
 
