@@ -95,6 +95,7 @@ it('refreshes contacts, full catalogue and history on a settled shift without du
   await store.sync()
   const downloaded = sample(true)
   downloaded.products[0].stock = 17
+  downloaded.customers[0].area = 'New Town'
   downloaded.customers[0].email = 'updated@example.com'
   downloaded.customers[0].outstanding = 30000
   downloaded.invoices.push({
@@ -108,6 +109,7 @@ it('refreshes contacts, full catalogue and history on a settled shift without du
   const { state } = latest()
   expect(state.sessionId).toBeTruthy()
   expect(state.products).toHaveLength(4)
+  expect(state.customers[0].area).toBe('New Town')
   expect(state.customers[0].email).toBe('updated@example.com')
   expect(state.invoices.map((i) => i.id)).toEqual(['TRAINING-INV-001', sale.id])
   expect(state.invoices[1].reference).toBe('INV-1')
@@ -167,4 +169,21 @@ it('locks a selected route while the day is open or its checkout is pending',asy
   await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
   await store.dispatch('checkout',{...point,cash:0,remark:''})
   await expect(store.chooseRoute('Kandy North')).rejects.toThrow()
+})
+
+it('restores areas only for the original demo shops in an older saved route', async () => {
+  const { latest } = await route()
+  const state = structuredClone(latest().state)
+  for (const shop of state.customers) delete shop.area
+  state.customers.push({ ...state.customers[0], id: 'offline-shop' })
+  vi.mocked(loadBrowser).mockResolvedValueOnce({ version: 3, state: JSON.stringify(state), queue: [] })
+  let restored: Snapshot
+  const demo = new FieldStore(
+    { user: state.user, roles: [], deviceId: state.deviceId, demo: true, expiresAt: Date.now() + 50000 },
+    (snapshot) => { restored = snapshot },
+  )
+  await demo.initialize()
+  expect(restored!.state.customers[0].area).toBe('Katugastota')
+  expect(restored!.state.customers.at(-1)?.area).toBeUndefined()
+  demo.stop()
 })

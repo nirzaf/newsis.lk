@@ -257,3 +257,29 @@ test('a rep can find the contact and view assigned past invoices offline', async
   await expect(page.getByText('10% off')).toBeVisible()
   await expect(page.getByText('LKR 810.00').first()).toBeVisible()
 })
+
+test('offline customer area works in the directory, new sale and collections', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await demo(page)
+  await button(page, /^Check in$/).click()
+  await attendance(page)
+  await context.setOffline(true)
+  try {
+    for (const tab of [/^Customers$/, /^Sell$/, /^Collections$/]) {
+      await button(page, tab).click()
+      const area = page.getByRole('combobox', { name: 'Area' })
+      await area.selectOption({ label: 'Kandy' })
+      await expect(button(page, /Lakeview Stores/)).toBeVisible()
+      await expect(button(page, /Hilltop Salon/)).toHaveCount(0)
+      await responsive(page)
+      await page.getByRole('searchbox').fill('Hilltop')
+      await expect(page.getByText(/No customers match|No matching customers/)).toBeVisible()
+      await area.selectOption({ label: 'All areas' })
+      await button(page, /Hilltop Salon/).click()
+      await expect(area).toHaveCount(0)
+      await expect(page.getByText('Hilltop Salon').first()).toBeVisible()
+    }
+  } finally {
+    await context.setOffline(false)
+  }
+})

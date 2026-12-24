@@ -25,16 +25,15 @@ import {
 	invoiceStatus,
 	cents,
 	Empty,
-	Find,
 	labels,
 	Lock,
-	matching,
 	money,
 	Row,
 	sessionTotals,
 	shortRef,
 	Submit,
 	Title,
+	useCustomerSearch,
 	useDesk,
 	when,
 } from "./desk";
@@ -462,12 +461,12 @@ export function Attendance() {
 
 export function Directory() {
 	const { state, go } = useDesk();
-	const [search, setSearch] = useState("");
+	const { controls, found } = useCustomerSearch("Search name, phone or address");
 	const [filter, setFilter] = useState<
 		"Route order" | "Not visited" | "Outstanding" | "A–Z"
 	>("Route order");
 	const { visited } = sessionTotals(state);
-	const matches = matching(state.customers, search).filter((c) =>
+	const matches = found.filter((c) =>
 		filter === "Not visited"
 			? !visited.has(c.id)
 			: filter === "Outstanding"
@@ -493,11 +492,7 @@ export function Directory() {
 				Customers
 			</Title>
 			<div className="nf-stack">
-				<Find
-					label="Search name, phone or address"
-					value={search}
-					change={setSearch}
-				/>
+				{controls}
 				<Chips
 					label="Filter customers"
 					value={filter}
@@ -507,12 +502,12 @@ export function Directory() {
 						{
 							value: "Not visited",
 							label: "Not visited",
-							count: state.customers.filter((c) => !visited.has(c.id)).length,
+							count: found.filter((c) => !visited.has(c.id)).length,
 						},
 						{
 							value: "Outstanding",
 							label: "Outstanding",
-							count: state.customers.filter((c) => c.outstanding > 0).length,
+							count: found.filter((c) => c.outstanding > 0).length,
 						},
 						{ value: "A–Z", label: "A–Z" },
 					]}

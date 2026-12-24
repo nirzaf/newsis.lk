@@ -521,6 +521,11 @@
 	color: var(--muted);
 	opacity: 0.91;
 }
+.nf .nf-area {
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 0.75rem;
+}
 .nf .nf-search {
 	position: relative;
 }

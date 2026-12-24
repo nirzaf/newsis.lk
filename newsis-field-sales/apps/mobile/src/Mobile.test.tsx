@@ -286,3 +286,31 @@ it("resumes an open sale from Home and offers the visit after a new invoice", as
 	click(/Hilltop Salon/);
 	expect(screen.queryByText("Record visit outcome")).toBeNull();
 });
+
+it("groups city variants, keeps old records accessible and filters counts by area", () => {
+	mount(true, ({ customers }) => {
+		customers[0].area = "  New   Town ";
+		customers[1].area = "NEW town";
+		customers[1].outstanding = 100;
+		delete customers[2].area;
+		customers[2].address = "New Town Road";
+		customers[2].outstanding = 200;
+		customers[3].area = " ";
+	});
+	click(/^Customers$/);
+	const area = screen.getByRole("combobox", { name: "Area" });
+	expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+		"All areas",
+		"Area not set",
+		"New Town",
+	]);
+	fireEvent.change(area, { target: { value: "city:new town" } });
+	expect(button(/^Not visited\s*2$/)).toBeTruthy();
+	click(/^Outstanding\s*1$/);
+	expect(button(/Lakeview/)).toBeTruthy();
+	expect(screen.queryByText("Hilltop Salon")).toBeNull();
+	expect(screen.queryByText("Greenleaf Pharmacy")).toBeNull();
+	fireEvent.change(area, { target: { value: "city:" } });
+	expect(button(/Greenleaf Pharmacy/)).toBeTruthy();
+	expect(screen.queryByText("Lakeview Stores")).toBeNull();
+});

@@ -321,6 +321,7 @@ def customers(ctx, full):
                 or person.mobile_no
                 or "",
                 address=formatted or stop.address or "",
+                area=(address.city or "").strip(),
             )
         if stop.lat or stop.lng:
             entry.update(latitude=stop.lat, longitude=stop.lng)
