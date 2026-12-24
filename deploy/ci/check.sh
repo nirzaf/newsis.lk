@@ -4,6 +4,8 @@ shellcheck deploy/ci/*.sh
 python3 -m compileall -q qts-sync newsis_sidebar apps/mail deploy/ci
 python3 -B -m unittest discover -s deploy/ci -v
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_pack_units.py
+python3 -B -m unittest discover -s newsis_sidebar/tests -p test_stock_approval.py
+node --check newsis_sidebar/newsis_sidebar/public/js/stock-approval.js
 node qts-sync/test-uom.mjs
 node --check qts-sync/p0-fixture.cjs
 SYNC_DB_PASSWORD=ci docker compose -f qts-sync/compose.yaml config --quiet

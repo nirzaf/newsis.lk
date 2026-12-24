@@ -17,6 +17,16 @@
 2. For a genuine count discrepancy, freeze movements during the count. In **Inventory → Stock Reconciliation** select the company, effective date and time, item and exact warehouse. Enter the **counted balance**, valuation and required adjustment details. Obtain approval for any difference before submission.
 3. Example. The ledger says 18 packs. A recount finds 16. Enter **16** as the closing quantity, never minus two. Verify the resulting movement of two packs and its accounting impact.
 
+## Approve a manual stock change
+
+1. Save the **Stock Entry** or **Stock Reconciliation** draft and check every warehouse. Select **Submit**. Cancelling a posted voucher needs a separate approval.
+2. Give the global administrator the document number and approval reference shown on screen. The administrator receives the request by email and checks the person, company, action, products and proposed quantities. If anything looks wrong, withhold the code and investigate.
+3. If approved, obtain the six-digit code privately from the administrator. Enter it in the dialog and confirm. The code lasts ten minutes. After five incorrect entries, request another code. **Resend code** is available after one minute and replaces the previous code.
+4. If the draft or stock balance changes, reload the document, check the quantities again and request fresh approval. If the connection drops, check the voucher status and **Stock Ledger** before retrying.
+5. After posting, the administrator receives a receipt with the actual quantities before and after, the change per item and warehouse, who posted it, the time, the ERP posting date and the approval reference.
+
+You still need normal ERPNext posting rights. Use a saved **Stock Reconciliation** for opening counts. An item shortcut that tries to post immediately cannot complete the approval. The designated administrator and built-in Administrator can post directly and receive the same audit trail. Sales invoices, deliveries, purchase receipts and controlled Field Sales vehicle allocations keep their existing workflows.
+
 ## Why the shop can show less
 
 Only **FINISHED GOODS STORES - NCH** supplies web stock. Similarly named warehouses, raw materials, work in progress, lorries and damaged goods are excluded. Missing stock records give zero. The bridge compares explicit reservations with adjusted sales and production commitments, subtracts the larger, rounds down and never advertises a negative quantity. It accounts for overlapping order reservations.

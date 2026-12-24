@@ -157,7 +157,17 @@ def submit(dt, **fields):
         dt in ("Sales Invoice", "Payment Entry", "Stock Entry", "Stock Reconciliation")
     )
     doc = insert(dt, **fields)
-    doc.submit()
+    # The warehouse service has already checked the load or approved transfer.
+    # Identify only this in-memory voucher, never a caller-provided document flag.
+    if dt == "Stock Entry" and fields.get("stock_entry_type") == "Material Transfer":
+        previous = frappe.flags.get("newsis_vehicle_transfer")
+        frappe.flags.newsis_vehicle_transfer = doc
+        try:
+            doc.submit()
+        finally:
+            frappe.flags.newsis_vehicle_transfer = previous
+    else:
+        doc.submit()
     return doc
 
 
