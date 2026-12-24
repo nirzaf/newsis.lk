@@ -19,7 +19,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
    return out
  }
  const [items,prices,bins,wh,pl]=await Promise.all([
-   erp('Item','name item_name description stock_uom item_group disabled is_stock_item is_sales_item has_variants variant_of image attributes.attribute attributes.attribute_value custom_qts_handle custom_qts_gender custom_qts_benefits custom_qts_ingredients custom_qts_usage custom_qts_marketing custom_qts_daraz'),
+   erp('Item','name item_name description stock_uom item_group disabled is_stock_item is_sales_item allow_negative_stock has_variants variant_of image attributes.attribute attributes.attribute_value custom_qts_handle custom_qts_gender custom_qts_benefits custom_qts_ingredients custom_qts_usage custom_qts_marketing custom_qts_daraz'),
    erp('Item Price','name item_code currency price_list uom price_list_rate valid_from valid_upto customer batch_no packing_unit',{price_list:'RETAIL'}),
    erp('Bin','name item_code warehouse actual_qty reserved_qty reserved_stock reserved_qty_for_production reserved_qty_for_sub_contract reserved_qty_for_production_plan',{warehouse}),
    erp('Warehouse','name',{name:warehouse,disabled:0,is_group:0}),
@@ -40,7 +40,12 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
  if(!loc)loc=(await write('stock-locations',{name:warehouse})).stock_location
  if(!loc.sales_channels?.some(c=>c.id===channel))await write('stock-locations/'+loc.id+'/sales-channels',{add:[channel]})
  if(!store.default_location_id)await write('stores/'+store.id,{default_location_id:loc.id})
- const stock=async(v,qty,active=false)=>{
+ // A discontinued size must not stay on sale because it was once made to order.
+ const retire=async(p,v)=>{
+   if(v.allow_backorder)await write('products/'+p.id+'/variants/'+v.id,{allow_backorder:false})
+   await stock(v,0)
+ }
+ const stock=async(v,qty,active=false,madeToOrder=false)=>{
    const link=one(v.inventory_items,v.sku+' inventory link')
    if(+link.required_quantity!==1)throw Error('Unexpected inventory multiplier')
    let inv=inventory.find(x=>x.id===link.inventory_item_id)
@@ -55,7 +60,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
    }
    if(!level||+level.stocked_quantity!==qty){
      await checkStock()
-     if(level&&qty<+level.reserved_quantity)throw Error(v.sku+' ERP availability below QTS reservations')
+     if(!madeToOrder&&level&&qty<+level.reserved_quantity)throw Error(v.sku+' ERP availability below QTS reservations')
      await write('inventory-items/'+inv.id+'/location-levels'+(level?'/'+loc.id:''),level?{stocked_quantity:qty}:{location_id:loc.id,stocked_quantity:qty})
      stats.stock++
    }
@@ -76,13 +81,15 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
      const enabled=checkSku(t,v)
      if(enabled&&price===null)stats.issues.push('Missing or ambiguous RETAIL price '+v.name)
      const qty=enabled&&price!==null?available(bins.find(x=>x.item_code===v.name)):0
-     return {sku:v.name,size:v.attribute_value,price,qty,enabled,url:photo(v.image||t.image),link:v.custom_qts_daraz||'',itemName:v.item_name}
+     // ERPNext decides per item whether it can be sold before it is made.
+     const madeToOrder=enabled&&price!==null&&!!v.allow_negative_stock
+     return {sku:v.name,size:v.attribute_value,price,qty,enabled,madeToOrder,url:photo(v.image||t.image),link:v.custom_qts_daraz||'',itemName:v.item_name}
    })
    const good=desired.filter(v=>v.enabled&&v.price!==null)
    if(!p&&!good.length)continue
    if(p&&!mapped&&!p.metadata?.erp_template&&!p.variants.some(q=>desired.some(v=>v.sku===q.sku)))throw Error('Existing product is unrelated')
    if(!good.length&&p.status!=='draft')await write('products/'+p.id,{status:'draft'})
-   for(const old of p?.variants||[])if(!desired.some(v=>v.sku===old.sku))await stock(old,0)
+   for(const old of p?.variants||[])if(!desired.some(v=>v.sku===old.sku))await retire(p,old)
    if(!desired.length)continue
    const catHandle=slug(t.item_group)
    let cat=categories.find(c=>c.handle===catHandle)
@@ -93,7 +100,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
    const base={title:t.item_name,description:t.description||'',handle,thumbnail:photo(t.image)||desired[0].url}
    const urls=[...new Set([base.thumbnail,...desired.map(v=>v.url)].filter(Boolean))]
    const refresh=async()=>p=(await admin('products/'+p.id+'?fields='+encodeURIComponent(fields))).product
-   const createVariant=v=>({title:v.size,sku:v.sku,manage_inventory:true,allow_backorder:false,options:{Size:v.size},prices:[{currency_code:'lkr',amount:v.price}]})
+   const createVariant=v=>({title:v.size,sku:v.sku,manage_inventory:true,allow_backorder:v.madeToOrder,options:{Size:v.size},prices:[{currency_code:'lkr',amount:v.price}]})
    if(!p){
      const profile=one(shipping.filter(x=>x.type==='default'),'default shipping profile')
      p=(await write('products',{...base,status:'draft',metadata:{erp_template:t.name},categories:[{id:cat.id}],images:urls.map(url=>({url})),sales_channels:[{id:channel}],shipping_profile_id:profile.id,
@@ -129,7 +136,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
      x=one(p.variants.filter(x=>x.sku===v.sku),v.sku)
     }
     const path=route+'/variants/'+x.id
-    const update:any=delta(x,{title:v.size,thumbnail:v.url,manage_inventory:true,allow_backorder:false,
+    const update:any=delta(x,{title:v.size,thumbnail:v.url,manage_inventory:true,allow_backorder:v.madeToOrder,
      metadata:{...x.metadata,erp_item_code:v.sku,item_name:v.itemName,size:v.size,darazLink:v.link,image:v.url}})
     if(!x.options.some(o=>o.value===v.size))update.options={Size:v.size}
     const standard=x.prices.filter(activePrice)
@@ -141,7 +148,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
     if(Object.keys(update).length)await write(path,update)
     const img=p.images.find(i=>i.url===v.url)
     if(img&&!x.images.some(i=>i.id===img.id))await write(path+'/images/batch',{add:[img.id],remove:x.images.filter(i=>p.images.some(pi=>pi.id===i.id)).map(i=>i.id)})
-    const {id:inv,qty}=await stock(x,v.qty,v.enabled&&v.price!==null)
+    const {id:inv,qty}=await stock(x,v.qty,v.enabled&&v.price!==null,v.madeToOrder)
     await db.query(`insert into mappings(sku,template,product_id,variant_id,inventory_id,qty,price,last_seen)
      values($1,$2,$3,$4,$5,$6,$7,now()) on conflict(sku) do update set template=excluded.template,product_id=excluded.product_id,variant_id=excluded.variant_id,inventory_id=excluded.inventory_id,qty=excluded.qty,price=excluded.price,last_seen=now()`,
       [v.sku,t.name,p.id,x.id,inv,qty,v.price])
@@ -153,7 +160,7 @@ export async function reconcile(db,runId,projection=null,checkStock=async()=>{})
  }
  for(const p of products.filter(p=>p.metadata?.erp_template&&!templates.some(t=>t.name===p.metadata.erp_template))){
    if(p.status!=='draft')await write('products/'+p.id,{status:'draft'})
-   for(const v of p.variants)await stock(v,0)
+   for(const v of p.variants)await retire(p,v)
  }
  return stats
 }

@@ -47,10 +47,17 @@ def reserve(queue, request, release=False):
             if value and other.decode() != key:
                 held.update(json.loads(value)["lines"])
         for sku in sorted(needed):
-            if not frappe.db.exists(
-                "Item", dict(name=sku, disabled=0, is_sales_item=1, is_stock_item=1)
-            ):
+            item = frappe.db.get_value(
+                "Item",
+                dict(name=sku, disabled=0, is_sales_item=1, is_stock_item=1),
+                ["name", "allow_negative_stock"],
+                as_dict=True,
+            )
+            if not item:
                 return 409
+            # ERPNext lets this item go below zero, because it is made to order.
+            if item.allow_negative_stock:
+                continue
             row = frappe.db.get_value(
                 "Bin",
                 {"warehouse": WAREHOUSE, "item_code": sku},

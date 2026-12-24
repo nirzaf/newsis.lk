@@ -3,6 +3,14 @@ set -euo pipefail
 docker build -t newsis-bridge:ci qts-sync
 docker run --rm --network none newsis-bridge:ci node --import tsx -e 'import("./policy.ts")'
 bash deploy/ci/test-bridge.sh
+keys=$(mktemp -d)
+echo '{}' > "$keys/images.json"
+echo '{"api_key":"fixture","api_secret":"fixture"}' > "$keys/erp"
+echo fixture > "$keys/qts"
+chmod 755 "$keys" && chmod 644 "$keys"/*
+docker run --rm --network none -v "$keys:/run/qts:ro" -v "$PWD/qts-sync/test-made-to-order.mjs:/app/test-made-to-order.mjs:ro" \
+  newsis-bridge:ci node --import tsx test-made-to-order.mjs
+rm -rf "$keys"
 docker build -t newsis-backend:ci apps/backend
 docker run --rm --network none -w /app newsis-backend:ci node_modules/.bin/tsc --noEmit
 # Exercise the cron parser interface used by Medusa's scheduler.
