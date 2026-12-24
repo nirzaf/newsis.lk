@@ -123,10 +123,11 @@ def correct(manager, session, reason):
         "A newer session requires review",
     )
     variance = json.loads(row.variance)
-    stock = inventory(day.warehouse, True)
+    stock = inventory(day.warehouse, True, physical=True)
     require(
         variance and stock == json.loads(row.expected_stock), "Recount vehicle stock"
     )
+    available = inventory(day.warehouse, True)
     lines = []
     for sku, delta in variance.items():
         b = frappe.db.get_value(
@@ -136,7 +137,10 @@ def correct(manager, session, reason):
             as_dict=True,
         )
         require(
-            b and b.actual_qty == stock[sku] and b.valuation_rate > 0,
+            b
+            and b.actual_qty == stock[sku]
+            and b.valuation_rate > 0
+            and available.get(sku) == stock[sku],
             "Stock is reserved or valuation is missing",
         )
         lines.append(
@@ -158,7 +162,7 @@ def correct(manager, session, reason):
     )
     require(
         all(
-            inventory(day.warehouse)[sku] == stock[sku] + delta
+            inventory(day.warehouse, physical=True)[sku] == stock[sku] + delta
             for sku, delta in variance.items()
         )
     )
@@ -172,3 +176,117 @@ def correct(manager, session, reason):
     )
     row.save(ignore_permissions=True)
     return doc.name
+
+
+@frappe.whitelist(methods=["POST"])
+def request_transfer(
+    id: str,
+    source: str,
+    destination: str,
+    sku: str,
+    qty: int,
+    reason: str,
+    deviceId: str = "",
+):
+    from .install import STOCK, REP
+    from .access import authorized, scope
+    from .approvals import request
+
+    cfg = configuration()
+    authorized(STOCK, REP)
+    if (
+        deviceId
+        or REP in frappe.get_roles(frappe.session.user)
+        and frappe.session.user != "Administrator"
+    ):
+        require(scope(deviceId).warehouse == source)
+    else:
+        authorized(STOCK)
+    check_vehicle(cfg, text(source))
+    check_vehicle(cfg, text(destination))
+    require(source != destination)
+    return request(
+        "stock_transfer",
+        source,
+        text(reason, 400),
+        dict(
+            source=source,
+            destination=destination,
+            sku=text(sku),
+            qty=integer(qty, 1, 100000),
+        ),
+        key=identity(id),
+    )
+
+
+def decide(row, approved, reason):
+    if not approved:
+        return ""
+    data = json.loads(row.data)
+    if row.kind == "stock_discrepancy":
+        if data.get("opening"):
+            # Acknowledge the variance. A later physical reconciliation needs current balances.
+            return (
+                "Opening discrepancy reviewed. Recount at handover before adjustment."
+            )
+        from .access import authorized
+        from .install import MANAGER
+
+        return correct(
+            authorized(MANAGER, restricted=True),
+            row.subject,
+            reason or "Approved closing count",
+        )
+    if row.kind == "cash_handover":
+        receipt = frappe.get_doc("Field Sales Settlement", row.subject, for_update=True)
+        require(receipt.agent == row.requester and not receipt.cash_confirmed_by)
+        require(
+            not receipt.difference or reason,
+            "Explain the cash difference before confirmation",
+        )
+        receipt.cash_confirmed_by = frappe.session.user
+        receipt.cash_confirmed_at = frappe.utils.now_datetime()
+        receipt.save(ignore_permissions=True)
+        return receipt.name
+    require(row.kind == "stock_transfer")
+    cfg = configuration()
+    source, target, sku, qty = (
+        data["source"],
+        data["destination"],
+        data["sku"],
+        integer(data["qty"], 1, 100000),
+    )
+    require(source != target)
+    if frappe.db.exists("Mobile Sync Transaction", row.name):
+        require(
+            frappe.db.exists(
+                "Vehicle Assignment",
+                dict(agent=row.requester, warehouse=source, enabled=1),
+            ),
+            "Vehicle assignment has changed. Request the transfer again.",
+        )
+    for vehicle in sorted([source, target]):
+        idle(cfg, vehicle)
+    require(
+        inventory(source, True).get(sku, 0) >= qty,
+        "Insufficient free stock for transfer",
+    )
+    require(
+        frappe.db.exists(
+            "Item",
+            dict(
+                name=sku,
+                is_stock_item=1,
+                disabled=0,
+                has_batch_no=0,
+                has_serial_no=0,
+                stock_uom=["in", ["Pcs", "Nos"]],
+            ),
+        )
+    )
+    return submit(
+        "Stock Entry",
+        company=cfg.company,
+        stock_entry_type="Material Transfer",
+        items=[dict(item_code=sku, qty=qty, s_warehouse=source, t_warehouse=target)],
+    ).name

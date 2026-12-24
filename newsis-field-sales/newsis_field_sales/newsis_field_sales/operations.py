@@ -15,20 +15,40 @@ from .access import (
 from .catalog import inventory
 
 
+def vehicle_transfer(ctx, p, record):
+    from .stock import request_transfer
+
+    return request_transfer(
+        record.name,
+        ctx.warehouse,
+        text(p.get("destination")),
+        text(p.get("sku")),
+        integer(p.get("qty"), 1, 100000),
+        text(p.get("reason"), 400),
+        ctx.device,
+    )
+
+
 def checkin(ctx, p, record):
     from .tour import record_attendance
 
     gps(p)
     record_attendance(ctx, p, record)
     frappe.get_doc("Warehouse", ctx.warehouse, for_update=True)
-    opening = inventory(ctx.warehouse, True)
+    opening = inventory(ctx.warehouse, True, physical=True)
+    counts = p.get("stock")
     require(
-        isinstance(p.get("stock"), dict)
-        and all(integer(i) >= 0 for i in p["stock"].values())
-        and {sku: q for sku, q in opening.items() if q}
-        == {sku: q for sku, q in p["stock"].items() if q},
-        "Opening stock differs from the vehicle",
+        isinstance(counts, dict)
+        and all(integer(q) >= 0 for q in counts.values())
+        and all(sku in counts for sku, q in opening.items() if q)
+        and all(sku in opening or q == 0 for sku, q in counts.items()),
+        "Verify each vehicle stock quantity",
     )
+    delta = {
+        sku: counts.get(sku, 0) - q
+        for sku, q in opening.items()
+        if counts.get(sku, 0) != q
+    }
     day = insert(
         "Field Sales Session",
         session_id=record.session_id,
@@ -41,9 +61,20 @@ def checkin(ctx, p, record):
         active_vehicle=ctx.warehouse,
         active_agent=ctx.user,
         opening=frappe.as_json(opening),
+        hr_employee=frappe.db.get_value("Route Assignment", ctx.user, "employee"),
+        hr_sync="Pending",
     )
-    if p.get("photo") not in (None, ""):
-        photo(p["photo"], day, "checkin")
+    photo(p.get("photo"), day, "checkin")
+    if delta:
+        from .approvals import request
+
+        request(
+            "stock_discrepancy",
+            day.name,
+            "Opening stock difference. Review before any correction.",
+            {"opening": True, "variance": delta},
+            key=record.name,
+        )
     return day.name
 
 
@@ -69,19 +100,19 @@ def checkout(ctx, p, record):
     gps(p)
     day = active_session(ctx, record)
     record_attendance(ctx, p, record, started_at=day.started_at)
-    stock = inventory(ctx.warehouse, True)
-    counts = p.get("stock")
+    stock = inventory(ctx.warehouse, True, physical=True)
+    counts = p.get("stock") or {}
     require(
         isinstance(counts, dict)
         and all(integer(q) >= 0 for q in counts.values())
-        and all(sku in counts for sku, q in stock.items() if q)
+        and (not counts or all(sku in counts for sku, q in stock.items() if q))
         and all(sku in stock or q == 0 for sku, q in counts.items()),
         "Count all vehicle stock",
     )
     variance = {
         sku: integer(counts[sku]) - qty
         for sku, qty in stock.items()
-        if counts.get(sku, 0) != qty
+        if counts and counts.get(sku, 0) != qty
     }
     cash = integer(p.get("cash"))
     expected = sum(
@@ -104,14 +135,31 @@ def checkout(ctx, p, record):
         state="Review" if variance or cash != expected else "Balanced",
         remark=text(p.get("remark"), 500, True),
     )
-    if p.get("photo") not in (None, ""):
-        photo(p["photo"], day, "checkout")
+    photo(p.get("photo"), day, "checkout")
+    from .approvals import request
+
+    if variance:
+        request(
+            "stock_discrepancy",
+            day.name,
+            "Closing stock difference. Verify the physical count.",
+            dict(variance=variance),
+            key=record.name,
+        )
+    request(
+        "cash_handover",
+        rec.name,
+        f"Declared LKR {cash / 100:,.2f} · Expected LKR {expected / 100:,.2f}",
+        dict(declared=cash, expected=expected),
+    )
+
     day.update(
         dict(
             state="Closed",
             ended_at=record.occurred,
             active_vehicle=None,
             active_agent=None,
+            pending_route=None,
         )
     )
     day.save(ignore_permissions=True)
@@ -137,7 +185,17 @@ def _duplicate_outlet(name, phone, mobile, email):
     # Match older imports with different spacing, prefixes and punctuation.
     sep = "[- ()]*"
     suffixes = [sep.join(n[1:]) for n in {phone, mobile} if n]
-    pattern = "^" + sep + "(0|[+]?94|0094)?" + sep + "(" + "|".join(suffixes) + ")" + sep + "$"
+    pattern = (
+        "^"
+        + sep
+        + "(0|[+]?94|0094)?"
+        + sep
+        + "("
+        + "|".join(suffixes)
+        + ")"
+        + sep
+        + "$"
+    )
     stop = frappe.qb.DocType("Field Route Stop")
     if (
         frappe.qb.from_(stop)
@@ -156,7 +214,9 @@ def _duplicate_outlet(name, phone, mobile, email):
         | contact.mobile_no.regexp(pattern)
     )
     if email:
-        duplicate |= (Lower(shop.email_id) == email.lower()) | (Lower(contact.email_id) == email.lower())
+        duplicate |= (Lower(shop.email_id) == email.lower()) | (
+            Lower(contact.email_id) == email.lower()
+        )
     return bool(
         frappe.qb.from_(shop)
         .left_join(contact)
@@ -171,22 +231,50 @@ def _duplicate_outlet(name, phone, mobile, email):
 def customer(ctx, p, record):
     from .access import consistent
     from .policy import choices, config
+    from . import field_requests
 
+    if "request" in p:
+        return field_requests.submit(ctx, p, record)
     require(
-        p.keys() <= {
-            "id", "name", "phone", "contactName", "mobile", "email", "address",
-            "address2", "town", "category", "channel", "latitude", "longitude",
-            "accuracy", "photo", "creditLimit", "outstanding",
+        p.keys()
+        <= {
+            "id",
+            "name",
+            "phone",
+            "contactName",
+            "mobile",
+            "email",
+            "address",
+            "address2",
+            "town",
+            "category",
+            "channel",
+            "latitude",
+            "longitude",
+            "accuracy",
+            "photo",
+            "creditLimit",
+            "outstanding",
+            "nic",
+            "brNumber",
+            "duplicateReason",
         },
-        "Unsupported outlet fields. NIC and BR collection is disabled",
+        "Unsupported outlet fields",
     )
     lat, lng = gps(
-        dict(latitude=p.get("latitude"), longitude=p.get("longitude"), accuracy=0)
+        dict(
+            latitude=p.get("latitude"),
+            longitude=p.get("longitude"),
+            accuracy=p.get("accuracy", 0),
+        )
     )
     name = " ".join(text(p.get("name")).split())
     phone = _phone(p.get("phone"))
     mobile = _phone(p["mobile"], mobile=True) if "mobile" in p else ""
-    contact_name = text(p["contactName"]) if "contactName" in p else name
+    contact_name = text(p.get("contactName"))
+    options = config()
+    identity = field_requests.identity_fields(p, options.get("identification") is True)
+    review = text(p["duplicateReason"], 500) if "duplicateReason" in p else ""
     email = text(p["email"]) if "email" in p else ""
     if email:
         require(
@@ -196,15 +284,28 @@ def customer(ctx, p, record):
     line1 = text(p.get("address"))
     line2 = text(p["address2"]) if "address2" in p else ""
     masters = {}
-    for field, source in (("town", "towns"), ("category", "categories"), ("channel", "channels")):
+    for field, source in (
+        ("town", "towns"),
+        ("category", "categories"),
+        ("channel", "channels"),
+    ):
         allowed = choices(source)
         if allowed or field in p:
-            consistent(p.get(field) in allowed, "Choose an outlet value from the current master list")
+            consistent(
+                p.get(field) in allowed,
+                "Choose an outlet value from the current master list",
+            )
             masters[field] = p[field]
     town = masters.get("town")
     # Serialize registrations across sellers in this single-company deployment.
     frappe.get_doc("Company", ctx.settings.company, for_update=True)
-    consistent(not _duplicate_outlet(name, phone, mobile, email), "Check for an existing customer")
+    duplicate = field_requests.matched_identity(identity) or _duplicate_outlet(
+        name, phone, mobile, email
+    )
+    consistent(
+        not (duplicate or review) or options.get("duplicateApproval") is True,
+        "Check the existing outlet with management before continuing",
+    )
     customer = insert(
         "Customer",
         customer_name=name,
@@ -212,7 +313,11 @@ def customer(ctx, p, record):
         customer_group=ctx.settings.customer_group,
         territory=ctx.settings.territory,
     )
-    numbers = [dict(phone=phone, is_primary_phone=1, is_primary_mobile_no=int(phone == mobile))]
+    if identity:
+        insert(field_requests.IDENTITY, customer=customer.name, **identity)
+    numbers = [
+        dict(phone=phone, is_primary_phone=1, is_primary_mobile_no=int(phone == mobile))
+    ]
     if mobile and mobile != phone:
         numbers.append(dict(phone=mobile, is_primary_mobile_no=1))
     contact = insert(
@@ -254,11 +359,29 @@ def customer(ctx, p, record):
     photo(p.get("photo"), stop, "shop")
     # Keep the complete registration in ERP for the office. Disabled customers
     # are excluded by both catalogue filtering and every customer_id lookup.
-    if config().get("outletApproval") is True:
+    if duplicate or review or options.get("outletApproval") is True:
+        from .approvals import request
+
         customer.reload()
         customer.disabled = 1
         customer.save(ignore_permissions=True)
         masters["awaitingApproval"] = True
+        warning = (
+            "Possible duplicate outlet"
+            if duplicate or review
+            else "Outlet registration"
+        )
+        request(
+            "duplicate_customer",
+            customer.name,
+            f"{warning} · {ctx.route} · {review or 'Review before activation'}",
+            dict(
+                route=ctx.route,
+                stop=stop.name,
+                revision=field_requests.revision(customer),
+            ),
+            key=record.name,
+        )
     record.customer = customer.name
     record.details = frappe.as_json(dict(latitude=lat, longitude=lng, **masters))
     return customer.name
@@ -271,11 +394,15 @@ def _visit_observations(p):
     if "competitor" in p:
         item = p["competitor"]
         require(
-            config().get("competitor") is True and isinstance(item, dict)
-            and item.keys() == {"product", "price", "stock"},
+            config().get("competitor") is True
+            and isinstance(item, dict)
+            and item.keys() == {"brand", "product", "price", "stock", "promotion"}
+            and p.get("photo"),
             "Check competitor observation settings and fields",
         )
         extra["competitor"] = dict(
+            brand=text(item["brand"]),
+            promotion=text(item["promotion"]),
             product=text(item["product"]),
             price=integer(item["price"], maximum=1_000_000_000),
             stock=integer(item["stock"], maximum=1_000_000_000),
@@ -297,48 +424,128 @@ def _visit_observations(p):
         items = p["displays"]
         require(isinstance(items, list) and 0 < len(items) <= len(allowed))
         checked = [text(item) for item in items]
-        require(len(set(checked)) == len(checked) and set(checked) <= allowed, "Check the merchandising list")
+        require(
+            len(set(checked)) == len(checked) and set(checked) <= allowed,
+            "Check the merchandising list",
+        )
         extra["displays"] = checked
     return extra
 
 
+def _visit_sales(ctx, record, shop):
+    """Snapshot the ERP event IDs for this stop while the shift is locked.
+
+    On mobile the rep can open the visit form *after* printing the receipt.
+    Each departure (including an unsuccessful visit) closes a stop.
+    """
+    departure = timestamp(record.occurred)
+    events = frappe.get_all(
+        "Mobile Sync Transaction",
+        filters=dict(
+            session_id=record.session_id,
+            agent=ctx.user,
+            warehouse=ctx.warehouse,
+            customer=shop,
+            kind=["in", ["sale", "visit"]],
+            state="Synced",
+        ),
+        fields=["name", "occurred", "kind", "source_route"],
+    )
+    previous = None
+    sales = []
+    for event in events:
+        if event.source_route and event.source_route != ctx.route:
+            continue
+        when = timestamp(event.occurred)
+        if when > departure:
+            continue
+        if event.kind == "visit":
+            if previous is None or when > previous:
+                previous = when
+        else:
+            sales.append((when, event.name))
+    return sorted(key for when, key in sales if previous is None or when > previous)
+
+
 def visit(ctx, p, record):
     from .policy import choices
+    from .tour import route_permissions, verify_sequence
 
     require(
-        p.keys() <= {
-            "customerId", "arrival", "outcome", "remark", "latitude", "longitude",
-            "accuracy", "photo", "competitor", "survey", "displays",
+        p.keys()
+        <= {
+            "customerId",
+            "arrival",
+            "outcome",
+            "remark",
+            "latitude",
+            "longitude",
+            "accuracy",
+            "photo",
+            "competitor",
+            "survey",
+            "displays",
+            "sequenceReason",
+            "reasonCode",
         },
         "Unsupported visit fields",
     )
-    shop = customer_id(ctx, p.get("customerId"))
+    key = text(p.get("customerId"))
+    outside = False
+    try:
+        shop = customer_id(ctx, key)
+    except frappe.PermissionError:
+        # active_session is locked by push, serialising grant consumption.
+        if key not in route_permissions(ctx)["approvedVisits"] or not frappe.db.exists(
+            "Customer", dict(name=key, disabled=0)
+        ):
+            raise
+        shop, outside = key, True
+    if not outside:
+        verify_sequence(ctx, record, p, shop)
     lat, lng = gps(p)
     start = timestamp(p.get("arrival"))
     require(start <= timestamp(record.occurred))
     outcome = text(p.get("outcome"))
     if outcome in ("non_usable", "stock_available"):
         require(outcome in choices("outcomes"), "Visit outcome is unavailable")
-        require(isinstance(p.get("remark"), str) and p["remark"].strip(), "Explain this visit outcome")
     else:
-        require(outcome in ("sale", "no_sale", "no_stock", "closed", "collection", "return"))
+        require(
+            outcome in ("sale", "no_sale", "no_stock", "closed", "collection", "return")
+        )
     require(isinstance(p.get("remark", ""), str))
     remark = text(p.get("remark"), 500, True)
+    if outcome not in ("sale", "collection", "return"):
+        require(remark, "Explain this visit outcome")
+    if "reasonCode" in p:
+        require(
+            outcome == "no_sale"
+            and p["reasonCode"] in ("owner_away", "debt", "no_demand", "other")
+        )
+        outcome = p["reasonCode"]
     extra = _visit_observations(p)
+    if outcome == "sale":
+        extra["saleEvents"] = _visit_sales(ctx, record, shop)
+    if "sequenceReason" in p:
+        extra["sequenceReason"] = text(p["sequenceReason"], 500)
+    if outside:
+        extra["outOfRoute"] = True
     stop = frappe.db.get_value(
         "Field Route Stop",
         dict(customer=shop, route=ctx.route),
         ["lat", "lng"],
         as_dict=True,
     )
-    dlat, dlon = math.radians(lat - stop.lat), math.radians(lng - stop.lng)
-    h = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(math.radians(lat))
-        * math.cos(math.radians(stop.lat))
-        * math.sin(dlon / 2) ** 2
-    )
-    dist = round(12742000 * math.asin(min(1, math.sqrt(h))))
+    dist = 0
+    if stop and (stop.lat or stop.lng):
+        dlat, dlon = math.radians(lat - stop.lat), math.radians(lng - stop.lng)
+        h = (
+            math.sin(dlat / 2) ** 2
+            + math.cos(math.radians(lat))
+            * math.cos(math.radians(stop.lat))
+            * math.sin(dlon / 2) ** 2
+        )
+        dist = round(12742000 * math.asin(min(1, math.sqrt(h))))
     doc = insert(
         "Customer Visit",
         agent=ctx.user,
@@ -353,7 +560,10 @@ def visit(ctx, p, record):
         exception=int(dist > ctx.settings.tolerance),
         remark=remark,
     )
-    photo(p.get("photo"), doc, "visit")
+    if "photo" in p:
+        photo(p["photo"], doc, "visit")
     record.customer = shop
-    record.details = frappe.as_json(dict(latitude=lat, longitude=lng, accuracy=p["accuracy"], **extra))
+    record.details = frappe.as_json(
+        dict(latitude=lat, longitude=lng, accuracy=p["accuracy"], **extra)
+    )
     return doc.name

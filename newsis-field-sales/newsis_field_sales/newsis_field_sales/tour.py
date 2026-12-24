@@ -67,3 +67,111 @@ def record_attendance(ctx, payload: dict, record, *, started_at: str | None = No
         )
         details.update(qrVerified=True, qrScannedAt=proof["scannedAt"])
     record.details = json.dumps(details)
+
+
+def activate_route(ctx, day, destination):
+    """Commit the switch with the first destination event, under the session lock."""
+    import frappe
+
+    require(
+        day.pending_route == destination and destination in ctx.routes,
+        "Route change requires approval for this shift.",
+    )
+    # Preserve the original attribution of pre-upgrade receipts before changing
+    # the fallback route. Never rewrite their UUID, digest or accounting data.
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    (
+        frappe.qb.update(tx)
+        .set(tx.source_route, day.route)
+        .where(
+            (tx.session_id == day.name)
+            & (tx.agent == ctx.user)
+            & (tx.source_route.isnull() | (tx.source_route == ""))
+        )
+    ).run()
+    day.route = destination
+    day.pending_route = None
+    day.save(ignore_permissions=True)
+    ctx.route = destination
+
+
+def route_permissions(ctx):
+    """One current-session visit grant never confers sales or account access."""
+    import frappe
+
+    allowed = dict(approvedVisits=[])
+    day = frappe.db.get_value(
+        "Field Sales Session",
+        dict(active_agent=ctx.user, state="Open", warehouse=ctx.warehouse),
+        ["name", "creation", "device", "route", "pending_route"],
+        as_dict=True,
+    )
+    if not day or day.device != ctx.device:
+        return allowed
+    if ctx.route != day.route:
+        if ctx.route != day.pending_route:
+            return allowed
+        allowed["routeSwitch"] = {
+            "sessionId": day.name,
+            "from": day.route,
+            "to": day.pending_route,
+        }
+    reviews = frappe.get_all(
+        "Field Approval",
+        filters=dict(
+            requester=ctx.user,
+            state="Approved",
+            creation=[">=", day.creation],
+            kind="out_of_route",
+        ),
+        fields=["subject", "data"],
+        order_by="modified desc",
+    )
+    visited = (
+        set(
+            frappe.get_all(
+                "Customer Visit", filters=dict(workday=day.name), pluck="customer"
+            )
+        )
+        if reviews
+        else set()
+    )
+    for row in reviews:
+        data = json.loads(row.data)
+        if data.get("session") != day.name:
+            continue
+        if data["route"] == ctx.route and row.subject not in visited:
+            allowed["approvedVisits"].append(row.subject)
+            visited.add(row.subject)
+    return allowed
+
+
+def verify_sequence(ctx, record, payload, shop: str):
+    import frappe
+
+    stops = frappe.qb.DocType("Field Route Stop")
+    customer = frappe.qb.DocType("Customer")
+    ranked = (
+        frappe.qb.from_(stops)
+        .join(customer)
+        .on(stops.customer == customer.name)
+        .where((stops.route == ctx.route) & (customer.disabled == 0))
+        .select(stops.customer.as_("id"))
+        .orderby(stops.shop_name)
+        .run(as_dict=True)
+    )
+    visited = set(
+        frappe.get_all(
+            "Customer Visit", filters=dict(workday=record.session_id), pluck="customer"
+        )
+    )
+    expected = next(
+        (c["id"] for c in ordered_customers(ctx, ranked) if c["id"] not in visited),
+        None,
+    )
+    if expected and expected != shop:
+        require(
+            isinstance(payload.get("sequenceReason"), str)
+            and payload["sequenceReason"].strip(),
+            "Explain why you changed the visit sequence",
+        )

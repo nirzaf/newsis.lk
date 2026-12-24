@@ -4,8 +4,9 @@ import frappe
 
 
 def config():
-    settings = frappe.conf.get("field_sales_mobile")
-    return settings if isinstance(settings, dict) else {}
+    from .settings import latest, effective
+
+    return effective(latest())
 
 
 def choices(name):
@@ -75,7 +76,9 @@ def options(ctx):
     targets = settings.get("targets", {})
     target = targets.get(ctx.salesperson) if isinstance(targets, dict) else None
     banks = frappe.get_all("Bank", pluck="name", order_by="name")
-    card = bool(card_mapping(ctx.settings.company))
+    from .tour import route_permissions
+    from .approvals import notices
+
     return dict(
         orders=settings.get("orders") is True,
         outletApproval=settings.get("outletApproval") is True,
@@ -86,12 +89,10 @@ def options(ctx):
         channels=choices("channels"),
         banks=banks,
         checkoutMethods=[
-            m
-            for m in choices("checkoutMethods")
-            if (m in ("Bank", "Cheque") and banks) or (m == "Card" and card)
+            m for m in choices("checkoutMethods") if m in ("Bank", "Cheque") and banks
         ],
         splitPayments=settings.get("splitPayments") is True,
-        cardEnabled=card,
+        cardEnabled=False,
         outcomes=[
             v for v in choices("outcomes") if v in ("stock_available", "non_usable")
         ],
@@ -100,8 +101,42 @@ def options(ctx):
         competitor=settings.get("competitor") is True,
         driver=str(route.get("driver") or "")[:140],
         helper=str(route.get("helper") or "")[:140],
-        qr=isinstance(route.get("qr"), str) and bool(route["qr"].strip()),
+        qr=False,
         target=target if type(target) is int and 0 < target <= 99999999999 else 0,
         share=settings.get("share") is True,
-        recovery=ctx.device in choices("recoveryDevices"),
+        recovery=settings.get("recovery") is True
+        and (
+            not choices("recoveryDevices") or ctx.device in choices("recoveryDevices")
+        ),
+        **{
+            key: settings[key]
+            for key in (
+                "version",
+                "negativeStock",
+                "identification",
+                "duplicateApproval",
+                "chequeDays",
+                "advances",
+                "offlineHours",
+                "offlineTransactionLimit",
+                "offlineCreditLimit",
+                "retentionDays",
+                "creditDays",
+                "printer",
+                "copies",
+                "paperWidth",
+                "bankDetails",
+                "allowUnlinkedReturns",
+                "allowReturnRefunds",
+                "allowReplacements",
+                "legalHold",
+            )
+        },
+        notices=notices(ctx.user),
+        vehicles=[
+            v
+            for v in (ctx.settings.get("vehicle_one"), ctx.settings.get("vehicle_two"))
+            if v
+        ],
+        **route_permissions(ctx),
     )

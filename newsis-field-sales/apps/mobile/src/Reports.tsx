@@ -4,6 +4,8 @@ import {
   basisPoints,
   deviceTotals,
   monthToDate,
+  monthlyProgress,
+  postedIndicators,
   outstanding,
   postedTotals,
   salesDay,
@@ -50,23 +52,25 @@ function Snapshot() {
 
 function Target({ sales }: { sales?: number }) {
   const { state } = useDesk()
-  const target = state.policy?.target
+  const current = monthlyProgress(state.report, salesDay()).find((t) => !t.scope)
+  const target = current?.salesTarget ?? state.policy?.target
+  const actual = current?.sales ?? sales
   if (!target) return <small>No monthly target configured.</small>
   return (
     <div>
       <div className="nf-row">
         <small>Monthly target · {money(target)}</small>
-        <strong>{sales === undefined ? '—' : percent(basisPoints(sales, target))}</strong>
+        <strong>{actual === undefined ? '—' : percent(basisPoints(actual, target))}</strong>
       </div>
-      {sales !== undefined && (
+      {actual !== undefined && (
         <progress
           aria-label="Monthly target progress"
           style={{ width: '100%', height: 8 }}
           max={target}
-          value={Math.max(0, Math.min(target, sales))}
+          value={Math.max(0, Math.min(target, actual))}
         />
       )}
-      {(state.routes?.length ?? 0) > 1 && <small>This route’s contribution to your target</small>}
+      {!current && (state.routes?.length ?? 0) > 1 && <small>This route’s contribution to your target</small>}
     </div>
   )
 }
@@ -168,49 +172,110 @@ function Summary({ posted, local, period }: { posted: Posted; local: Local; peri
   )
 }
 
-function Indicators({ posted, local }: { posted: Posted; local: Local }) {
-  const { state } = useDesk()
-  const products = new Map(state.products.map((p) => [p.sku, p.name]))
+function Progress({ end }: { end: string }) {
+  const { state, demo } = useDesk()
+  const targets = demo ? [] : monthlyProgress(state.report, end)
+  if (!targets.length) return <small>No downloaded targets for {end.slice(0, 7)}.</small>
   return (
     <>
-      <p>
-        Provisional definitions pending management approval. Device figures include unsynced activity and
-        exclude free items.
-      </p>
+      <h2>Monthly targets</h2>
+      <small>ERPNext · Month through {end}. Each target is tracked separately.</small>
+      {targets.map((t) => (
+        <section className="nf-card nf-stack" key={t.key}>
+          <h3>{t.scope || 'All assigned routes'}</h3>
+          {t.salesTarget > 0 && (
+            <div>
+              <div className="nf-row">
+                <strong>Sales achievement</strong>
+                <strong>{percent(t.salesProgress)}</strong>
+              </div>
+              <small>
+                Net sales {money(t.sales)} of {money(t.salesTarget)}
+              </small>
+            </div>
+          )}
+          {t.collectionTarget > 0 && (
+            <div>
+              <div className="nf-row">
+                <strong>Collection achievement</strong>
+                <strong>{percent(t.collectionProgress)}</strong>
+              </div>
+              <small>
+                Collected {money(t.collections)} of {money(t.collectionTarget)}
+              </small>
+            </div>
+          )}
+          {t.days.length > 0 && (
+            <details>
+              <summary style={{ paddingBlock: 12 }}>Daily progress</summary>
+              {t.days.map((d) => (
+                <div key={d.date} style={{ paddingBottom: 10 }}>
+                  <strong>{d.date}</strong>
+                  {t.salesTarget > 0 && (
+                    <div>
+                      Sales {money(d.sales)} · {percent(d.salesProgress)} to date
+                    </div>
+                  )}
+                  {t.collectionTarget > 0 && (
+                    <div>
+                      Collections {money(d.collections)} · {percent(d.collectionProgress)} to date
+                    </div>
+                  )}
+                </div>
+              ))}
+            </details>
+          )}
+        </section>
+      ))}
+    </>
+  )
+}
+
+function Indicators({ posted, local, period }: { posted: Posted; local: Local; period: Period }) {
+  const { state } = useDesk()
+  const products = new Map(state.products.map((p) => [p.sku, p.name]))
+  const confirmed = posted && postedIndicators(state.report, period)
+  const view = confirmed ?? local
+  return (
+    <>
+      {confirmed ? (
+        <>
+          <h2>ERPNext · Confirmed activity</h2>
+          <Snapshot />
+          <small>
+            Visits use Colombo dates. Sales and collections use posting dates. {local.pending} pending on this
+            device.
+          </small>
+        </>
+      ) : (
+        <p>Device estimate · Includes unsynced activity. Sync for confirmed call and product figures.</p>
+      )}
       <section className="nf-list">
         <Row
           label="Productive calls"
-          detail={
-            state.report?.productiveCall === 'invoice'
-              ? 'One per invoice with a billed item'
-              : 'One per outlet per day with a billed item'
-          }
-          side={<strong>{local.productiveCalls}</strong>}
+          detail={confirmed ? 'Visits with a submitted sale' : 'Visits linked to a recorded sale'}
+          side={<strong>{view.productiveCalls}</strong>}
         />
         <Row
           label="SKUs per productive call"
-          detail="Mean distinct billed items"
-          side={<strong>{local.skusPerCall?.toFixed(2) ?? '—'}</strong>}
+          detail="Average distinct products sold"
+          side={<strong>{view.skusPerCall?.toFixed(2) ?? '—'}</strong>}
         />
-        <Row label="Outlet visits" detail="Recorded visit outcomes" side={<strong>{local.visits}</strong>} />
+        <Row label="Outlet visits" detail="All recorded visits" side={<strong>{view.visits}</strong>} />
         <Row
           label="Productive outlets"
-          detail="Distinct outlets with a billed item"
-          side={<strong>{local.productiveOutlets}</strong>}
+          detail="Distinct purchasing outlets"
+          side={<strong>{view.productiveOutlets}</strong>}
         />
         <Row
           label="Effective coverage"
-          detail={
-            state.report?.coverage === 'visited'
-              ? 'Visited ÷ assigned outlets'
-              : 'Productive ÷ assigned outlets'
-          }
-          side={<strong>{percent(local.coverage)}</strong>}
+          detail="Purchasing ÷ assigned outlets"
+          side={<strong>{percent(view.coverage)}</strong>}
         />
         <Row
           label="Discount utilisation"
-          detail="Discounted ÷ billed lines"
-          side={<strong>{percent(local.utilisation)}</strong>}
+          detail="Discount value ÷ gross sales"
+          side={<strong>{percent(view.utilisation)}</strong>}
         />
         <Row
           label="Cancellation ratio"
@@ -228,20 +293,21 @@ function Indicators({ posted, local }: { posted: Posted; local: Local }) {
       </section>
       <h2>Item reach</h2>
       <section className="nf-list">
-        {local.reach.map((r) => (
+        {view.reach.map((r) => (
           <Row
             key={r.sku}
             label={products.get(r.sku) ?? r.sku}
             detail={r.sku}
             side={
               <strong>
-                {r.outlets} {r.outlets === 1 ? 'outlet' : 'outlets'}
+                {r.units} {r.units === 1 ? 'unit' : 'units'}
               </strong>
             }
           />
         ))}
-        {!local.reach.length && <Empty>No billed items on this device.</Empty>}
+        {!view.reach.length && <Empty>No units sold for these dates.</Empty>}
       </section>
+      <Progress end={period.end} />
     </>
   )
 }
@@ -303,6 +369,20 @@ function Ageing() {
           <strong>{money(snapshot.total)}</strong>
         </div>
         <Snapshot />
+        <small>ERP outstanding before pending cheques</small>
+        {state.customers.some((c) => c.pendingCheque) && (
+          <div className="nf-row">
+            <small>After recorded cheques · provisional</small>
+            <strong>
+              {money(
+                state.customers.reduce(
+                  (sum, c) => sum + Math.max(0, c.outstanding - (c.pendingCheque ?? 0)),
+                  0,
+                ),
+              )}
+            </strong>
+          </div>
+        )}
         <small>Days past due as of {snapshot.asOf}. Local payments do not change these balances.</small>
         {snapshot.buckets.map((b) => (
           <div key={b.label} className="nf-row">
@@ -422,7 +502,7 @@ export function Reports() {
           (view === 'Summary' ? (
             <Summary local={local} posted={posted} period={period} />
           ) : view === 'KPIs' ? (
-            <Indicators local={local} posted={posted} />
+            <Indicators local={local} posted={posted} period={period} />
           ) : (
             <History key={view} local={local} visits={view === 'Visit history'} />
           ))

@@ -60,6 +60,7 @@ class TestRoute(IntegrationTestCase):
             type=kind,
             payload=payload,
             createdAt=timestamp(),
+            location=dict(latitude=7.29,longitude=80.63,accuracy=5),
             sessionId=self.session_id,
             deviceId=self.device,
         )
@@ -322,12 +323,13 @@ class TestRoute(IntegrationTestCase):
 
     def test_attendance(self):
         point = dict(latitude=7.29, longitude=80.63, accuracy=5)
-        self.send("checkin", dict(stock=self.stock, **point))
+        self.rejected(self.event("checkin",dict(stock=self.stock,**point)))
+        self.send("checkin", dict(stock=self.stock, **evidence()))
         self.assertRaises(frappe.PermissionError, v1.attendance, self.session_id)
         self.send("checkout", dict(stock=self.stock, cash=0, **evidence()))
         frappe.set_user(pilot.MANAGER_USER)
         details = v1.attendance(self.session_id)
-        self.assertIsNone(details["checkin"]["photo"])
+        self.assertTrue(details["checkin"]["photo"].startswith("data:image/jpeg;base64,"))
         self.assertTrue(
             details["checkout"]["photo"].startswith("data:image/jpeg;base64,")
         )
@@ -413,10 +415,10 @@ class TestRoute(IntegrationTestCase):
         order.update(
             delivery=frappe.utils.today(), special=True, reason="Office review"
         )
-        with patch.dict(frappe.conf, field_sales_mobile={}):
+        with patch.dict(frappe.conf, field_sales_mobile=dict(orders=False, specialOrders=False)):
             self.rejected(self.event("order", order))
         with patch.dict(
-            frappe.conf, field_sales_mobile=dict(orders=True, specialOrders=True)
+            frappe.conf, field_sales_mobile=dict(orders=True, specialOrders=True, submitOrders=False)
         ):
             self.rejected(self.event("order", dict(order, reason="")))
             self.rejected(
@@ -480,8 +482,10 @@ class TestRoute(IntegrationTestCase):
             frappe.db.get_value("Sales Invoice", number, "outstanding_amount"),
             self.rate / 100,
         )
+        from newsis_field_sales.tests.test_returns import inspect_return
+
         for damaged in (True, False):
-            self.send(
+            _, approval = self.send(
                 "return",
                 dict(
                     invoiceId=invoice2,
@@ -492,6 +496,7 @@ class TestRoute(IntegrationTestCase):
                     photo=evidence()["photo"],
                 ),
             )
+            inspect_return(approval)
         self.stock[self.sku] -= 5
         self.assertEqual(
             v1.catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku]
@@ -560,6 +565,7 @@ class TestRoute(IntegrationTestCase):
             name="Pilot Shop",
             phone="0810000011",
             contactName="Pilot Contact",
+            category="Retailer",
             email="shop@example.com",
             mobile="0770000012",
             address="Test Road",
@@ -568,7 +574,10 @@ class TestRoute(IntegrationTestCase):
         )
         new, shop = self.send("customer", p)
         self.assertEqual(shop, "Pilot Shop")
-        self.rejected(self.event("customer", p))
+        repeated, pending = self.send("customer", p)
+        self.assertTrue(frappe.db.get_value("Customer", pending, "disabled"))
+        self.assertEqual(frappe.db.get_value("Field Approval", repeated, "state"), "Pending")
+        self.rejected(self.event("sale", dict(self.sale(1), customerId=repeated)), frappe.PermissionError)
         self.assertEqual(len(v1.bootstrap(self.device)["customers"]), 3)
         saved = next(
             c for c in v1.bootstrap(self.device, "2")["customers"] if c["id"] == shop
@@ -638,8 +647,9 @@ class TestRoute(IntegrationTestCase):
         self.assertRaises(
             frappe.ValidationError, v1.verify_collection, bounce, "Cleared"
         )
+        self.assertRaises(frappe.ValidationError,v1.verify_collection,bank,"Cleared")
         for code in [cheque, bank]:
-            approved = v1.verify_collection(code, "Cleared")
+            approved = v1.verify_collection(code, "Cleared", reference="TR-LEGACY-1" if code == bank else "")
             self.assertEqual(approved, v1.verify_collection(code, "Cleared"))
         self.assertEqual(frappe.db.count("Payment Entry"), 3)
         self.assertEqual(
@@ -802,14 +812,18 @@ class TestRoute(IntegrationTestCase):
         request = dict(
             invoiceId=event, sku=self.sku, qty=1, damaged=False, reason="Trial"
         )
-        _, cn = self.send("return", request | {"freeIssue": True})
+        from newsis_field_sales.tests.test_returns import inspect_return
+
+        _, approval = self.send("return", request | {"freeIssue": True})
+        cn = inspect_return(approval)
         self.assertEqual(frappe.db.get_value("Sales Invoice", cn, "grand_total"), 0)
         self.rejected(self.event("return", request | {"freeIssue": True}))
         current = v1.bootstrap(self.device, "2")["invoices"][0]
         self.assertEqual(current["id"], number)
         self.assertTrue(current["returnEligible"])
         self.assertEqual(current["customerId"], self.customer)
-        _, credit = self.send("return", request | {"invoiceId": current["id"]})
+        _, approval = self.send("return", request | {"invoiceId": current["id"]})
+        credit = inspect_return(approval)
         self.assertEqual(
             frappe.db.get_value("Sales Invoice", credit, "grand_total"),
             -discounted / 100,

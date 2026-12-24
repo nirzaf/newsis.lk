@@ -11,10 +11,11 @@ export function defaultPrinter(options: { name: string; address: string }[]) {
   )
   return matches.length === 1 ? matches[0].address : ''
 }
-const config = () => ({
-  address: localStorage.getItem('ns-printer') || '',
-  width: localStorage.getItem('ns-paper') === '58' ? (58 as const) : (80 as const),
-})
+function config(paperWidth?: number) {
+  const selected = localStorage.getItem('ns-paper')
+  const width: 58 | 80 = selected === '58' || (!selected && paperWidth === 58) ? 58 : 80
+  return { address: localStorage.getItem('ns-printer') || '', width, selected: selected ?? '' } as const
+}
 function systemPrint(html: string) {
   return new Promise<void>((resolve, reject) => {
     const frame = document.createElement('iframe')
@@ -42,31 +43,52 @@ export async function printEvent(
   data: Snapshot,
   id: string,
   duplicate = false,
-  kind: 'receipt' | 'invoice' = 'receipt',
+  kind?: 'receipt' | 'invoice',
 ) {
-  const invoice = kind === 'invoice'
+  const { policy } = data.state
+  const event = data.state.events.find((e) => e.id === id)
+  const sale = event?.type === 'sale'
+  const sheet = kind === 'invoice' || (!kind && (policy?.printer === invoiceModel || !event))
+  const invoice = sheet && event?.type !== 'payment'
   const key = (invoice ? 'newsis-invoice-printed-' : 'newsis-printed-') + id
-  const copy = duplicate || !!localStorage.getItem(key)
-  const settings = config()
-  if (!invoice && isAndroid && !settings.address) {
-    settings.address = defaultPrinter((await Native.printers()).printers)
-    requireRule(settings.address, 'Pair one CX80B or choose a printer under More.')
-    localStorage.setItem('ns-printer', settings.address)
-  }
-  const content = invoice ? invoiceHtml(data, id, copy) : receipt(data, id, copy, settings.width)
-  localStorage.setItem(key, '1')
-  if (!invoice && isAndroid) {
-    await Native.print({ ...settings, text: content, duplicate: copy, qr: id })
+  // Old versions tracked the two layouts separately. Changing printers must
+  // never turn a second print of the same sale into a new original.
+  const copy =
+    duplicate ||
+    !event ||
+    !!localStorage.getItem('newsis-printed-' + id) ||
+    !!localStorage.getItem('newsis-invoice-printed-' + id)
+  const count = !copy && sale && (policy?.copies === 2 || policy?.copies === 3) ? policy.copies : 1
+  const settings = config(policy?.paperWidth)
+  // Resolve permissions before touching Bluetooth or opening any print dialog.
+  const pages = Array.from({ length: count }, (_, index) =>
+    invoice ? invoiceHtml(data, id, copy || index > 0) : receipt(data, id, copy || index > 0, settings.width),
+  )
+  const confirmed = data.queue.find((q) => q.id === id && q.status === 'Synced')?.reference
+  const qr = confirmed || (sale ? event.payload.reference : id)
+  if (!sheet && isAndroid) {
+    let address = settings.address
+    if (!address) {
+      address = defaultPrinter((await Native.printers()).printers)
+      requireRule(address, 'Pair one CX80B or choose a printer under More.')
+      localStorage.setItem('ns-printer', address)
+    }
+    // Never retry a partially printed set as another original.
+    localStorage.setItem(key, '1')
+    for (const [index, text] of pages.entries())
+      await Native.print({ address, width: settings.width, text, duplicate: copy || index > 0, qr })
     return
   }
-  const html = printMarkup(content, invoice, settings.width)
+  const width = sheet && !isAndroid ? (policy?.paperWidth ?? 80) : settings.width
+  const html = printMarkup(pages, invoice, width, qr, sheet)
+  localStorage.setItem(key, '1')
   if (isAndroid) await Native.invoice({ html })
   else await systemPrint(html)
 }
-export function PrinterSettings() {
+export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
   const [options, setOptions] = useState<{ name: string; address: string }[]>([])
   const [err, setErr] = useState('')
-  const [selected, setSelected] = useState(config)
+  const [selected, setSelected] = useState(() => config(paperWidth))
   const run = async (fn: () => Promise<void>) => {
     try {
       setErr('')
@@ -77,14 +99,14 @@ export function PrinterSettings() {
   }
   return (
     <section className="nf-stack">
-      <strong>Receipts · CX80B</strong>
+      <strong>Receipts · {thermalModel}</strong>
       <p>
-        80 mm roll.{' '}
+        Use the company roll width or select the width fitted to this printer.{' '}
         {isAndroid
           ? 'Pair the printer in Android. A single paired CX80B is selected automatically unless you chose another device.'
-          : 'Select CX80B in the print dialog and set 80 mm roll paper.'}
+          : 'Select CX80B and the matching roll width in the print dialog.'}
       </p>
-      <strong>Invoices · Epson LQ-310</strong>
+      <strong>Invoices · {invoiceModel}</strong>
       <p>
         Choose Epson LQ-310 in the system print dialog. Use blank 5.5 × 11 inch continuous paper, portrait,
         actual size and no browser headers or footers.
@@ -104,7 +126,7 @@ export function PrinterSettings() {
                 const matched = defaultPrinter(printers)
                 if (matched && !selected.address) {
                   localStorage.setItem('ns-printer', matched)
-                  setSelected(config())
+                  setSelected(config(paperWidth))
                 }
                 if (!printers.length) setErr('No paired printers found.')
               })
@@ -120,7 +142,7 @@ export function PrinterSettings() {
               className={selected.address === p.address ? 'nf-primary' : 'nf-secondary'}
               onClick={() => {
                 localStorage.setItem('ns-printer', p.address)
-                setSelected(config())
+                setSelected(config(paperWidth))
               }}
             >
               {p.name} · {p.address.slice(-5)}
@@ -131,12 +153,14 @@ export function PrinterSettings() {
       <label>
         Paper width{' '}
         <select
-          value={selected.width}
+          value={selected.selected}
           onChange={(e) => {
-            localStorage.setItem('ns-paper', e.target.value)
-            setSelected(config())
+            if (e.target.value) localStorage.setItem('ns-paper', e.target.value)
+            else localStorage.removeItem('ns-paper')
+            setSelected(config(paperWidth))
           }}
         >
+          <option value="">Company default</option>
           <option value="80">80 mm</option>
           <option value="58">58 mm</option>
         </select>
@@ -147,7 +171,14 @@ export function PrinterSettings() {
           disabled={!selected.address}
           type="button"
           onClick={() =>
-            run(() => Native.print({ ...config(), text: 'NEWSIS · Test\nපරීක්ෂණය\nசோதனை', qr: 'NEWSIS' }))
+            run(() =>
+              Native.print({
+                address: selected.address,
+                width: config(paperWidth).width,
+                text: 'NEWSIS · Test print',
+                qr: 'NEWSIS',
+              }),
+            )
           }
         >
           Test print

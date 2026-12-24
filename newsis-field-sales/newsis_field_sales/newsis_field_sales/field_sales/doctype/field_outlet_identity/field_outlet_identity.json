@@ -1,0 +1,17 @@
+{
+ "doctype": "DocType",
+ "name": "Field Outlet Identity",
+ "module": "Field Sales",
+ "permissions": [],
+ "fields": [
+  {"fieldname":"customer","fieldtype":"Link","label":"Customer","options":"Customer","unique":1,"reqd":1},
+  {"fieldname":"nic","fieldtype":"Password","label":"National identity","hidden":1,"no_copy":1},
+  {"fieldname":"br","fieldtype":"Password","label":"Business registration","hidden":1,"no_copy":1},
+  {"fieldname":"nic_tag","fieldtype":"Data","label":"NIC match","search_index":1,"hidden":1,"no_copy":1},
+  {"fieldname":"br_tag","fieldtype":"Data","label":"BR match","search_index":1,"hidden":1,"no_copy":1}
+ ],
+ "field_order":["customer","nic","br","nic_tag","br_tag"],
+ "autoname":"hash",
+ "engine":"InnoDB",
+ "modified":"2026-12-24 00:00:00.000000"
+}

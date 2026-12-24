@@ -11,10 +11,42 @@ const daily = z.object({
   invoices: count,
   cancelled: count,
 })
+const reach = z.object({ sku: z.string().min(1), units: count })
+const metrics = z
+  .object({
+    date: isoDate,
+    calls: count,
+    skuCount: count,
+    visits: count,
+    gross: count,
+    discount: count,
+    buyers: z.array(count),
+    units: z.array(reach),
+  })
+  .refine((d) => d.calls <= d.visits && d.discount <= d.gross && new Set(d.buyers).size === d.buyers.length)
+const goal = z
+  .object({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    route: z.string(),
+    product: z.string(),
+    category: z.string(),
+    sales: count,
+    collections: count,
+    days: z.array(daily.pick({ date: true, sales: true, collections: true })).max(31),
+  })
+  .refine(
+    (g) =>
+      g.days.every((d) => d.date.startsWith(g.month)) &&
+      new Set(g.days.map((d) => d.date)).size === g.days.length,
+  )
 export const reportSchema = z
   .object({
     start: isoDate,
     end: isoDate,
+    assigned: count.optional(),
+    metrics: z.array(metrics).max(62).optional(),
+    targets: z.array(goal).optional(),
+    // Accept old downloads, but legacy choices no longer redefine client KPIs.
     productiveCall: z.enum(['invoice', 'outlet-day']).optional(),
     coverage: z.enum(['visited', 'productive']).optional(),
     days: z.array(daily).max(62),
@@ -22,10 +54,13 @@ export const reportSchema = z
     receipts: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   })
   .refine(
-    ({ start, end, days }) =>
+    ({ start, end, days, metrics }) =>
       start <= end &&
       days.every((d) => d.date >= start && d.date <= end) &&
-      new Set(days.map((d) => d.date)).size === days.length,
+      new Set(days.map((d) => d.date)).size === days.length &&
+      (!metrics ||
+        (metrics.every((d) => d.date >= start && d.date <= end) &&
+          new Set(metrics.map((d) => d.date)).size === metrics.length)),
   )
 export type Report = z.infer<typeof reportSchema>
 export type Period = { start: string; end: string }
@@ -56,6 +91,85 @@ export function basisPoints(value: number, total: number) {
   return Math.sign(value) * Number(rate)
 }
 
+function indicators(
+  calls: number,
+  skuCount: number,
+  visits: number,
+  productiveOutlets: number,
+  assigned: number,
+  gross: number,
+  discount: number,
+  units: Map<string, number>,
+) {
+  return {
+    productiveCalls: calls,
+    skusPerCall: calls ? skuCount / calls : undefined,
+    visits,
+    productiveOutlets,
+    coverage: basisPoints(productiveOutlets, assigned),
+    utilisation: basisPoints(discount, gross),
+    reach: Array.from(units, ([sku, units]) => ({ sku, units })).sort(
+      (a, b) => b.units - a.units || a.sku.localeCompare(b.sku),
+    ),
+  }
+}
+
+export function postedIndicators(report: Report | undefined, period: Period) {
+  if (!report?.metrics || report.assigned === undefined || !postedTotals(report, period)) return
+  const units = new Map<string, number>()
+  const outlets = new Set<number>()
+  let calls = 0,
+    skuCount = 0,
+    visits = 0,
+    gross = 0,
+    discount = 0
+  for (const d of report.metrics) {
+    if (d.date < period.start || d.date > period.end) continue
+    calls += d.calls
+    skuCount += d.skuCount
+    visits += d.visits
+    gross += d.gross
+    discount += d.discount
+    for (const id of d.buyers) outlets.add(id)
+    for (const row of d.units) units.set(row.sku, (units.get(row.sku) ?? 0) + row.units)
+  }
+  return indicators(calls, skuCount, visits, outlets.size, report.assigned, gross, discount, units)
+}
+
+export function monthlyProgress(report: Report | undefined, end: string) {
+  if (!report || !postedTotals(report, monthToDate(end))) return []
+  return (report.targets ?? [])
+    .filter((t) => t.month === end.slice(0, 7))
+    .map((t) => {
+      const scope = [t.route, t.product, t.category].filter(Boolean).join(' · ')
+      let sales = 0,
+        collections = 0
+      const days = t.days
+        .filter((d) => d.date <= end)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((d) => {
+          sales += d.sales
+          collections += d.collections
+          return {
+            ...d,
+            salesProgress: basisPoints(sales, t.sales),
+            collectionProgress: basisPoints(collections, t.collections),
+          }
+        })
+      return {
+        scope,
+        key: JSON.stringify([t.route, t.product, t.category]),
+        sales,
+        collections,
+        salesTarget: t.sales,
+        collectionTarget: t.collections,
+        salesProgress: basisPoints(sales, t.sales),
+        collectionProgress: basisPoints(collections, t.collections),
+        days,
+      }
+    })
+}
+
 // History needs no evidence, coordinates, QR proofs, remarks or stock ledgers.
 type HistoryRow = { id: string; createdAt: string; status: string } & (
   | { type: 'visit'; customerId: string; arrival: string; outcome: Payloads['visit']['outcome'] }
@@ -69,26 +183,31 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
   const aliases = new Map<string, string>()
   for (const e of state.events) {
     if (e.deviceId !== state.deviceId) continue
-    if (e.type === 'checkin') sessions.set(e.sessionId, e.payload.route)
+    if (e.type === 'checkin') sessions.set(e.sessionId, e.route || e.payload.route)
     const row = status.get(e.id)
     if (e.type === 'customer' && row?.status === 'Synced' && row.reference && outlets.has(row.reference))
       aliases.set(e.id, row.reference)
   }
   const history: HistoryRow[] = []
   const calls = new Map<string, Set<string>>()
-  const reach = new Map<string, Set<string>>()
+  const matches = new Map<string, { id: string; time: number }[]>()
+  const candidates: { key: string; time: number; skus: string[] }[] = []
+  const units = new Map<string, number>()
+  const seen = new Set<string>()
   const productive = new Set<string>()
-  const visited = new Set<string>()
+
   let sales = 0,
     cash = 0,
     other = 0,
     visits = 0,
     pending = 0,
-    billed = 0,
+    gross = 0,
     discounted = 0
   for (const e of state.events) {
-    if (e.deviceId !== state.deviceId) continue
-    const route = sessions.get(e.sessionId)
+    if (e.deviceId !== state.deviceId || seen.has(e.id)) continue
+    seen.add(e.id)
+    // Only legacy records inherit the check-in route. A shift may cover several routes.
+    const route = e.route || sessions.get(e.sessionId)
     if (route ? route !== state.route : (state.routes?.length ?? 1) > 1) continue
     const date = salesDay(e.createdAt)
     if (date < period.start || date > period.end) continue
@@ -99,7 +218,8 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
     }
     if (e.type !== 'visit' && e.type !== 'payment' && e.type !== 'sale') continue
     const id = aliases.get(e.payload.customerId) ?? e.payload.customerId
-    if (!outlets.has(id)) continue
+    if (!outlets.has(id) && e.type !== 'visit') continue
+    const key = JSON.stringify([e.sessionId, id])
     if (e.type === 'visit') {
       history.push({
         id: e.id,
@@ -110,7 +230,11 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
         arrival: e.payload.arrival,
         outcome: e.payload.outcome,
       })
-      visited.add(id)
+      if (e.payload.outcome === 'sale') {
+        const list = matches.get(key) ?? []
+        list.push({ id: e.id, time: Date.parse(e.createdAt) })
+        matches.set(key, list)
+      }
       visits++
       continue
     }
@@ -120,17 +244,29 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
     other += payments.other
     if (e.type !== 'sale') continue
     sales += e.payload.total
+    productive.add(id)
+    const skus: string[] = []
     for (const line of e.payload.lines) {
       if (line.freeIssue || !line.qty || !line.price) continue
-      billed++
-      if (line.discountAmount || line.discountBps) discounted++
-      productive.add(id)
-      const key = state.report?.productiveCall === 'invoice' ? e.id : `${date}:${id}`
-      if (!calls.has(key)) calls.set(key, new Set())
-      calls.get(key)?.add(line.sku)
-      if (!reach.has(line.sku)) reach.set(line.sku, new Set())
-      reach.get(line.sku)?.add(id)
+      gross += line.qty * line.price
+      discounted += line.qty * (line.discountAmount || Math.round((line.price * line.discountBps) / 10000))
+      skus.push(line.sku)
+      units.set(line.sku, (units.get(line.sku) ?? 0) + line.qty)
     }
+    candidates.push({ key, time: Date.parse(e.createdAt), skus })
+  }
+  for (const sale of candidates) {
+    const list = matches.get(sale.key)
+    if (!list?.length) continue
+    const visit = list.reduce((best, row) => {
+      const delta = Math.abs(row.time - sale.time) - Math.abs(best.time - sale.time)
+      return delta < 0 || (!delta && (row.time > best.time || (row.time === best.time && row.id < best.id)))
+        ? row
+        : best
+    })
+    const skus = calls.get(visit.id) ?? new Set<string>()
+    for (const sku of sale.skus) skus.add(sku)
+    calls.set(visit.id, skus)
   }
   history.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
   const skuCount = [...calls.values()].reduce((sum, set) => sum + set.size, 0)
@@ -139,19 +275,8 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
     cash,
     other,
     pending,
-    visits,
     history,
-    productiveCalls: calls.size,
-    productiveOutlets: productive.size,
-    coverage: basisPoints(
-      state.report?.coverage === 'visited' ? visited.size : productive.size,
-      outlets.size,
-    ),
-    skusPerCall: calls.size ? skuCount / calls.size : undefined,
-    utilisation: basisPoints(discounted, billed),
-    reach: [...reach]
-      .map(([sku, shops]) => ({ sku, outlets: shops.size }))
-      .sort((a, b) => b.outlets - a.outlets),
+    ...indicators(calls.size, skuCount, visits, productive.size, outlets.size, gross, discounted, units),
   }
 }
 

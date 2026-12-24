@@ -63,6 +63,7 @@ const kinds: Record<Kind, string> = {
 	order: "Sales order",
 	payment: "Collection",
 	return: "Return",
+	transfer: "Vehicle transfer",
 };
 type View = { name: Page; id?: string; fresh?: boolean };
 
@@ -224,6 +225,18 @@ function Sync() {
 				</button>
 				<section className="nf-card nf-stack">
 					<h2>Route data</h2>
+					{state.policy?.version !== undefined && (
+						<small>
+							Policy {state.policy.version} · Offline access up to{" "}
+							{state.policy.offlineHours ?? 12} hours
+						</small>
+					)}
+					{state.policy?.recovery && (
+						<small>
+							Only pending records backed up while connected can be restored to
+							an approved replacement device.
+						</small>
+					)}
 					<small>
 						{state.downloadedAt
 							? "Last download · " + when(state.downloadedAt)
@@ -305,8 +318,9 @@ function Sync() {
 					<div className="nf-card nf-stack" role="alert">
 						<strong>Sync paused for review</strong>
 						<p>
-							Keep this record on the device. Check ERPNext with your manager,
-							then retry the original transaction. Later records will wait.
+							Keep this record on the device. Ask a supervisor to approve the
+							conflict, then retry the original transaction. Later records will
+							wait.
 						</p>
 					</div>
 				)}
@@ -424,6 +438,67 @@ function Browse({ view }: { view: View }) {
 		</div>
 	);
 }
+function TransferRequest() {
+	const { state, run, dispatch, busy, done } = useDesk();
+	const options = state.policy?.vehicles?.filter((v) => v !== state.warehouse);
+	if (!state.sessionId || !options?.length || state.readOnly) return null;
+	return (
+		<details className="nf-card">
+			<summary>Request vehicle transfer</summary>
+			<form
+				className="nf-stack"
+				onSubmit={(e) => {
+					e.preventDefault();
+					const fields = new FormData(e.currentTarget);
+					run(async () => {
+						await dispatch("transfer", {
+							sku: String(fields.get("sku")),
+							destination: String(fields.get("destination")),
+							reason: String(fields.get("reason")).trim(),
+							qty: Number(fields.get("qty")),
+						});
+						done(
+							"Transfer requested. Management can approve when both vehicles are off duty.",
+							"Home",
+						);
+					});
+				}}
+			>
+				<label>
+					Destination
+					<select name="destination" required>
+						{options.map((v) => (
+							<option key={v}>{v}</option>
+						))}
+					</select>
+				</label>
+				<label>
+					Product
+					<select name="sku" required>
+						{state.products
+							.filter((p) => p.stock > 0 && !p.catalogOnly && !p.batch)
+							.map((p) => (
+								<option key={p.sku} value={p.sku}>
+									{p.name} · {p.stock}
+								</option>
+							))}
+					</select>
+				</label>
+				<label>
+					Pieces
+					<input name="qty" type="number" min={1} required />
+				</label>
+				<label>
+					Reason
+					<input name="reason" maxLength={400} required />
+				</label>
+				<button disabled={busy} className="nf-primary" type="submit">
+					Send for approval
+				</button>
+			</form>
+		</details>
+	);
+}
 function Screen({ view }: { view: View }) {
 	const { state, printerSettings } = useDesk();
 	switch (view.name) {
@@ -438,7 +513,12 @@ function Screen({ view }: { view: View }) {
 		case "More":
 			return <More />;
 		case "Stock":
-			return <Catalog selling={false} />;
+			return (
+				<>
+					<TransferRequest />
+					<Catalog selling={false} />
+				</>
+			);
 		case "Attendance":
 			return <Attendance />;
 		case "Register":
@@ -495,14 +575,12 @@ export default function Mobile(props: MobileProps) {
 	const update = (next: Cart) => {
 		setCart(next);
 		if (!next.lines.length && !cart.lines.length) return;
-		void props
-			.saveDraft(next.lines.length ? next : undefined)
-			.catch(() =>
-				inform({
-					error: true,
-					text: "Draft could not be saved. Check storage and other open tabs before leaving.",
-				}),
-			);
+		void props.saveDraft(next.lines.length ? next : undefined).catch(() =>
+			inform({
+				error: true,
+				text: "Draft could not be saved. Check storage and other open tabs before leaving.",
+			}),
+		);
 	};
 	const pending = queue.filter((q) => q.status !== "Synced").length;
 	const failed = queue.filter(

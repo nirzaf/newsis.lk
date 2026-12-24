@@ -79,7 +79,9 @@ it("locks financial transactions until shift check-in and reports offline state"
 });
 
 it("records a mixed sale once, reserves stock and retains the receipt on printer failure", async () => {
-	const { calls, print } = mount();
+	const { calls, print } = mount(true, (s) => {
+		if (s.policy) s.policy.negativeStock = false;
+	});
 	click(/^Sell$/);
 	click(/Hilltop/);
 	expect(screen.getByText("Expired")).toBeTruthy();
@@ -162,7 +164,9 @@ it("allocates only the remaining balance after partial returns", () => {
 });
 
 it("uses one shared stock pool and supports free-only invoices without a payment", async () => {
-	const { calls } = mount();
+	const { calls } = mount(true, (s) => {
+		if (s.policy) s.policy.negativeStock = false;
+	});
 	click(/^Sell$/);
 	click(/Hilltop Salon/);
 	const free = screen.getByLabelText<HTMLInputElement>("Free issue N045");
@@ -253,10 +257,12 @@ it("names what still blocks check-in and shortens only provisional references", 
 	click(/^Check in$/);
 	expect(button(/Confirm check-in/).disabled).toBe(true);
 	expect(screen.getByText(/Still needed/).textContent).toBe(
-		"Still needed: stock confirmation, GPS location",
+		"Still needed: stock confirmation, selfie, GPS location",
 	);
 	fireEvent.click(screen.getByRole("checkbox"));
-	click(/Capture GPS/);
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({fillRect:vi.fn(),fillText:vi.fn()}) as unknown as CanvasRenderingContext2D);
+vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,YWJj");
+click(/Take a selfie/);
 	expect(screen.queryByText(/Still needed/)).toBeNull();
 	expect(button(/Confirm check-in/).disabled).toBe(false);
 	expect(shortRef("NS-96DA57B5-94F8-4FDB-B01A-FCDC3ADE5BA4")).toBe(
@@ -322,7 +328,7 @@ it("groups city variants, keeps old records accessible and filters counts by are
 	});
 	click(/^Customers$/);
 	const area = screen.getByRole("combobox", { name: "Area" });
-	expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+	expect(Array.from((area as HTMLSelectElement).options, (o) => o.textContent)).toEqual([
 		"All areas",
 		"Area not set",
 		"New Town",

@@ -55,14 +55,16 @@ test('manager opens attendance on demand and closes private evidence', async ({ 
   await expect(page.locator('.shift-view img')).toHaveCount(0)
   expect(requests).toBe(1)
 })
-test('shift can start with GPS alone', async ({ page }) => {
+test('shift requires a selfie and captures GPS at the same time', async ({ page }) => {
   await page.goto('/')
   await page.getByText('Try a sample route').click()
   await page.getByRole('button', { name: 'Check in', exact: true }).click()
   await page.getByRole('checkbox').check()
   const submit = page.getByText('Confirm check-in')
   await expect(submit).toBeDisabled()
-  await page.getByText(/Demo · Capture GPS/).click()
+  await expect(page.getByText(/Still needed/)).toContainText('selfie')
+  await page.getByRole('button',{name:/Demo · Take a selfie/}).click()
+  await expect(page.getByText(/GPS captured/)).toBeVisible()
   await submit.click()
   await expect(page.getByText('On duty')).toBeVisible()
 })

@@ -23,18 +23,25 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
 
         fun drain(db: Ledger, manual: Boolean = false, api: Delivery = SalesApi, stopped: () -> Boolean = { false }): Boolean {
             val session = db.session()
-            // Recheck the registration on reconnect even if this device has no changes to push.
-            if (!db.pending(session) || manual) {
-                try { api.confirmDevice(session) }
-                catch (e: FieldError) {
-                    db.logout(session.sid)
-                    throw e
-                } catch (e: ApiFailure) {
-                    if (e.denied) db.logout(session.sid)
-                    throw e
+            val approved = mutableSetOf<String>()
+            try {
+                val access = api.registration(session)
+                val reviews = access.optJSONArray("approvedIds")
+                if (reviews != null) for (i in 0 until reviews.length()) approved.add(reviews.getString(i))
+                for ((id, conflict) in db.unprotected(session)) {
+                    if (stopped()) return true
+                    if ((conflict || access.optBoolean("recovery")) &&
+                        api.backup(session, db.pendingBody(session,id), conflict)) db.backedUp(session,id)
                 }
+                if (access.optBoolean("readOnly")) return false
+            } catch (e: FieldError) {
+                db.logout(session.sid)
+                throw e
+            } catch (e: ApiFailure) {
+                if (e.denied) db.logout(session.sid)
+                throw e
             }
-            if (manual) db.retry(session)
+            if (manual) db.retry(session, approved)
             repeat(24) {
                 if (stopped()) return true
                 val claim = db.claim(session) ?: return db.pending(session)
@@ -46,7 +53,7 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
                     db.finish(session,claim,null,retry,when {
                         e.denied -> "Sign in online and confirm device access."
                         retry -> "Server unavailable. Retry scheduled."
-                        e.code == 409 -> "ERPNext conflict. Review the original record with your manager before retrying."
+                        e.code == 409 -> (e.detail.orEmpty() + " Ask a supervisor to approve the conflict before retrying.").trim()
                         else -> "ERP review required (HTTP ${e.code})."
                     }, conflict = e.code == 409)
                     if (e.denied) {

@@ -19,17 +19,18 @@ const customer: Payloads['customer'] = {
   outstanding: 0,
   town: 'Kandy',
   channel: 'Retail',
-  category: 'Store',
+  category: 'Retailer',
 }
 function active() {
   const s = setup(sample(), 'outlet-device')
   const stock = Object.fromEntries(s.products.map((p) => [p.sku, p.stock]))
-  return apply(s, newEvent(s, 'checkin', { ...gps, accuracy: 3, stock }))
+  return apply(s, newEvent(s, 'checkin', { ...evidence, accuracy: 3, stock }))
 }
 describe('Outlet registration', () => {
   it('holds the registration off the route while approval is required', () => {
     const state = active()
-    state.policy = { ...state.policy!, outletApproval: true }
+    if (!state.policy) throw new Error('Missing training policy')
+    state.policy = { ...state.policy, outletApproval: true }
     const saved = apply(state, newEvent(state, 'customer', customer))
     expect(saved.customers).toEqual(state.customers)
     expect(() => apply(saved, newEvent(saved, 'customer', customer))).toThrow('already exists')
@@ -70,7 +71,7 @@ describe('Outlet registration', () => {
       { mobile: '0810000102' },
       { address: ' ' },
       { town: undefined },
-      { category: 'Other' },
+      { category: 'Unapproved' },
       { channel: 'Other' },
       { creditLimit: 10 },
       { nic: 'blocked' },
@@ -103,7 +104,7 @@ describe('Visit evidence', () => {
         remark: 'Sample reason',
         displays: [s.policy.displays[0]],
         survey: [{ question: s.policy.surveys[0], answer: 'Herbal oil' }],
-        competitor: { product: 'Sample', stock: 0, price: 12345 },
+        competitor: { brand: 'Example', promotion: 'None', product: 'Sample', stock: 0, price: 12345 },
       } satisfies Payloads['visit']
       const event = newEvent(s, 'visit', entry)
       const saved = apply(s, event)
@@ -133,7 +134,7 @@ describe('Visit evidence', () => {
       const closed = {
         ...entry,
         outcome: 'closed' as const,
-        remark: '',
+        remark: 'Shop closed for the day',
         displays: undefined,
         survey: undefined,
         competitor: undefined,

@@ -120,8 +120,14 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
             </form.Subscribe>
           </form>
           {production && (
-            <a className="block py-3 text-center underline" href="https://portal.newsis.lk/login#forgot"
-              target="_blank" rel="noopener noreferrer">Forgot password?</a>
+            <a
+              className="block py-3 text-center underline"
+              href="https://portal.newsis.lk/login#forgot"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Forgot password?
+            </a>
           )}
           {!production && (
             <div className="try">
@@ -246,7 +252,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
           dispatch={store.dispatch}
           saveDraft={store.saveDraft}
           recoverDraft={store.recoverDraft}
-          printerSettings={<PrinterSettings />}
+          printerSettings={<PrinterSettings paperWidth={snapshot.state.policy?.paperWidth} />}
         />
       ) : (
         !err && (
