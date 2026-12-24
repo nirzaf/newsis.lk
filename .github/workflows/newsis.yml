@@ -48,7 +48,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0
-          docker run -d --name seo --network host -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node tests/seo/serve.mjs
+          docker run -d --name seo --network host -v "$PWD/apps/storefront/tests:/app/tests:ro" -v "$PWD/public:/public:ro" newsis-shop:ci node tests/seo/serve.mjs
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5190/health
           "$RUNNER_TEMP/browser/bin/python" scripts/verify-seo.py http://127.0.0.1:5190
           docker stop seo
