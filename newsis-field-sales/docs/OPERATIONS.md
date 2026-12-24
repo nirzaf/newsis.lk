@@ -79,3 +79,7 @@ the new code. With the updated app installed, run
 The nullable additional_routes field holds the extra route names. Existing primary
 routes and warehouse assignments remain unchanged. Roll back to single routes
 before reverting to an older app version.
+
+### Install the live portal on Android
+
+Open https://sales.newsis.lk/ in a regular Chrome tab while online. In the Chrome menu choose **Add to Home screen**, then **Install**. Open **NEWSIS Sales** and sign in with your assigned account. Installation does not grant device approval. Start online and let the route download before leaving coverage. If installation fails, continue in the same Chrome profile and report the exact message and Android and Chrome versions. Preserve site data and any pending work.
