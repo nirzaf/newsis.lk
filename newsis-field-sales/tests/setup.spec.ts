@@ -160,3 +160,30 @@ test(readOnly ? 'approved seller browses routes and products during a posting fr
   const area = page.getByRole('combobox', { name: 'Area' })
   await expect(area.locator('option')).toHaveText(['All areas', 'Digana'])
 })
+
+test('live portal has a standalone Android install manifest and decodable app icons', async ({ page }) => {
+  await page.goto('/')
+  const link = page.locator('head link[rel="manifest"]')
+  if (process.env.VITE_FIELD_ENV !== 'production') {
+    await expect(link).toHaveCount(0)
+    return
+  }
+  await expect(link).toHaveCount(1)
+  const response = await page.request.get(await link.evaluate((el: HTMLLinkElement) => el.href))
+  expect(response.ok()).toBe(true)
+  expect(response.headers()['content-type']).toContain('application/json')
+  const manifest = await response.json()
+  expect(manifest).toMatchObject({
+    name: 'NEWSIS Field Sales', id: '/', start_url: '/', scope: '/', display: 'standalone',
+  })
+  for (const size of [192, 512]) {
+    const icon = manifest.icons.find((i: { sizes: string }) => i.sizes === size + 'x' + size)
+    expect(icon.type).toBe('image/png')
+    expect(await page.evaluate(async (src) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    }, icon.src)).toEqual([size, size])
+  }
+})
