@@ -16,6 +16,34 @@ const categoryPhotos = new Set(["hair", "skin", "shave", "wellness"])
 function Campaign({ root }: { root: string }) {
   const [slide, setSlide] = useState(0)
   const festive = useFestive()
+  const video = useRef<HTMLVideoElement>(null)
+  const [paused, setPaused] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const manualPause = useRef(false)
+  useEffect(() => {
+    const player = video.current
+    if (!player) return
+    const mobile = matchMedia("(max-width: 760px)")
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)")
+    function update() {
+      if (!player) return
+      setFailed(false)
+      setPaused(true)
+      player.muted = true
+      player.src = mobile.matches ? "/hero/rose-mobile.mp4" : "/hero/rose-desktop.mp4"
+      if (!manualPause.current && !reduced.matches) {
+        void player.play().catch(() => setPaused(player.paused))
+      }
+    }
+    update()
+    mobile.addEventListener("change", update)
+    reduced.addEventListener("change", update)
+    return () => {
+      mobile.removeEventListener("change", update)
+      reduced.removeEventListener("change", update)
+      player.pause()
+    }
+  }, [slide])
   const start = useRef({ x: 0, y: 0 })
   const [photo, name, type, handle] = campaigns[slide]
   function move(direction: number) {
@@ -36,7 +64,15 @@ function Campaign({ root }: { root: string }) {
       if (Math.abs(delta) > Math.max(45, Math.abs(start.current.y - touch.clientY))) move(Math.sign(delta))
     }}>
     <a href={root + "/products/" + handle} aria-live="polite">
-      <img key={photo} src={"/images/" + photo + ".jpg"} alt="" fetchPriority="high"/>
+      {photo === "rose" ? <>
+        <picture>
+          <source media="(max-width: 760px)" srcSet="/hero/rose-mobile.jpg"/>
+          <img src="/hero/rose-desktop.jpg" alt="" fetchPriority="high"/>
+        </picture>
+        <video ref={video} muted loop playsInline preload="none" aria-hidden="true"
+          onPlaying={() => setPaused(false)} onPause={() => setPaused(true)}
+          onError={() => setFailed(true)} hidden={failed}/>
+      </> : <img src="/images/earth.jpg" alt="" fetchPriority="high"/>}
       {festive && <div className="festive-sky" aria-hidden="true"/>}
       <div className="campaign-copy">
         <p>{festive === "christmas" ? "Merry Christmas" : festive === "newyear" ? "Happy New Year 2027" : photo === "rose" ? "The hair care collection" : "The shaving collection"}</p>
@@ -45,6 +81,19 @@ function Campaign({ root }: { root: string }) {
         <span>Shop now <ArrowRight aria-hidden/></span>
       </div>
     </a>
+    {photo === "rose" && !failed && <button type="button" className="hero-motion"
+      aria-label={paused ? "Play animation" : "Pause animation"}
+      onClick={() => {
+        const player = video.current
+        if (!player) return
+        manualPause.current = !player.paused
+        if (player.paused) void player.play().catch(() => setPaused(true))
+        else player.pause()
+      }}>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d={paused ? "M7 4v16l13-8z" : "M6 4h4v16H6zm8 0h4v16h-4z"}/>
+      </svg>
+    </button>}
     <button className="prev" aria-label="Previous campaign" onClick={() => move(-1)}><ChevronLeft/></button>
     <button className="next" aria-label="Next campaign" onClick={() => move(1)}><ChevronRight/></button>
     <div className="dots">{campaigns.map(([key, label], i) =>

@@ -52,7 +52,7 @@ body:has(.shop-panel[open]) {overflow:hidden}
 .campaign {aspect-ratio:3;position:relative;background:#360d1b;color:white}
 .campaign[data-slide=earth] {background:#06232e}
 .campaign>a {display:block;position:relative;height:100%}
-.campaign img {width:100%;height:100%;position:absolute;object-fit:cover;object-position:36% center}
+.campaign :is(img,video) {width:100%;height:100%;position:absolute;object-fit:cover;object-position:36% center}
 .campaign-copy {position:absolute;top:48%;left:69%;transform:translate(-50%,-50%);text-align:center;width:48%}
 .campaign-copy p {display:flex;justify-content:center;align-items:center;gap:14px;font:500 clamp(11px,.9vw,16px) Inter,sans-serif;letter-spacing:.2em;color:#ffdfce;text-transform:uppercase}
 .campaign-copy p::before,.campaign-copy p::after {content:"";width:32px;height:1px;background:currentColor;opacity:.65}
@@ -65,6 +65,8 @@ body:has(.shop-panel[open]) {overflow:hidden}
 .campaign>button,.shelf-title button,.heart {border-radius:50%}
 .campaign>button {position:absolute;top:50%;transform:translateY(-50%);background:#230b1840;border:1px solid #fff8}
 .campaign>button:hover {background:#230b18aa}
+.campaign>button.hero-motion {display:grid;place-items:center;top:auto;bottom:8px;right:10px;transform:none;width:40px;height:40px;background:#24081980;color:white}
+.campaign video {inset:0;pointer-events:none}
 .campaign button svg {width:22px;height:22px}
 .prev {left:24px}
 .next {right:24px}
@@ -157,7 +159,7 @@ body:has(.shop-panel[open]) {overflow:hidden}
  .series a {flex-direction:column;min-height:60px;justify-content:center;gap:3px;padding:6px 0;font-size:11px}
  .series svg {width:21px}
  .campaign {aspect-ratio:1.36}
- .campaign img {object-position:34% center}
+ .campaign :is(img,video) {object-position:34% center}
  .campaign-copy {left:73%;width:51%;top:46%}
  .campaign-copy p {font-size:10px;letter-spacing:.1em;line-height:1.5;width:125px;margin:auto}
  .campaign-copy p::before,.campaign-copy p::after,.campaign-copy>div {display:none}
