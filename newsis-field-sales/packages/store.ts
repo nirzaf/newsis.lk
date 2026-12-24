@@ -509,6 +509,22 @@ export class FieldStore {
         'Assignment changed. Contact your manager before continuing.',
       )
       const vehicle = new Map(current.products.map((item) => [item.sku, item.stock]))
+      // ERP reports cumulative, inspected return movements. Apply only the difference
+      // from the last accepted snapshot, including replacement issues and reversals.
+      const before = current.policy?.returnStock
+      const after = updated.policy?.returnStock
+      const prior = before?.sessionId === current.sessionId ? before : undefined
+      if (after || prior) {
+        requireRule(after?.sessionId === current.sessionId, 'Refresh the return history for this shift.')
+        for (const [totals, sign] of [[prior, -1], [after, 1]] as const) {
+          const seen = new Set<string>()
+          for (const { sku, qty } of totals?.changes ?? []) {
+            requireRule(!seen.has(sku), 'Duplicate vehicle return balance.')
+            seen.add(sku)
+            vehicle.set(sku, (vehicle.get(sku) ?? 0) + sign * qty)
+          }
+        }
+      }
       for (const product of updated.products) {
         requireRule(
           product.stock === (vehicle.get(product.sku) ?? 0),

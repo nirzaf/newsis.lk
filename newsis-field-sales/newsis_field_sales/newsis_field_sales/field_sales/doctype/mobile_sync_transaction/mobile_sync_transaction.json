@@ -68,6 +68,12 @@
    "reqd": 1
   },
   {
+   "fieldname": "source_route",
+   "label": "Route at Capture",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
    "fieldname": "reference",
    "label": "Reference",
    "fieldtype": "Data"
@@ -126,6 +132,7 @@
   "kind",
   "digest",
   "warehouse",
+  "source_route",
   "reference",
   "mobile_reference",
   "amount",
@@ -138,6 +145,6 @@
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-24 00:00:00.000000",
+ "modified": "2026-12-24 15:45:00.000000",
  "autoname": "field:event_id"
 }

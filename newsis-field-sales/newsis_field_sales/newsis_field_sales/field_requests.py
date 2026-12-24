@@ -275,9 +275,13 @@ def decide(row, approved: bool, reason: str) -> str:
                 and row.subject in assigned_routes(assignment)
                 and frappe.db.get_value("Field Sales Route", row.subject, "enabled")
             )
-            day.route = row.subject
+            require(
+                not day.pending_route,
+                "The previous route change is awaiting device sync.",
+            )
+            day.pending_route = row.subject
             day.save(ignore_permissions=True)
-            return day.route
+            return row.subject
     shop = frappe.get_doc("Customer", row.subject, for_update=True)
     assigned = frappe.db.exists(
         "Field Route Stop", dict(route=route, customer=shop.name)

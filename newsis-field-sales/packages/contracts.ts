@@ -206,6 +206,8 @@ export type FieldEvent = {
   [K in Kind]: {
     id: string
     deviceId: string
+    /** Absent on immutable, pre-upgrade outbox records. */
+    route?: string
     sessionId: string
     createdAt: string
     previousBalance?: number

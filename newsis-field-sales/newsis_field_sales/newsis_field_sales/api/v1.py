@@ -160,7 +160,7 @@ def bootstrap(
     browse: str = "0",
 ):
     require(pricingVersion in ("1", "2"))
-    ctx = scope(deviceId, selected=route)
+    ctx = scope(deviceId, selected=route, preview=pricingVersion == "2")
     if browse != "1" or pricingVersion != "2":
         _posting_ready(ctx.settings)
     read_only = not _can_post(ctx.settings)
@@ -176,6 +176,9 @@ def bootstrap(
         result["policy"].update(
             returns.snapshot(ctx, [c["id"] for c in result["customers"]])
         )
+        movements = returns.vehicle_movements(ctx)
+        if movements is not None:
+            result["policy"]["returnStock"] = movements
         result["report"] = reporting.download(ctx, result)
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
@@ -266,6 +269,11 @@ def _apply_event(ctx, event, key, session_id, kind):
             not frappe.db.exists("Field Sales Session", {"active_agent": ctx.user}),
             "Close the open shift first.",
         )
+    source_route = event.get("route", ctx.route)
+    require(
+        source_route == ctx.route or (kind != "checkin" and source_route in ctx.routes),
+        "Route is not assigned to this shift.",
+    )
     details = {
         k: v
         for k, v in payload.items()
@@ -294,13 +302,17 @@ def _apply_event(ctx, event, key, session_id, kind):
         agent=ctx.user,
         device=ctx.device,
         warehouse=ctx.warehouse,
+        source_route=source_route,
         occurred=event["createdAt"],
         digest=digest,
         kind=kind,
         state="Syncing",
         details=frappe.as_json(details),
     )
-    if kind not in ("checkin", "checkout"):
+    if source_route != ctx.route:
+        day = operations.active_session(ctx, record)
+        tour.activate_route(ctx, day, source_route)
+    elif kind not in ("checkin", "checkout"):
         operations.active_session(ctx, record)
     record.reference = HANDLERS[kind](ctx, payload, record)
     if point is not None:

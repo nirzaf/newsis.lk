@@ -7,6 +7,7 @@ from frappe.tests import IntegrationTestCase
 
 from newsis_field_sales import approvals, catalog, pilot, returns
 from newsis_field_sales.access import cents, insert, scope
+from newsis_field_sales.api import v1
 from newsis_field_sales.install import ACCOUNTS, MANAGER, STOCK
 from newsis_field_sales.tests import test_route as route
 
@@ -38,6 +39,106 @@ class TestFieldReturns(IntegrationTestCase):
 
     def balances(self):
         return returns.snapshot(self.ctx, [self.customer])
+
+    def assert_return_stock(self, qty):
+        expected = [dict(sku=self.sku, qty=qty)] if qty else []
+        self.assertEqual(
+            v1.bootstrap(self.device, "2")["policy"]["returnStock"],
+            dict(sessionId=self.session_id, changes=expected),
+        )
+
+    def test_vehicle_stock_is_cumulative_only_after_inspection(self):
+        sale, _ = self.send("sale", dict(self.sale(3), cash=3 * self.rate))
+        p = dict(self.payload, invoiceId=sale)
+        _, rejected = self.send("return", p)
+        self.assert_return_stock(0)
+        inspect_return(rejected, "Rejected")
+        self.assert_return_stock(0)
+        _, first = self.send("return", p)
+        _, second = self.send("return", dict(p, qty=2))
+        inspect_return(first)
+        self.assert_return_stock(1)
+        inspect_return(second)
+        self.assert_return_stock(3)
+        self.assert_return_stock(3)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku])
+
+    def test_vehicle_stock_counts_both_sides_of_exchanges(self):
+        sale, _ = self.send("sale", dict(self.sale(3), cash=3 * self.rate))
+        p = dict(self.payload, invoiceId=sale, resolution="replacement")
+        _, good = self.send("return", p)
+        inspect_return(good)
+        self.assert_return_stock(0)
+        _, expired = self.send(
+            "return", dict(p, category="Expiry", condition="Expired", damaged=True, resolution="credit")
+        )
+        inspect_return(expired)
+        self.assert_return_stock(0)
+        _, damaged = self.send("return", dict(p, category="Damage", damaged=True))
+        inspect_return(damaged)
+        self.assert_return_stock(-1)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku] - 4)
+
+    def test_vehicle_stock_ignores_cancelled_credit_note(self):
+        _, ref = self.send("return", dict(self.payload, invoiceId="", customerId=self.customer))
+        note = inspect_return(ref)
+        self.assert_return_stock(1)
+        # Simulate a native back-office cancellation, including ERP stock reversal.
+        frappe.set_user("Administrator")
+        frappe.get_doc("Sales Invoice", note).cancel()
+        frappe.set_user(pilot.REP_USER)
+        self.assert_return_stock(0)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku])
+
+    def test_vehicle_stock_is_bound_to_active_device_and_vehicle(self):
+        for change in (
+            dict(user=pilot.MANAGER_USER),
+            dict(device=route.key()),
+            dict(warehouse=self.ctx.settings.vehicle_two),
+            dict(settings=frappe._dict(company="Other")),
+        ):
+            self.assertIsNone(returns.vehicle_movements(frappe._dict({**self.ctx, **change})))
+        self.send("checkout", dict(stock={}, cash=0, **route.evidence()))
+        self.assertIsNone(returns.vehicle_movements(self.ctx))
+
+    def test_prior_route_uses_posting_shift_and_ignores_later_refund_edit(self):
+        accounts = self.officer(ACCOUNTS)
+        sale, _ = self.send("sale", dict(self.sale(2), cash=2 * self.rate))
+        p = dict(self.payload, invoiceId=sale)
+        _, early = self.send("return", dict(p, resolution="refund"))
+        inspect_return(early)
+        _, late = self.send("return", p)
+        self.assert_return_stock(1)
+        self.send("checkout", dict(stock={}, cash=2 * self.rate, **route.evidence()))
+
+        frappe.set_user("Administrator")
+        second = insert("Field Sales Route", route_name="Returns route", enabled=1).name
+        shop = frappe.db.get_value("Customer", {"customer_name": "Training Shop 3"}, "name")
+        insert("Field Route Stop", route=second, customer=shop, shop_name="Training Shop 3")
+        options = v1.setup_options()
+        v1.assign_route(
+            next(iter(options["sellers"])),
+            pilot.WAREHOUSE,
+            self.data["route"],
+            [],
+            0,
+            [second],
+            options["assignments"][pilot.REP_USER]["revision"],
+        )
+        frappe.set_user(pilot.REP_USER)
+        self.session_id = route.key()
+        opening = catalog.inventory(pilot.WAREHOUSE, physical=True)
+        self.send("checkin", dict(stock=opening, route=second, **route.evidence()))
+        self.assert_return_stock(0)
+        frappe.set_user(accounts)
+        payout = frappe.db.get_value("Field Approval", {"subject": early, "kind": "return_disbursement"})
+        approvals.decide_request(payout, "Approved")
+        frappe.set_user(pilot.REP_USER)
+        self.assert_return_stock(0)
+        inspect_return(late)
+        self.assert_return_stock(1)
+        self.assertNotIn(self.customer, [r["id"] for r in v1.bootstrap(self.device, "2")["customers"]])
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], opening[self.sku] + 1)
 
     def test_inspection_reserves_then_releases(self):
         sale, original = self.send("sale", self.sale(2))

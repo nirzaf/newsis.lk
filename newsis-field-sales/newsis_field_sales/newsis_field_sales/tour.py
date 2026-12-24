@@ -69,6 +69,32 @@ def record_attendance(ctx, payload: dict, record, *, started_at: str | None = No
     record.details = json.dumps(details)
 
 
+def activate_route(ctx, day, destination):
+    """Commit the switch with the first destination event, under the session lock."""
+    import frappe
+
+    require(
+        day.pending_route == destination and destination in ctx.routes,
+        "Route change requires approval for this shift.",
+    )
+    # Preserve the original attribution of pre-upgrade receipts before changing
+    # the fallback route. Never rewrite their UUID, digest or accounting data.
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    (
+        frappe.qb.update(tx)
+        .set(tx.source_route, day.route)
+        .where(
+            (tx.session_id == day.name)
+            & (tx.agent == ctx.user)
+            & (tx.source_route.isnull() | (tx.source_route == ""))
+        )
+    ).run()
+    day.route = destination
+    day.pending_route = None
+    day.save(ignore_permissions=True)
+    ctx.route = destination
+
+
 def route_permissions(ctx):
     """One current-session visit grant never confers sales or account access."""
     import frappe
@@ -76,21 +102,29 @@ def route_permissions(ctx):
     allowed = dict(approvedVisits=[])
     day = frappe.db.get_value(
         "Field Sales Session",
-        dict(active_agent=ctx.user, state="Open", route=ctx.route),
-        ["name", "creation", "device"],
+        dict(active_agent=ctx.user, state="Open", warehouse=ctx.warehouse),
+        ["name", "creation", "device", "route", "pending_route"],
         as_dict=True,
     )
     if not day or day.device != ctx.device:
         return allowed
+    if ctx.route != day.route:
+        if ctx.route != day.pending_route:
+            return allowed
+        allowed["routeSwitch"] = {
+            "sessionId": day.name,
+            "from": day.route,
+            "to": day.pending_route,
+        }
     reviews = frappe.get_all(
         "Field Approval",
         filters=dict(
             requester=ctx.user,
             state="Approved",
             creation=[">=", day.creation],
-            kind=["in", ["out_of_route", "route_change"]],
+            kind="out_of_route",
         ),
-        fields=["subject", "kind", "data"],
+        fields=["subject", "data"],
         order_by="modified desc",
     )
     visited = (
@@ -106,14 +140,7 @@ def route_permissions(ctx):
         data = json.loads(row.data)
         if data.get("session") != day.name:
             continue
-        if row.kind == "route_change":
-            if row.subject == ctx.route and "routeSwitch" not in allowed:
-                allowed["routeSwitch"] = {
-                    "sessionId": day.name,
-                    "from": data["route"],
-                    "to": ctx.route,
-                }
-        elif data["route"] == ctx.route and row.subject not in visited:
+        if data["route"] == ctx.route and row.subject not in visited:
             allowed["approvedVisits"].append(row.subject)
             visited.add(row.subject)
     return allowed

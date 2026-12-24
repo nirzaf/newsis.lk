@@ -438,6 +438,68 @@ it('Q15 accepts a route change only for the approved shift, origin and destinati
   expect(latest().state.events).toHaveLength(2)
 })
 
+it('Q15 drains the origin queue before accepting an approved route and tags new sales', async () => {
+  const { store, sale, latest } = await route()
+  const origin = latest().state.route
+  const data = sample()
+  data.products[0].stock = 17
+  data.route = 'South'
+  data.policy!.routeSwitch = { sessionId: latest().state.sessionId!, from: origin, to: data.route }
+  vi.mocked(download).mockResolvedValue(data)
+  vi.mocked(push)
+    .mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync(true)
+  expect(latest().state.route).toBe(origin)
+  expect(latest().queue.at(-1)?.status).toBe('Pending')
+  await store.sync(true)
+  expect(vi.mocked(push).mock.calls[2][1]).toEqual(sale)
+  expect(sale.route).toBe(origin)
+  expect(latest().state.route).toBe(origin)
+  expect(latest().queue.every((row) => row.status === 'Synced')).toBe(true)
+  // A refresh must start with an already-settled queue.
+  await store.sync(true)
+  expect(latest().state.route).toBe(data.route)
+  const next = await store.dispatch('sale', { ...sale.payload, reference: '', cash: 45000 })
+  expect(next.route).toBe(data.route)
+  expect(latest().state.events[1]).toEqual(sale)
+})
+
+it('Q82 refreshes only verified stock changes once across retries and restart', async () => {
+  const { store, latest, start } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const data = sample()
+  const sessionId = latest().state.sessionId!
+  const changes = [{ sku: 'N045', qty: 1 }]
+  data.policy!.returnCredits = [{ note: 'CN-1', customerId: 'training-0', amount: 45000 }]
+  data.policy!.returnStock = { sessionId: 'wrong-shift', changes }
+  vi.mocked(download).mockResolvedValue(data)
+  await expect(store.sync(true)).rejects.toThrow('return history')
+  data.policy!.returnStock.sessionId = sessionId
+  await store.sync(true)
+  await store.sync(true)
+  expect(latest().state.products[0].stock).toBe(18)
+  expect(latest().state.policy?.returnCredits).toEqual(data.policy!.returnCredits)
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  data.products[0].stock = 19
+  await expect(restored.sync(true)).rejects.toThrow('Vehicle stock changed')
+  expect(latest().state.products[0].stock).toBe(18)
+  data.products[0].stock = 17
+  delete data.policy!.returnStock
+  await expect(restored.sync(true)).rejects.toThrow('return history')
+  data.policy!.returnStock = { sessionId, changes: [...changes, ...changes] }
+  await expect(restored.sync(true)).rejects.toThrow('Duplicate vehicle')
+  data.policy!.returnStock = { sessionId, changes: [{ sku: 'N045', qty: -1 }] }
+  data.products[0].stock = 16
+  await restored.sync(true)
+  expect(latest().state.products[0].stock).toBe(16)
+  expect(latest().queue).toHaveLength(2)
+})
+
 it('Q24 captures a fresh transaction fix outside the strict payload and stores nothing on GPS failure', async () => {
   const { store, latest, sale } = await route()
   // Pending pre-upgrade snapshots can lack a policy version. New sales still require GPS.

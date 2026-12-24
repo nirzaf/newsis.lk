@@ -53,6 +53,136 @@ class TestReporting(IntegrationTestCase):
         self.assertEqual(totals["calls"], 2)
         self.assertEqual(totals["skuAverage"], 100)
 
+    def test_route_change_preserves_receipts_visits_targets_and_attendance(self):
+        from unittest.mock import patch
+
+        from newsis_field_sales import approvals
+        from newsis_field_sales.access import insert
+
+        # Both routes include the same customer, so the stop filter alone
+        # cannot prevent earlier sales leaking into the newly selected route.
+        primary = self.data["route"]
+        frappe.set_user("Administrator")
+        second = insert(
+            "Field Sales Route", route_name="Reporting route", enabled=1
+        ).name
+        insert(
+            "Field Route Stop",
+            route=second,
+            customer=self.customer,
+            shop_name=self.customer,
+        )
+        options = v1.setup_options()
+        seller = next(iter(options["sellers"]))
+        v1.assign_route(
+            seller,
+            pilot.WAREHOUSE,
+            primary,
+            [],
+            0,
+            [second],
+            options["assignments"][pilot.REP_USER]["revision"],
+        )
+        frappe.set_user(pilot.REP_USER)
+        checkin, _ = self.send(
+            "checkin", dict(stock=self.stock, route=primary, **route.evidence())
+        )
+        first, first_bill = self.send("sale", self.sale(1))
+        self.assertEqual(self._sale_stop(), [first])
+        # Simulate an upgraded session. Blank and NULL historical data use
+        # the current route until the first destination event commits the switch.
+        tx = "Mobile Sync Transaction"
+        frappe.db.set_value(tx, checkin, "source_route", None)
+        frappe.db.set_value(tx, first, "source_route", "")
+        prior = v1.bootstrap(self.device, "2", "full")["report"]
+        self.assertEqual(prior["days"][0]["sales"], self.rate)
+        day = prior["end"]
+        request, _ = self.send(
+            "customer", dict(request="route_change", target=second, reason="Coverage")
+        )
+        self.assertRaises(
+            frappe.PermissionError, approvals.decide_request, request, "Approved"
+        )
+        frappe.set_user(pilot.MANAGER_USER)
+        approvals.decide_request(request, "Approved")
+        frappe.set_user(pilot.REP_USER)
+        switched = v1.bootstrap(self.device, "2", "full")
+        self.assertEqual(switched["route"], second)
+        self.assertFalse(switched["report"]["days"])
+        self.assertFalse(switched["report"]["metrics"])
+        later = dict(
+            self.event("sale", dict(self.sale(2), cash=2 * self.rate)), route=second
+        )
+        second_bill = v1.push(later)["reference"]
+        self.assertEqual(v1.push(later)["reference"], second_bill)
+        self.assertEqual(frappe.db.get_value(tx, first, "source_route"), primary)
+        self.assertEqual(frappe.db.get_value(tx, checkin, "source_route"), primary)
+        self.assertEqual(self._sale_stop(), [later["id"]])
+        self.send("checkout", dict(stock={}, cash=3 * self.rate, **route.evidence()))
+        self.assertRaises(
+            frappe.PermissionError, reporting.management_reports, day, day
+        )
+        self.assertRaises(
+            frappe.PermissionError, reporting.export_reports, day, day, "xlsx"
+        )
+        self.assertRaises(
+            frappe.ValidationError, v1.bootstrap, self.device, route="Unassigned"
+        )
+        goals = [
+            dict(
+                month=day[:7],
+                representative=seller,
+                route=r,
+                sales=10000,
+                collections=10000,
+            )
+            for r in (primary, second)
+        ]
+        with patch.dict(frappe.conf, field_sales_mobile=dict(monthlyTargets=goals)):
+            for selected, amount in ((primary, self.rate), (second, 2 * self.rate)):
+                report = v1.bootstrap(self.device, "2", "full", route=selected)[
+                    "report"
+                ]
+                self.assertEqual(
+                    report["days"],
+                    [
+                        dict(
+                            date=day,
+                            sales=amount,
+                            collections=amount,
+                            invoices=1,
+                            cancelled=0,
+                        )
+                    ],
+                )
+                self.assertEqual(report["metrics"][0]["calls"], 1)
+                self.assertEqual(report["metrics"][0]["visits"], 1)
+                self.assertEqual(
+                    {
+                        t["route"]: t["days"][0]["sales"]
+                        for t in report["targets"]
+                        if t["route"]
+                    },
+                    {primary: self.rate, second: 2 * self.rate},
+                )
+        frappe.set_user(pilot.MANAGER_USER)
+        sections = reporting.management_reports(day, day)["sections"]
+        self.assertEqual(
+            {r[3]: r[2] for r in sections["Sales"]["rows"]},
+            {first_bill: primary, second_bill: second},
+        )
+        self.assertEqual(
+            {r[2]: r[5] for r in sections["Collections"]["rows"]},
+            {primary: self.rate / 100, second: 2 * self.rate / 100},
+        )
+        self.assertCountEqual(
+            [r[2] for r in sections["Visits"]["rows"]], [primary, second]
+        )
+        self.assertEqual(
+            {r[4]: r[3] for r in sections["Attendance"]["rows"]},
+            {"On": primary, "Off": second},
+        )
+
     def test_exchange_offsets_sales_without_another_call(self):
         from newsis_field_sales.tests.test_returns import inspect_return
 
@@ -281,6 +411,33 @@ class TestReporting(IntegrationTestCase):
 
 
 class TestReportArithmetic(IntegrationTestCase):
+    def test_same_outlet_and_shift_cannot_link_calls_across_routes(self):
+        key = dict(
+            agent="A", session_id="S", customer="C", occurred="2026-01-01T10:00:00Z"
+        )
+        sale = frappe._dict(
+            **key,
+            route="First",
+            event_id="bill",
+            docstatus=1,
+            is_return=0,
+            lines=[
+                frappe._dict(item_code="X", stock_qty=1, net_amount=10, is_free_item=0)
+            ],
+        )
+        visit = frappe._dict(
+            **key,
+            route="Second",
+            name="stop",
+            outcome="sale",
+            sale_events=["bill"],
+        )
+        self.assertFalse(report_metrics.match_calls([visit], [sale]))
+        visit.sale_events = None
+        self.assertFalse(report_metrics.match_calls([visit], [sale]))
+        visit.route = "First"
+        self.assertEqual(report_metrics.match_calls([visit], [sale]), {"stop": {"X"}})
+
     def test_explicit_calls_ignore_proximity_conflicts_and_wrong_scope(self):
         # The second sale is closer to the first visit, but closes at the second.
         def visit(name, minute, events):
@@ -416,6 +573,7 @@ class TestReportArithmetic(IntegrationTestCase):
         def visit(name, customer="Shop", outcome="sale", session="S"):
             return SimpleNamespace(
                 agent="A",
+                route="South",
                 customer=customer,
                 occurred=stamp,
                 session_id=session,

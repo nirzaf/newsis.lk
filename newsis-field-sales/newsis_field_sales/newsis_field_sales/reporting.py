@@ -42,6 +42,15 @@ def _scope():
     )
 
 
+def _event_route(tx, shift):
+    """A mid-tour switch changes the active session, never its earlier events."""
+    return (
+        frappe.qb.terms.Case()
+        .when(tx.source_route.isnull() | (tx.source_route == ""), shift.route)
+        .else_(tx.source_route)
+    )
+
+
 def download(ctx, result):
     """Return only the signed-in rep's own activity in the assigned scope."""
     require(
@@ -62,8 +71,9 @@ def download(ctx, result):
     shift = frappe.qb.DocType("Field Sales Session")
     payment = frappe.qb.DocType("Payment Entry")
     receipt = frappe.qb.DocType("Cheque Register")
+    route = _event_route(tx, shift)
     rep = _scope().where(tx.agent == ctx.user)
-    selected = rep.where((tx.warehouse == ctx.warehouse) & (shift.route == ctx.route))
+    selected = rep.where((tx.warehouse == ctx.warehouse) & (route == ctx.route))
     scoped = selected.where(tx.customer.isin(sorted(customers)))
     # Only the originating device needs follow-up status. Never return account,
     # banking, attachment, or terminal details, even to another approved device.
@@ -113,7 +123,7 @@ def download(ctx, result):
     targets = _targets(ctx.salesperson, str(start), str(end))
     multiple = bool(targets and len(ctx.routes) > 1)
     invoices, payments = _financial(
-        rep.where(shift.route.isin(ctx.routes)) if multiple else scoped,
+        rep.where(route.isin(ctx.routes)) if multiple else scoped,
         ctx.settings.company,
         start,
         end,
@@ -180,7 +190,7 @@ def _visits(scoped, start, end):
             tx.occurred,
             tx.creation.as_("synced_at"),
             tx.details,
-            shift.route,
+            _event_route(tx, shift).as_("route"),
             visit.outcome,
         )
         .run(as_dict=True)
@@ -240,7 +250,7 @@ def _financial(scoped, company, start, end, targets, audit=False):
     payment = frappe.qb.DocType("Payment Entry")
     receipt = frappe.qb.DocType("Cheque Register")
     allocation = frappe.qb.DocType("Payment Entry Reference")
-    common = (tx.agent, tx.customer, tx.warehouse, shift.route)
+    common = (tx.agent, tx.customer, tx.warehouse, _event_route(tx, shift).as_("route"))
     invoices = (
         scoped.join(invoice)
         .on((invoice.name == tx.reference) & (invoice.customer == tx.customer))
@@ -750,7 +760,7 @@ def _tables(start, end):
             tx.kind.isin(["checkin", "checkout"])
             & _event_period(tx.occurred, start, end)
         )
-        .select(tx.occurred, tx.agent, shift.route, tx.kind)
+        .select(tx.occurred, tx.agent, _event_route(tx, shift).as_("route"), tx.kind)
         .run(as_dict=True)
     ):
         when = datetime.fromisoformat(row.occurred).astimezone(COLOMBO)

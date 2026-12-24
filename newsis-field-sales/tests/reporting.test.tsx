@@ -200,6 +200,49 @@ it('matches recorded sales to the same visit, ignoring aliases, orders, other ro
   expect(JSON.stringify(result)).not.toContain('PRIVATE')
 })
 
+it('keeps sales, collections and attendance on their original routes within one shift', () => {
+  const state = fixture()
+  const original = state.route
+  const other = 'Other'
+  state.routes = [original, other]
+  // A legacy check-in and receipt lack event-level routes. This same outlet is
+  // served again after a switch, so a customer filter cannot separate the visits.
+  const sale = state.events.find((e) => e.type === 'sale')
+  const visit = state.events.find((e) => e.type === 'visit')
+  const endShift = state.events.find((e) => e.type === 'checkout')
+  if (!sale || !visit || !endShift) throw Error('Missing shift events')
+  sale.route = original
+  visit.payload.outcome = 'sale'
+  endShift.route = other
+  state.events.push(
+    { ...visit, id: 'other-visit', route: other },
+    { ...sale, id: 'other-device', route: other, deviceId: 'foreign' },
+  )
+  state.route = other
+  expect(deviceTotals(state, [], today)).toMatchObject({
+    sales: 0, cash: 0, other: 0, productiveCalls: 0, visits: 1, pending: 0,
+  })
+  state.events.push({
+    ...sale,
+    id: 'other-sale',
+    route: other,
+    payload: { customerId, reference: 'Other bill', total: 200, cash: 200, lines: [{ ...item, qty: 2 }] },
+  })
+  const switched = deviceTotals(state, [], today)
+  expect(switched).toMatchObject({
+    sales: 200, cash: 200, other: 0, productiveCalls: 1, visits: 1, pending: 1,
+    reach: [{ sku: 'X', units: 2 }],
+  })
+  expect(switched.history.map((row) => row.id).sort()).toEqual(['other-visit', 'out'])
+  state.route = original
+  const before = deviceTotals(state, [], today)
+  expect(before).toMatchObject({
+    sales: 90, cash: 30, other: 40, productiveCalls: 1, visits: 1, pending: 2,
+    reach: [{ sku: 'X', units: 1 }],
+  })
+  expect(before.history.map((row) => row.id).sort()).toEqual(['shift', 'visit'])
+})
+
 it('uses immutable server balances and distinguishes unknown dates from current or overdue invoices', () => {
   const state = fixture()
   state.customers[0].serverDue = 900

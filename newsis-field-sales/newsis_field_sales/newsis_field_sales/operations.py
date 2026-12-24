@@ -159,6 +159,7 @@ def checkout(ctx, p, record):
             ended_at=record.occurred,
             active_vehicle=None,
             active_agent=None,
+            pending_route=None,
         )
     )
     day.save(ignore_permissions=True)
@@ -448,11 +449,13 @@ def _visit_sales(ctx, record, shop):
             kind=["in", ["sale", "visit"]],
             state="Synced",
         ),
-        fields=["name", "occurred", "kind"],
+        fields=["name", "occurred", "kind", "source_route"],
     )
     previous = None
     sales = []
     for event in events:
+        if event.source_route and event.source_route != ctx.route:
+            continue
         when = timestamp(event.occurred)
         if when > departure:
             continue

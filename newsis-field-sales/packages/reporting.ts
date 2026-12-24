@@ -183,7 +183,7 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
   const aliases = new Map<string, string>()
   for (const e of state.events) {
     if (e.deviceId !== state.deviceId) continue
-    if (e.type === 'checkin') sessions.set(e.sessionId, e.payload.route)
+    if (e.type === 'checkin') sessions.set(e.sessionId, e.route || e.payload.route)
     const row = status.get(e.id)
     if (e.type === 'customer' && row?.status === 'Synced' && row.reference && outlets.has(row.reference))
       aliases.set(e.id, row.reference)
@@ -206,7 +206,8 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
   for (const e of state.events) {
     if (e.deviceId !== state.deviceId || seen.has(e.id)) continue
     seen.add(e.id)
-    const route = sessions.get(e.sessionId)
+    // Only legacy records inherit the check-in route. A shift may cover several routes.
+    const route = e.route || sessions.get(e.sessionId)
     if (route ? route !== state.route : (state.routes?.length ?? 1) > 1) continue
     const date = salesDay(e.createdAt)
     if (date < period.start || date > period.end) continue

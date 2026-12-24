@@ -250,6 +250,7 @@ export function newEvent<K extends Kind>(
     id,
     createdAt,
     deviceId: s.deviceId,
+    route: s.route,
     sessionId: type === 'checkin' ? id : s.sessionId || '',
     type,
     payload,
@@ -263,6 +264,7 @@ export function apply(s: State, e: FieldEvent): State {
     requireRule(JSON.stringify(prior) === JSON.stringify(e), 'Transaction ID collision')
     return s
   }
+  requireRule(e.route === undefined || e.route === s.route, 'Wrong route for this transaction')
   requireRule(!s.readOnly, 'Posting disabled')
   if (e.type === 'checkin')
     requireRule(!s.sessionId && e.sessionId === e.id, 'An active shift already exists')

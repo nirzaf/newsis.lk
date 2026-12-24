@@ -242,6 +242,12 @@ class TestFieldRequests(IntegrationTestCase):
         self.rejected(self.event("customer", dict(request, target="Unassigned")))
         key, _ = self.send("customer", request)
         self.assertEqual(v1.bootstrap(self.device)["route"], primary)
+        old_sale = dict(self.event("sale", self.sale(1)), route=primary)
+        new_sale = dict(
+            self.event("sale", dict(self.sale(1), customerId="Training Shop 3")),
+            route=route,
+        )
+        self.rejected(new_sale)
         self.review(key)
         refreshed = v1.bootstrap(self.device, "2")
         self.assertEqual(refreshed["route"], route)
@@ -250,3 +256,29 @@ class TestFieldRequests(IntegrationTestCase):
             {"from": primary, "to": route, "sessionId": self.session_id},
         )
         self.assertEqual([c["id"] for c in refreshed["customers"]], ["Training Shop 3"])
+        # Download is a preview, never an acknowledgement. An offline rep can
+        # still upload outstanding work before switching or retry a lost receipt.
+        self.assertEqual(v1.bootstrap(self.device, "2", route=primary)["route"], primary)
+        self.assertEqual(v1.bootstrap(self.device)["route"], primary)
+        receipt = v1.push(old_sale)
+        self.assertEqual(v1.push(old_sale), receipt)
+        self.assertEqual(v1.bootstrap(self.device)["route"], primary)
+        self.rejected(dict(new_sale, route="Unassigned"))
+        self.rejected(dict(new_sale, payload=self.sale(1)), frappe.PermissionError)
+        self.assertEqual(v1.bootstrap(self.device)["route"], primary)
+        # Simulate a session upgraded after the route request was submitted.
+        frappe.db.set_value("Mobile Sync Transaction", key, "source_route", None)
+        self.assertEqual(v1.push(new_sale), v1.push(new_sale))
+        self.assertEqual(v1.bootstrap(self.device)["route"], route)
+        self.assertNotIn("routeSwitch", v1.bootstrap(self.device, "2")["policy"])
+        self.assertEqual(v1.push(old_sale), receipt)
+        self.rejected(dict(self.event("sale", self.sale(1)), route=primary))
+        for event_id, origin in (
+            (key, primary),
+            (old_sale["id"], primary),
+            (new_sale["id"], route),
+        ):
+            self.assertEqual(
+                frappe.db.get_value("Mobile Sync Transaction", event_id, "source_route"),
+                origin,
+            )

@@ -112,6 +112,129 @@ def snapshot(ctx, customers):
     )
 
 
+def _stock_postings(bill, company, since):
+    """Only signed stock effects of submitted field invoices, at their original creation time."""
+    item = frappe.qb.DocType("Sales Invoice Item")
+    entry = frappe.qb.DocType("Stock Ledger Entry")
+    return (
+        frappe.qb.from_(bill)
+        .join(item)
+        .on((item.parent == bill.name) & (item.parenttype == "Sales Invoice"))
+        .join(entry)
+        .on(
+            (entry.voucher_type == "Sales Invoice")
+            & (entry.voucher_no == bill.name)
+            & (entry.voucher_detail_no == item.name)
+            & (entry.item_code == item.item_code)
+            & (entry.warehouse == item.warehouse)
+        )
+        .where(
+            (bill.company == company)
+            & (bill.currency == "LKR")
+            & (bill.creation >= since)
+            & (bill.docstatus == 1)
+            & (bill.update_stock == 1)
+            & (entry.company == company)
+            & (entry.is_cancelled == 0)
+            & (entry.creation >= since)
+            & (entry.actual_qty + item.stock_qty == 0)
+        )
+        .select(bill.name, bill.customer, entry.item_code, entry.warehouse, entry.actual_qty)
+    )
+
+
+def vehicle_movements(ctx):
+    """Cumulative approved changes since opening, independent of the current customer route."""
+    if ctx.user != frappe.session.user:
+        return None
+    day = frappe.db.get_value(
+        "Field Sales Session",
+        dict(
+            active_agent=ctx.user,
+            agent=ctx.user,
+            device=ctx.device,
+            state="Open",
+            active_vehicle=ctx.warehouse,
+            warehouse=ctx.warehouse,
+        ),
+        ["name", "creation"],
+        as_dict=True,
+    )
+    company = ctx.settings.company
+    if not day or not frappe.db.exists("Warehouse", dict(name=ctx.warehouse, company=company)):
+        return None
+
+    # The open shift owns the device check, including an approved replacement
+    # phone. Requests from earlier shifts can be inspected today. A later cash
+    # disbursement must never move an old voucher into the current shift.
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    approval = frappe.qb.DocType("Field Approval")
+    bill = frappe.qb.DocType("Sales Invoice")
+    notes = (
+        _stock_postings(bill, company, day.creation)
+        .join(tx)
+        .on((tx.reference == bill.name) & (tx.customer == bill.customer))
+        .join(approval)
+        .on((approval.name == tx.name) & (approval.subject == tx.name))
+        .where(
+            (bill.is_return == 1)
+            & (tx.agent == ctx.user)
+            & (tx.warehouse == ctx.warehouse)
+            & (tx.kind == "return")
+            & (tx.state == "Synced")
+            & approval.kind.isin(KINDS)
+            & (approval.state == "Approved")
+            & (approval.requester == tx.agent)
+            & (approval.reviewer != "")
+            & (approval.reviewer != approval.requester)
+            & (approval.result == bill.name)
+        )
+        .select(approval.data, tx.details)
+    ).run(as_dict=True)
+
+    # Each field return posts one line per voucher. Key by voucher so approval
+    # replays and repeated references cannot grant additional stock.
+    posted = {}
+    replacements = {}
+    for note in notes:
+        data = json.loads(note.data)
+        if (
+            data["company"] != company
+            or data["customerId"] != note.customer
+            or data["sku"] != note.item_code
+            or data["warehouse"] != note.warehouse
+            or type(data["qty"]) is not int
+            or data["qty"] <= 0
+            or data["qty"] != note.actual_qty
+            or (data["condition"] == "Good") != (note.warehouse == ctx.warehouse)
+        ):
+            continue
+        if note.warehouse == ctx.warehouse:
+            posted[note.name] = (note.item_code, int(note.actual_qty))
+        if data["resolution"] == "replacement":
+            name = json.loads(note.details).get("replacement")
+            if name:
+                replacements[name] = (note.customer, note.item_code, -note.actual_qty)
+    if replacements:
+        issues = (
+            _stock_postings(bill, company, day.creation).where(
+                (bill.is_return == 0) & bill.name.isin(list(replacements))
+            )
+        ).run(as_dict=True)
+        for issue in issues:
+            if issue.warehouse == ctx.warehouse and replacements[issue.name] == (
+                issue.customer,
+                issue.item_code,
+                issue.actual_qty,
+            ):
+                posted[issue.name] = (issue.item_code, int(issue.actual_qty))
+
+    totals = {}
+    for sku, qty in posted.values():
+        totals[sku] = totals.get(sku, 0) + qty
+    return dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
+
+
 def _warehouse(settings, vehicle, condition):
     check_vehicle(settings, vehicle)
     if condition == "Good":

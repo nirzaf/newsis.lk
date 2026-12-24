@@ -49,6 +49,12 @@ export const policySchema = z.object({
   allowUnlinkedReturns: z.boolean().optional(),
   allowReturnRefunds: z.boolean().optional(),
   allowReplacements: z.boolean().optional(),
+  returnStock: z
+    .object({
+      sessionId: z.string().min(1),
+      changes: z.array(z.object({ sku: z.string().min(1), qty: z.number().int() })),
+    })
+    .optional(),
   returnCredits: z
     .array(z.object({ customerId: z.string(), note: z.string(), amount: z.number().int().positive() }))
     .optional(),

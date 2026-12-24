@@ -44,6 +44,13 @@
    "search_index": 1
   },
   {
+   "fieldname": "pending_route",
+   "label": "Approved Next Route",
+   "fieldtype": "Link",
+   "options": "Field Sales Route",
+   "read_only": 1
+  },
+  {
    "fieldname": "warehouse",
    "label": "Warehouse",
    "fieldtype": "Link",
@@ -108,6 +115,7 @@
   "agent",
   "device",
   "route",
+  "pending_route",
   "warehouse",
   "started_at",
   "ended_at",
@@ -121,6 +129,6 @@
  ],
  "track_changes": 1,
  "engine": "InnoDB",
- "modified": "2026-12-24 00:00:00.000000",
+ "modified": "2026-12-24 15:45:00.000000",
  "autoname": "field:session_id"
 }

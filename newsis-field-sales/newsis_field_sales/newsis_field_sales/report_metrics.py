@@ -24,7 +24,7 @@ def ratio(value, total, scale=10000):
 
 
 def _stop_links(stops, bills):
-    """Resolve each ERP sale UUID to at most one outcome for this customer/shift."""
+    """Resolve each sale UUID to at most one outcome on its original route."""
     stops.sort(key=lambda v: datetime.fromisoformat(v.occurred))
     departures = [datetime.fromisoformat(v.occurred) for v in stops]
     claims = defaultdict(set)
@@ -78,14 +78,16 @@ def match_calls(visits, sales):
     stops = defaultdict(list)
     receipts = defaultdict(list)
     for visit in visits:
-        stops[visit.agent, visit.session_id, visit.customer].append(visit)
+        stops[visit.agent, visit.session_id, visit.route, visit.customer].append(visit)
     for sale in sales:
         if (
             sale.docstatus == 1
             and not sale.is_return
             and not getattr(sale, "is_replacement", False)
         ):
-            receipts[sale.agent, sale.session_id, sale.customer].append(sale)
+            receipts[sale.agent, sale.session_id, sale.route, sale.customer].append(
+                sale
+            )
     calls = defaultdict(set)
     for key, group in stops.items():
         for visit_id, bill in _stop_links(group, receipts[key]):

@@ -60,7 +60,7 @@ Skip the next stop. Require and store a reason.
 
 ## Q15
 
-Switch route during duty. Require a supervisor decision and preserve the session.
+Approve a switch while a sale is queued. Retry that sale on its original route, then refresh the settled shift. Reject an unapproved destination. A failed first destination sale must leave the original route active. After a successful sale, confirm that both routes retain their own visits, receipts and target totals and the session ID stays the same.
 
 ## Q16
 
@@ -328,7 +328,7 @@ Accept damaged and expired items without photographs.
 
 ## Q82
 
-Quarantine uninspected items and release good stock only after approval.
+Quarantine uninspected items. With 17 pieces on hand, inspect and approve one good return. Refresh twice and restart. Confirm 18 pieces and one credit. Reject an unexplained count of 19. Check that a replacement issue reduces stock and damaged goods do not increase saleable stock.
 
 ## Q83
 
