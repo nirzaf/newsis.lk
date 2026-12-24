@@ -10,6 +10,7 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 | Record | Change | Operational effect |
 | --- | --- | --- |
+| Made-to-order sales | A size with **Allow Negative Stock** ticked in ERPNext stays on sale at zero stock. Other sizes keep the stock limit. | Tick the size, not the template, and set its valuation rate first. Watch negative balances and plan production from them. See the [sync guide](../../qts-sync/README.md). |
 | `72f0d5f`, `93cae5a`, `b5ad707` | Shop, category and collection pages send their products in the first response. Longer lists have numbered pages. Page titles, link previews, structured data, sitemap, `llms.txt` and Markdown product pages use one catalogue record. | Product cards now show stock. A sold-out catalogue says "Out of stock" in every list. A catalogue outage shows an error page. See [Search and AI discovery](../seo/README.md). |
 | `0068637` | Tests for the content that search engines and assistants receive, and a weekly read-only audit of the live shop | Delivery stops when a list loses its products or an address loses its canonical. See [production verification](../seo/production-verification.md). |
 

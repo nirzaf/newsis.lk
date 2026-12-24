@@ -24,6 +24,12 @@ The two systems commit separately. If a remote update fails, keep workers paused
 
 A missing Bin is zero. The bridge sends a non-negative whole-unit balance after subtracting the larger of ERPNext reserved_stock and the sum of sales, production, production-plan and subcontract reservations. This treats explicit reservations as overlapping ERP commitments. Validate this policy if independent reservation types are introduced. It does not include projected purchases. QTS maintains its own reservation quantity. A balance below existing QTS reservations raises an issue for manual investigation.
 
+### Sell before the stock exists
+
+Tick **Allow Negative Stock** on a size's Item in ERPNext to keep selling it at zero. The bridge then allows backorders for that size and checkout skips the balance check. Every other check stays: the item must be enabled, have one valid RETAIL price and have no unresolved order. The bridge reads the field on the size, not on the template, and ignores the global option in Stock Settings.
+
+ERPNext applies the setting to every sales channel and warehouse. Set a Valuation Rate on items that have never been received. Without one, ERPNext can refuse the Delivery Note, and the size stays blocked online until the order is resolved. Clear the box to return to the normal limit.
+
 The order worker matches Medusa reservations by source order line, inventory ID and location. Only overlapping sales commitments are deducted once. ERPNext reopens the returned quantity on a linked Sales Order. The online calculation excludes these returned units from outstanding demand. Never dispatch or reserve a synced order a second time by hand. A missing or expired order snapshot suspends reconciliation. An unresolved order blocks its affected SKUs.
 
 The Medusa complete-cart validation hook calls the private `newsis-checkout-stock` service. It rejects stale projections, blocked SKUs and insufficient current ERPNext Bin balances. It combines duplicate lines and serializes competing online carts with Redis holds for up to 15 minutes. Compensation releases only the matching attempt. After the ERP order commits, its reservation replaces the hold. A hold does not reserve inventory for other ERPNext channels. Watch for physical sales during the short handoff and review failed projections before accepting more orders. The service has no published port. Its internal `GET /health` checks the projection and ERP warehouse.
