@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Line, State } from '../packages/contracts'
-import { apply, balance, calculate, lineKey, newEvent, setup } from '../packages/engine'
+import { apply, balance, calculate, newEvent, setup } from '../packages/engine'
 import { sample } from '../packages/client'
 import { receipt } from '../packages/receipt'
 
@@ -46,6 +46,8 @@ describe('Offline invoice pricing', () => {
     expect(() => apply(s, sale(s, [free], 1))).toThrow('total')
     expect(() => apply(s, sale(s, [paid], 0, 0))).toThrow('total')
     expect(() => apply(s, sale(s, [free], 0, 10))).toThrow('total')
+    if (!s.policy) throw new Error('Missing policy')
+    s.policy.negativeStock = false
     expect(() => apply(s, sale(s, [paid, { ...free, qty: 17 }]))).toThrow('stock')
     expect(s.products[0].stock).toBe(18)
   })
@@ -53,8 +55,9 @@ describe('Offline invoice pricing', () => {
     const s = start()
     s.products[0].maxDiscountBps = 1000
     s.products[0].freeIssueAllowed = false
-    for (const l of [free, paid, { ...paid, discountBps: 0, discountAmount: 4501 }])
-      expect(() => apply(s, sale(s, [l]))).toThrow('allocated')
+    expect(() => apply(s, sale(s, [free]))).toThrow('allocated')
+    for (const l of [paid, { ...paid, discountBps: 0, discountAmount: 4501 }])
+      expect(() => apply(s, sale(s, [l]))).toThrow('approval')
     expect(() => calculate([{ ...paid, discountBps: 10000 }])).toThrow('positive')
     expect(() => calculate([{ ...paid, discountAmount: 1 }])).toThrow('Choose')
     expect(() => calculate([{ ...free, discountBps: 10 }])).toThrow('Choose')
@@ -79,12 +82,18 @@ describe('Offline invoice pricing', () => {
     expect(returned.customers[0].outstanding).toBe(78750)
     expect(() => apply(returned, newEvent(returned, 'return', issue))).toThrow('eligible')
     const second = apply(returned, newEvent(returned, 'return', { ...issue, freeIssue: false }))
-    expect(second.customers[0].outstanding).toBe(39375)
-    expect(second.products[0].stock).toBe(17)
-    expect(second.invoices.at(-1)?.returned).toEqual({ [lineKey(free)]: 1, N045: 1 })
+    expect(second.customers[0].outstanding).toBe(78750)
+    expect(second.products[0].stock).toBe(15)
+    expect(second.invoices.at(-1)?.returned).toBeUndefined()
+    expect(second.policy?.pendingReturns?.map((r) => [r.sku, r.freeIssue, r.qty])).toEqual([
+      ['N045', true, 1],
+      ['N045', false, 1],
+    ])
   })
-  it('keeps unstocked and unpriced catalogue items visible but unavailable for sale', () => {
+  it('respects a disabled negative stock setting and rejects catalog-only lines', () => {
     const s = start()
+    if (!s.policy) throw new Error('Missing policy')
+    s.policy.negativeStock = false
     expect(s.products.at(-1)?.stock).toBe(0)
     expect(() => apply(s, sale(s, [{ ...free, sku: 'N080', price: 57500 }]))).toThrow('stock')
     s.products[0].catalogOnly = true

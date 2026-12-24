@@ -50,6 +50,8 @@ it('requires current permission, a reason, allocated UOM, credit and an assigned
   expect(() => send({ customerId: 'other' })).toThrow('assigned')
   expect(() => send({ lines: [{ ...payload.lines[0], caseSize: 7 }] })).toThrow('price')
   state.customers[0].creditLimit = 1
+  expect(apply(state, newEvent(state, 'order', payload)).invoices).toHaveLength(0)
+  state.online = false
   expect(() => send({})).toThrow('Credit')
   state.policy = undefined
   expect(() => send({ special: false })).toThrow('authorisation')

@@ -1,6 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { FieldStore, type Snapshot } from '../packages/store'
 import { sample, download, push, rpc, ApiError } from '../packages/client'
+import * as location from '../packages/location'
+import { expireEvidence, requireWindow } from '../packages/recovery'
 import { receipt } from '../packages/receipt'
 import { saveBrowser, loadBrowser } from '../packages/browser-store'
 import type { NativeSnapshot } from '../plugins/native'
@@ -11,7 +13,11 @@ vi.mock('../packages/client', async (orig) => ({
   rpc: vi.fn(),
   download: vi.fn(),
 }))
+beforeEach(() => {
+  vi.spyOn(location, 'currentFix').mockResolvedValue({ latitude: 7.2, longitude: 80.6, accuracy: 5 })
+})
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
@@ -123,6 +129,12 @@ it('retains the exact failed head on conflict and unlocks later records only aft
   await restarted.sync()
   expect(latest().queue.map((q) => q.status)).toEqual(['Conflict', 'Pending'])
   expect(push).toHaveBeenCalledTimes(1)
+  await restarted.sync(true)
+  expect(push).toHaveBeenCalledTimes(1)
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', approvedIds: [latest().queue[1].id] })
+  await restarted.sync(true)
+  expect(push).toHaveBeenCalledTimes(1)
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', approvedIds: [original.id] })
   vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
   await restarted.sync(true)
   expect(vi.mocked(push).mock.calls[1][1]).toEqual(original)
@@ -162,6 +174,10 @@ it('refreshes contacts, full catalogue and history on a settled shift without du
   downloaded.customers[0].area = 'New Town'
   downloaded.customers[0].email = 'updated@example.com'
   downloaded.customers[0].outstanding = 30000
+  downloaded.policy!.returnCredits = [{ note: 'CN-1', customerId: 'training-0', amount: 350 }]
+  downloaded.policy!.pendingReturns = [
+    { id: 'RTN-1', customerId: 'training-0', invoiceId: 'INV-1', sku: 'N045', freeIssue: false, qty: 1 },
+  ]
   downloaded.invoices.push({
     ...latest().state.invoices[0],
     id: 'INV-1',
@@ -177,6 +193,8 @@ it('refreshes contacts, full catalogue and history on a settled shift without du
   expect(state.customers[0].email).toBe('updated@example.com')
   expect(state.invoices.map((i) => i.id)).toEqual(['TRAINING-INV-001', sale.id])
   expect(state.invoices[1].reference).toBe('INV-1')
+  expect(state.policy?.pendingReturns?.[0].invoiceId).toBe(sale.id)
+  expect(state.policy?.returnCredits?.[0].customerId).toBe('training-0')
   store.stop()
   const restored = start()
   await restored.initialize()
@@ -281,5 +299,188 @@ it('pauses an open shift and resumes the same outbox after authorization', async
   await store.sync()
   expect(push).toHaveBeenCalledTimes(2)
   expect(latest().queue.map((q) => q.id)).toEqual(before.queue.map((q) => q.id))
+  expect(latest().queue.every((q) => q.status === 'Synced')).toBe(true)
+})
+
+it('Q121 expires at 12 hours and on clock rollback without blocking exact outbox replay', async () => {
+  const { store, latest, sale } = await route()
+  const now = Date.now()
+  const started = now - 12 * 3600000
+  expect(() => requireWindow(latest().state, started, now - 1)).not.toThrow()
+  expect(() => requireWindow(latest().state, started, now)).toThrow('expired')
+  expect(() => requireWindow(latest().state, now + 1, now)).toThrow('expired')
+  latest().state.workWindow = { at: started, hours: 12, permit: 'synthetic' }
+  const before = structuredClone(latest())
+  vi.stubGlobal('navigator', { ...navigator, onLine: false })
+  await expect(store.dispatch('sale', sale.payload)).rejects.toThrow('expired')
+  await expect(store.saveDraft()).rejects.toThrow('expired')
+  expect(latest()).toEqual(before)
+  vi.stubGlobal('navigator', { ...navigator, onLine: true })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'SALE' })
+  await store.sync(true)
+  expect(vi.mocked(push).mock.calls[1][1]).toEqual(sale)
+  expect(latest().queue.every((row) => row.status === 'Synced')).toBe(true)
+})
+
+it('Q122 enforces per-transaction amount offline and leaves cash and age checks independent', async () => {
+  const { store, latest, sale } = await route()
+  latest().state.policy!.offlineTransactionLimit = 44999
+  latest().state.workWindow = { at: Date.now(), hours: 1, permit: 'synthetic' }
+  vi.stubGlobal('navigator', { ...navigator, onLine: false })
+  await expect(store.dispatch('sale', { ...sale.payload, reference: '', cash: 45000 })).rejects.toThrow(
+    'transaction limit',
+  )
+  latest().state.policy!.offlineTransactionLimit = 45000
+  latest().state.policy!.offlineCreditLimit = 1
+  await expect(store.dispatch('sale', { ...sale.payload, reference: '' })).rejects.toThrow(
+    'offline allowance',
+  )
+  const accepted = await store.dispatch('sale', { ...sale.payload, reference: '', cash: 45000 })
+  expect(accepted).toMatchObject({ offline: true, offlinePermit: 'synthetic' })
+  expect(latest().queue).toHaveLength(3)
+})
+
+it('Q125 saves every pending record before the first posting, including the tail of a conflict', async () => {
+  const { store, latest } = await route()
+  const order: string[] = []
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register') return { status: 'Active', recovery: true }
+    if (name !== 'backup_pending') throw Error('Unexpected method')
+    order.push((body as { event: { id: string } }).event.id)
+    return { state: 'Saved' }
+  })
+  vi.mocked(push).mockImplementationOnce(async (_, event) => {
+    order.push('push-' + event.id)
+    throw new ApiError(409, 'Review required')
+  })
+  const ids = latest().queue.map((q) => q.id)
+  await store.sync()
+  await store.sync(true)
+  expect(order).toEqual([...ids, 'push-' + ids[0]])
+  expect(latest().queue.map((q) => q.status)).toEqual(['Conflict', 'Pending'])
+})
+
+it('Q126 restores an approved replacement from durable backups and replays each original UUID once', async () => {
+  const { latest, sale, store } = await route()
+  const events = latest().state.events.map((event) => ({ ...event, deviceId: 'replacement' }))
+  store.stop()
+  let snapshot!: Snapshot
+  const grant = { status: 'Active', pendingIds: events.map((e) => e.id), recovery: true }
+  const session = {
+    deviceId: 'replacement',
+    user: 'training',
+    roles: [],
+    expiresAt: Date.now() + 50000,
+    registration: grant,
+  }
+  vi.mocked(loadBrowser).mockResolvedValueOnce({ version: 0, state: null, queue: [] })
+  const remaining = new Map(events.map((e) => [e.id, e]))
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register')
+      return { ...grant, pendingIds: [...remaining.keys()], openSession: events[0].sessionId }
+    if (name === 'restore_pending')
+      return { state: 'Saved', event: remaining.get((body as { eventId: string }).eventId) }
+    if (name === 'backup_pending') return { state: 'Saved' }
+    throw Error('Unexpected request')
+  })
+  vi.mocked(push).mockImplementation(async (_, e) => {
+    expect(remaining.get(e.id)).toEqual(e)
+    remaining.delete(e.id)
+    return { reference: e.id === sale.id ? 'INV-1' : 'SHIFT' }
+  })
+  const replacement = new FieldStore(session, (s) => {
+    snapshot = s
+  })
+  await replacement.initialize()
+  expect(snapshot.queue.map((q) => q.id)).toEqual(grant.pendingIds)
+  await expect(replacement.dispatch('sale', sale.payload)).rejects.toThrow('recovered queue')
+  await replacement.sync(true)
+  await replacement.sync()
+  expect(snapshot.state.pendingRecovery).toBeUndefined()
+  expect(snapshot.state.sessionId).toBe(events[0].sessionId)
+  expect(snapshot.queue.map((q) => q.reference)).toEqual(['SHIFT', 'INV-1'])
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
+it('Q29 removes only expired synced attendance evidence and GPS, respecting legal holds', async () => {
+  const { latest, sale } = await route()
+  const { state, queue } = latest()
+  const now = Date.parse(sale.createdAt) + 90 * 86400000
+  const synced = queue.map((q) => ({ ...q, status: 'Synced' as const }))
+  state.events[1].location = { latitude: 1, longitude: 2, accuracy: 5 }
+  expect(expireEvidence(state, queue, now)).toBe(state)
+  state.policy!.legalHold = true
+  expect(expireEvidence(state, synced, now)).toBe(state)
+  state.policy!.legalHold = false
+  const result = expireEvidence(state, synced, now)
+  expect(result.events[0].payload).not.toHaveProperty('photo')
+  expect(result.events[0].payload).not.toHaveProperty('latitude')
+  expect(result.events[0].payload).toHaveProperty('stock')
+  expect(result.events[1].location).toBeUndefined()
+  expect(result.events[1].payload).toEqual(sale.payload)
+  expect(result.events[1].id).toBe(sale.id)
+  expect(expireEvidence(result, synced, now)).toBe(result)
+})
+
+it('Q15 accepts a route change only for the approved shift, origin and destination', async () => {
+  const { store, latest } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const data = sample()
+  data.products[0].stock = 17
+  data.route = 'South'
+  data.policy!.routeSwitch = { sessionId: 'another', from: latest().state.route, to: 'South' }
+  vi.mocked(download).mockResolvedValue(data)
+  await expect(store.sync(true)).rejects.toThrow('Assignment changed')
+  data.policy!.routeSwitch.sessionId = latest().state.sessionId!
+  await store.sync(true)
+  expect(latest().state.route).toBe('South')
+  expect(latest().state.events).toHaveLength(2)
+})
+
+it('Q24 captures a fresh transaction fix outside the strict payload and stores nothing on GPS failure', async () => {
+  const { store, latest, sale } = await route()
+  // Pending pre-upgrade snapshots can lack a policy version. New sales still require GPS.
+  delete latest().state.policy!.version
+  const fix = { latitude: 7.1, longitude: 80.5, accuracy: 6 }
+  const capture = vi.mocked(location.currentFix).mockClear()
+    .mockRejectedValueOnce(Error('No location fix'))
+    .mockResolvedValueOnce(fix)
+  const input = { ...sale.payload, reference: '', cash: 45000 }
+  await expect(store.dispatch('sale', input)).rejects.toThrow('No location fix')
+  expect(latest().queue).toHaveLength(2)
+  const captured = await store.dispatch('sale', input)
+  expect(capture).toHaveBeenNthCalledWith(2, false)
+  expect(captured.payload).not.toHaveProperty('location')
+  expect(captured.location).toEqual(fix)
+  expect(latest().state.events.at(-1)).toEqual(captured)
+})
+
+it('Q127 preserves the unsynced queue through offline check-out, restart and ordered delivery', async () => {
+  const { store, latest, start } = await route()
+  latest().state.policy!.version = 1
+  latest().state.workWindow = { at: Date.now(), hours: 12, permit: 'synthetic' }
+  vi.stubGlobal('navigator', { ...navigator, onLine: false })
+  const ids = latest().queue.map((q) => q.id)
+  const close = await store.dispatch('checkout', {
+    photo: 'data:image/jpeg;base64,YQ==',
+    latitude: 7,
+    longitude: 80,
+    accuracy: 5,
+    stock: {},
+    cash: 15000,
+    remark: '',
+  })
+  ids.push(close.id)
+  expect(latest().state.sessionId).toBeNull()
+  store.stop()
+  const restarted = start()
+  await restarted.initialize()
+  expect(latest().queue.map((q) => q.id)).toEqual(ids)
+  expect(latest().queue.every((q) => q.status === 'Pending')).toBe(true)
+  vi.stubGlobal('navigator', { ...navigator, onLine: true })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await restarted.sync()
+  expect(vi.mocked(push).mock.calls.map(([, event]) => event.id)).toEqual(ids)
   expect(latest().queue.every((q) => q.status === 'Synced')).toBe(true)
 })

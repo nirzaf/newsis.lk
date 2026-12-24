@@ -11,6 +11,8 @@ import {
   deviceTotals,
   monthToDate,
   postedTotals,
+  postedIndicators,
+  monthlyProgress,
   reportSchema,
   salesDay,
 } from '../packages/reporting'
@@ -133,8 +135,11 @@ it('uses Colombo midnight, inclusive dates and complete posting windows only', (
   expect(basisPoints(2, 3)).toBe(6667)
 })
 
-it('groups billed items by outlet and day with no double counting from aliases, orders or other routes', () => {
+it('matches recorded sales to the same visit, ignoring aliases, orders, other routes and replays', () => {
   const state = fixture()
+  const visit = state.events.find((e) => e.type === 'visit')
+  if (!visit) throw Error('Missing visit')
+  visit.payload.outcome = 'sale'
   state.routes = [state.route, 'Other']
   const sale: FieldEvent = {
     ...base,
@@ -153,8 +158,9 @@ it('groups billed items by outlet and day with no double counting from aliases, 
       ...base,
       id: 'temp',
       type: 'customer',
-      payload: { ...state.customers[0], id: 'temp', photo: 'PRIVATE' },
+      payload: { ...state.customers[0], id: 'temp', contactName: 'Synthetic owner', photo: 'PRIVATE' },
     },
+    sale,
     sale,
     {
       ...base,
@@ -182,14 +188,14 @@ it('groups billed items by outlet and day with no double counting from aliases, 
     visits: 1,
     productiveCalls: 1,
     skusPerCall: 2,
-    utilisation: 3333,
+    utilisation: 333,
     coverage: 2500,
     productiveOutlets: 1,
     pending: 3,
   })
   expect(result.reach).toEqual([
-    { sku: 'X', outlets: 1 },
-    { sku: 'Y', outlets: 1 },
+    { sku: 'X', units: 2 },
+    { sku: 'Y', units: 1 },
   ])
   expect(JSON.stringify(result)).not.toContain('PRIVATE')
 })
@@ -220,7 +226,7 @@ it('uses immutable server balances and distinguishes unknown dates from current 
   expect(screen.queryByText(/INV-6/)).toBeNull()
 })
 
-it('uses approved counting options without treating a visit as an invoice', () => {
+it('ignores obsolete counting settings and cannot confirm a visit with an unrelated sale', () => {
   const state = fixture()
   state.report = { ...report, productiveCall: 'invoice', coverage: 'visited' }
   const sale = state.events.find((e) => e.type === 'sale')
@@ -235,9 +241,9 @@ it('uses approved counting options without treating a visit as an invoice', () =
     },
   )
   expect(deviceTotals(state, [], today)).toMatchObject({
-    productiveCalls: 2,
+    productiveCalls: 0,
     productiveOutlets: 1,
-    coverage: 5000,
+    coverage: 2500,
     sales: 180,
   })
   expect(reportSchema.safeParse({ ...state.report, coverage: 'unknown' }).success).toBe(false)
@@ -291,4 +297,103 @@ it('never renders retained financial data in browse-only mode', () => {
   show(state, true)
   show(state)
   expect(document.body.textContent).toBe('')
+})
+
+const analytics = {
+  ...report,
+  assigned: 4,
+  metrics: [
+    {
+      date: first.date,
+      buyers: [0],
+      visits: 2,
+      calls: 1,
+      skuCount: 3,
+      gross: 10000,
+      discount: 1000,
+      units: [{ sku: 'A', units: 15 }],
+    },
+    {
+      date: end,
+      buyers: [0, 1],
+      visits: 3,
+      calls: 1,
+      skuCount: 2,
+      gross: 5000,
+      discount: 100,
+      units: [
+        { sku: 'A', units: 10 },
+        { sku: 'B', units: 2 },
+      ],
+    },
+  ],
+  targets: [
+    {
+      month: '2026-02',
+      route: '',
+      product: '',
+      category: '',
+      sales: 15000,
+      collections: 4000,
+      days: [first, report.days[2]],
+    },
+    {
+      month: '2026-02',
+      route: 'R1',
+      product: 'A',
+      category: 'Daily',
+      sales: 6000,
+      collections: 0,
+      days: [first],
+    },
+  ],
+}
+it('Q96–108 rolls up confirmed days, distinct buyers, discounted amounts, units, cancellations and returns', () => {
+  const parsed = reportSchema.parse(analytics)
+  expect(postedIndicators(parsed, monthToDate(end))).toEqual({
+    visits: 5,
+    productiveCalls: 2,
+    productiveOutlets: 2,
+    skusPerCall: 2.5,
+    coverage: 5000,
+    utilisation: 733,
+    reach: [
+      { sku: 'A', units: 25 },
+      { sku: 'B', units: 2 },
+    ],
+  })
+  expect(postedIndicators(parsed, today)?.productiveOutlets).toBe(2)
+  expect(postedIndicators(parsed, { start: '2025-01-01', end })).toBeUndefined()
+  const periods = monthlyProgress(parsed, end)
+  expect(periods[0]).toMatchObject({
+    sales: 12000,
+    collections: 1800,
+    salesProgress: 8000,
+    collectionProgress: 4500,
+  })
+  expect(periods[0].days.map((d) => d.salesProgress)).toEqual([8067, 8000])
+  expect(periods[1]).toMatchObject({ scope: 'R1 · A · Daily', sales: 12100, collectionProgress: undefined })
+  expect(
+    reportSchema.safeParse({ ...analytics, metrics: [analytics.metrics[0], analytics.metrics[0]] }).success,
+  ).toBe(false)
+  expect(postedIndicators({ ...parsed, assigned: 0, metrics: [] }, today)).toMatchObject({
+    coverage: undefined,
+    utilisation: undefined,
+    skusPerCall: undefined,
+  })
+  show({ ...fixture(), report: parsed })
+  choose('KPIs')
+  for (const value of [
+    'ERPNext · Confirmed activity',
+    '25 units',
+    '2.50',
+    '7.33%',
+    '25.00%',
+    '50.00%',
+    '80.00%',
+    '45.00%',
+  ]) {
+    expect(screen.getByText(value)).toBeTruthy()
+  }
+  expect(screen.queryByText('1 unit')).toBeNull()
 })

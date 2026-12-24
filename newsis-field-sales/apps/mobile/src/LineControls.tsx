@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, Tags, Trash2, X } from "lucide-react";
 import type { Product, Line } from "../../../packages/contracts";
 import { calculate } from "../../../packages/engine";
-import { cents, money } from "./desk";
+import { cents, money, useDesk } from "./desk";
+import { stockLimit } from "../../../packages/sale-rules";
 
 export function discountLabel(line: Line) {
 	if (line.discountAmount) return `${money(line.discountAmount)} off per piece`;
@@ -42,8 +43,11 @@ function DiscountDialog({
 	const valid =
 		amount !== null &&
 		amount > 0 &&
-		amount <= (fixed ? maxOff : maxBps) &&
+		(fixed
+			? amount < line.price
+			: amount < 10000 && amount * line.price < line.price * 10000 - 5000) &&
 		(fixed || amount * line.price >= 5000);
+	const exception = valid && amount > (fixed ? maxOff : maxBps);
 	const { discountAmount: _old, ...original } = line;
 	const updated = fixed
 		? { ...original, discountAmount: amount ?? 0, discountBps: 0 }
@@ -72,7 +76,7 @@ function DiscountDialog({
 				}}
 			>
 				<div className="nf-row">
-					<h2>Item discount</h2>
+					<h2>Item discount (DS)</h2>
 					<button type="button" onClick={close} aria-label="Close discount">
 						<X />
 					</button>
@@ -113,13 +117,16 @@ function DiscountDialog({
 					/>
 				</label>
 				<p>
-					Maximum {fixed ? money(maxOff) : `${maxBps / 100}%`} per piece.
-					Applies to purchased units only.
+					Approved up to {fixed ? money(maxOff) : `${maxBps / 100}%`} per piece.
 				</p>
+				{exception && (
+					<small role="status" className="nf-warn">
+						Request supervisor approval at review before invoicing.
+					</small>
+				)}
 				{value && !valid && (
 					<small role="alert">
-						Enter a positive discount within the approved limit, with up to two
-						decimal places.
+						Use up to two decimal places and leave at least one cent per piece.
 					</small>
 				)}
 				{valid && (
@@ -128,7 +135,7 @@ function DiscountDialog({
 					</div>
 				)}
 				<button type="submit" className="nf-primary" disabled={!valid}>
-					Apply discount
+					{exception ? "Save for approval" : "Apply discount"}
 				</button>
 				{discountLabel(line) && (
 					<button
@@ -311,9 +318,10 @@ export function Promotions({
 	save: (line: Line) => void;
 }) {
 	const [open, toggle] = useState(false);
-	const canDiscount =
-		paid && paid.price > 1 && (item.maxDiscountBps ?? 0) * paid.price >= 5000;
-	const max = item.stock - (paid?.qty ?? 0);
+	const { state } = useDesk();
+	const negative = state.policy?.negativeStock === true;
+	const canDiscount = paid && paid.price > 1;
+	const max = stockLimit(item, paid?.qty ?? 0, negative, true);
 	if (!canDiscount && !item.freeIssueAllowed && !(paid && item.caseSize))
 		return null;
 	return (
@@ -324,7 +332,7 @@ export function Promotions({
 					sku={item.sku}
 					qty={paid.qty}
 					size={item.caseSize}
-					max={item.stock - (free?.qty ?? 0)}
+					max={stockLimit(item, free?.qty ?? 0, negative)}
 					change={(qty) => save({ ...paid, qty, caseSize: item.caseSize })}
 				/>
 			)}
@@ -332,11 +340,12 @@ export function Promotions({
 				<button
 					className="nf-link"
 					type="button"
-					aria-label={`Edit discount ${item.sku}`}
+					aria-label={`${item.maxDiscountBps ? "Edit" : "Request"} discount ${item.sku}`}
 					onClick={() => toggle(true)}
 				>
 					<Tags size={18} />
-					{discountLabel(paid) || "Add discount"}
+					{discountLabel(paid) ||
+						(item.maxDiscountBps ? "Add discount" : "Request discount")}
 				</button>
 			)}
 			{open && canDiscount && (
@@ -372,7 +381,8 @@ export function Promotions({
 			)}
 			{free && (
 				<small className="nf-left">
-					{free.qty} free · {max - free.qty} available after this sale
+					{free.qty} free · {item.stock - (paid?.qty ?? 0) - free.qty} available
+					after this sale
 				</small>
 			)}
 		</div>

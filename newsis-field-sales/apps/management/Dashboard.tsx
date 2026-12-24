@@ -1,3 +1,7 @@
+import { BusinessSettings, ApprovalCentre, VehicleTransfer } from './Business'
+import { CollectionsDesk } from './CollectionsDesk'
+import { SalesExposure } from './SalesExposure'
+import { ManagementReports } from './ManagementReports'
 import { SalesSetup } from './SalesSetup'
 import { spreadsheet } from './report'
 import { Attendance, hours, localTime } from './Attendance'
@@ -64,13 +68,19 @@ const features = tableFeatures({})
 const helper = createColumnHelper<typeof features, RecordRow>()
 const fmt = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (x) => x.toUpperCase())
 const nextAction = (row: RecordRow) =>
-  row.method === 'Bank' || row.method === 'Card'
-    ? ['Cleared', 'Cancelled']
-    : row.status === 'Received'
-      ? ['Pending deposit', 'Cancelled']
-      : row.status === 'Pending deposit'
-        ? ['Deposited', 'Cancelled']
-        : ['Cleared', 'Bounced']
+  row.method === 'Card'
+    ? []
+    : row.status === 'Cleared'
+      ? row.method === 'Cheque'
+        ? ['Bounced']
+        : []
+      : row.method === 'Bank'
+        ? ['Cleared', 'Cancelled']
+        : row.status === 'Received'
+          ? ['Pending deposit', 'Cancelled']
+          : row.status === 'Pending deposit'
+            ? ['Deposited', 'Cancelled']
+            : ['Cleared', 'Bounced']
 export default function Dashboard({ session, logout }: { session: Session; logout: () => Promise<void> }) {
   const client = useQueryClient()
   const allows = (role: string) => session.roles.includes(role) || session.roles.includes('System Manager')
@@ -134,7 +144,10 @@ export default function Dashboard({ session, logout }: { session: Session; logou
       )
   }, [data, key, q, sort, desc, from])
   const fields = useMemo(
-    () => Object.keys(rows[0] || {}).filter((k) => (key !== 'sessions' || k !== 'id') && (key !== 'devices' || k !== 'revision')),
+    () =>
+      Object.keys(rows[0] || {}).filter(
+        (k) => (key !== 'sessions' || k !== 'id') && (key !== 'devices' || k !== 'revision'),
+      ),
     [rows, key],
   )
   const columns = useMemo(
@@ -154,7 +167,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     ['Invoices', sales.length],
     ['Active shifts', data?.sessions.filter((s) => !s.endedAt).length ?? 0],
     [
-      'Visits with a sale',
+      'Reported sale outcomes',
       visits.length
         ? Math.round((100 * visits.filter((v) => v.outcome === 'sale').length) / visits.length) + '%'
         : '—',
@@ -199,6 +212,16 @@ export default function Dashboard({ session, logout }: { session: Session; logou
             </p>
           )}
           {manager && production && <SalesSetup session={session} />}
+          {manager && <BusinessSettings session={session} />}
+          <ApprovalCentre session={session} />
+          {manager && <ManagementReports session={session} />}
+          {manager && <SalesExposure session={session} />}
+          {(accounts || manager) && key === 'collections' && (
+            <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />
+          )}
+          {warehouse && key === 'stock' && !locked && (
+            <VehicleTransfer session={session} stock={data.stock} />
+          )}
           <section className="stats">
             {summary
               .filter((_, i) => manager || (accounts && i < 2))
@@ -370,7 +393,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                       View location
                                     </a>
                                   )}
-                                  {key === 'stock' && (!production || admin) && warehouse && (
+                                  {key === 'stock' && warehouse && (
                                     <Transfer
                                       locked={locked}
                                       key={String(item.warehouse) + String(item.sku)}
@@ -406,10 +429,9 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                       </button>
                                     )}
                                   {key === 'collections' &&
-                                    (!production || admin) &&
                                     accounts &&
                                     item.method !== 'Cash' &&
-                                    ['Received', 'Pending deposit', 'Deposited'].includes(
+                                    ['Received', 'Pending deposit', 'Deposited', 'Cleared'].includes(
                                       String(item.status),
                                     ) &&
                                     nextAction(item).map((status) => (

@@ -1,8 +1,9 @@
+import { BarcodeFormat, QRCodeWriter } from '@zxing/library'
 import { projectedInvoices } from './confirmation'
 import { calculate, lineKey, requireRule } from './engine'
 import { production } from './environment'
 import type { Snapshot } from './store'
-import type { Line } from './contracts'
+import type { Line, Payloads } from './contracts'
 
 export const thermalModel = 'CX80B'
 export const invoiceModel = 'Epson LQ-310'
@@ -19,7 +20,39 @@ const clean = (v: unknown) =>
     .trim()
 const esc = (v: unknown) =>
   clean(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+function codeSvg(value: string) {
+  const matrix = new QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 1, 1, new Map())
+  const n = matrix.getWidth()
+  let path = ''
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (matrix.get(x, y)) path += `M${x} ${y}h1v1h-1z`
+  return (
+    '<svg aria-label="Document QR" xmlns="http://www.w3.org/2000/svg" width="22mm" height="22mm" viewBox="0 0 ' +
+    n +
+    ' ' +
+    n +
+    '" shape-rendering="crispEdges"><path d="' +
+    path +
+    '"/></svg>'
+  )
+}
+// Freeze the operational balance at issue. A bank transfer reserves its allocation
+// but does not reduce outstanding until finance settles it. An advance is separate.
+function balanceChange(p: Payloads['sale'] | Payloads['payment']) {
+  if ('total' in p) {
+    const cheques = (p.payments ?? []).reduce((n, l) => n + (l.method === 'Cheque' ? l.amount : 0), 0)
+    return p.total - p.cash - (p.returnCredit?.amount ?? 0) - cheques
+  }
+  let allocated = p.allocations.reduce((n, a) => n + a.amount, 0)
+  let change = 0
+  for (const part of p.method === 'Split' ? (p.payments ?? []) : [p]) {
+    const applied = Math.min(allocated, part.amount)
+    if (part.method === 'Cash' || part.method === 'Cheque') change -= applied
+    allocated -= applied
+  }
+  return change
+}
 function record({ state, queue }: Snapshot, id: string) {
+  requireRule(!state.readOnly, 'Printing is unavailable in browse-only mode')
   const event = state.events.find((e) => e.id === id)
   requireRule(
     event && (event.type === 'sale' || event.type === 'payment'),
@@ -27,6 +60,7 @@ function record({ state, queue }: Snapshot, id: string) {
   )
   const code = event.payload.customerId
   const customer = state.customers.find((c) => c.id === code)
+  requireRule(customer, 'Document is outside the assigned route')
   const official = queue.find((q) => q.id === id && q.status === 'Synced')?.reference
   const pending = projectedInvoices(state, queue)
   const projected = !official || pending.has(id) || pending.has(official)
@@ -35,21 +69,23 @@ function record({ state, queue }: Snapshot, id: string) {
     .toLocaleString('en-GB', { timeZone: 'Asia/Colombo', hour12: false })
     .replaceAll('/', '-')
   const agent = state.salesperson
-  const phone = customer?.mobile || customer?.phone
+  const phone = customer.mobile || customer.phone
   const term =
     event.type === 'sale'
       ? event.payload.cash === event.payload.total
         ? 'Cash'
-        : event.payload.cash
-          ? projected
-            ? 'Mixed'
-            : 'Part paid'
-          : 'Credit'
+        : event.payload.payments?.length
+          ? 'Non-cash'
+          : event.payload.cash
+            ? projected
+              ? 'Mixed'
+              : 'Part paid'
+            : 'Credit'
       : ''
   const fields = [
     ['Sales Person', agent],
-    ['Customer', customer?.name],
-    ['Address', customer?.address],
+    ['Customer', customer.name],
+    ['Address', customer.address],
     ['Customer Code', code],
     ['Customer Tel', phone],
     [term ? 'Inv Date' : 'Date', date],
@@ -57,7 +93,33 @@ function record({ state, queue }: Snapshot, id: string) {
     ...(official && official !== local ? [['Local ref', local]] : []),
     ...(term ? [['Credit Term', term]] : []),
   ]
-  return { event, customer, phone, code, agent, date, fields, term, official, local, projected }
+  const previous = event.previousBalance
+  const balances =
+    previous == null
+      ? []
+      : [
+          ['Previous outstanding', money(previous)],
+          ['Updated balance', money(Math.max(0, previous + balanceChange(event.payload)))],
+        ]
+  const status = (method: string) => {
+    if (!official) return method === 'Cash' ? 'recorded' : 'pending verification'
+    return state.report?.receipts?.[id]?.[method] ?? (method === 'Cash' ? 'received' : 'pending verification')
+  }
+  return {
+    event,
+    customer,
+    phone,
+    code,
+    agent,
+    date,
+    fields,
+    term,
+    official,
+    local,
+    projected,
+    balances,
+    status,
+  }
 }
 function totals(data: Snapshot, id: string, lines: Line[], cash: number) {
   const inv = data.state.invoices.find(
@@ -69,8 +131,8 @@ function totals(data: Snapshot, id: string, lines: Line[], cash: number) {
     0,
   )
   const net = sum.total - returned
-  const due = inv?.outstanding ?? net - (inv?.paid ?? cash)
   const paid = inv?.paid ?? cash
+  const due = inv?.outstanding ?? net - paid
   const items = new Map<
     string,
     { name: string; qty: number; free: number; price: number; gross: number; disc: string; net: number }
@@ -122,11 +184,11 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
   out.push(rule)
   if (event.type === 'sale') {
     const p = event.payload
-    const t = totals(data, id, p.lines, p.cash)
+    const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0))
     const columns = (v: string[]) => v.map((s, i) => s.padStart([3, 5, 8, 9, 7, 10][i])).join('')
     out.push(
       '# Name',
-      n === 42 ? columns(['Qty', 'Free', 'Rate', 'Gross', 'Disc %', 'Net']) : 'Qty  Free   Rate   Disc   Net',
+      n === 42 ? columns(['Qty', 'Free', 'Rate', 'Gross', 'Disc', 'Net']) : 'Qty  Free   Rate   Disc   Net',
       rule,
     )
     t.items.forEach((l, i) => {
@@ -150,11 +212,12 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
       pair('No of Items', String(t.items.length)),
       '',
       center('Payment Summary'),
-      pair(r.projected ? 'Cash recorded' : 'Paid Amount', money(t.paid)),
+      pair(r.projected ? 'Recorded incl. credits' : 'Paid Amount', money(t.paid)),
       pair(t.due < 0 ? 'Credit Balance' : 'Balance Amount', money(Math.abs(t.due))),
       rule,
       'Accepted above items in this invoice',
     )
+    if (p.returnCredit) out.push(pair('Includes return credit', money(p.returnCredit.amount)))
   } else {
     const p = event.payload
     for (const a of p.allocations)
@@ -171,13 +234,20 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
         ? r.official
           ? 'Cash received'
           : 'Cash pending confirmation'
-        : 'Pending verification',
+        : p.method === 'Split'
+          ? 'Payment breakdown'
+          : 'Finance status: ' + clean(r.status(p.method)),
     )
   }
+  for (const [label, value] of r.balances) out.push(pair(label, value))
+  if (r.balances.length) out.push('At issue · cheques subject to clearance')
+  if (data.state.policy?.bankDetails) out.push('Bank: ' + clean(data.state.policy.bankDetails))
+  if (event.type === 'payment') {
+    const advance = event.payload.amount - event.payload.allocations.reduce((n, a) => n + a.amount, 0)
+    if (advance > 0) out.push(pair('Customer advance', money(advance)))
+  }
   for (const part of event.payload.payments ?? []) {
-    out.push(
-      pair(part.method + (part.method === 'Cash' ? ' recorded' : ' pending review'), money(part.amount)),
-    )
+    out.push(pair(part.method + ' ' + clean(r.status(part.method)), money(part.amount)))
   }
   out.push(
     '',
@@ -185,7 +255,7 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
     'Customer Signature & Date __________',
     '',
     '',
-    'Customer Rubber Stamp/ID Number ______',
+    'Authorized Signature __________',
     '',
     note,
   )
@@ -207,12 +277,12 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
       <aside>${production ? '' : training + ' · '}COPY · ERPNext history</aside>
       <main>${esc(historical.reference)} · ${esc(customer.name)} · ${esc(historical.createdAt.slice(0, 10))}</main>
       <table><thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
-      <footer>ERPNext invoice total · LKR ${money(historical.total)}</footer></article>`
+      <footer>ERPNext invoice total · LKR ${money(historical.total)}<br>Outstanding · LKR ${money(historical.serverDue ?? 0)}<br>${esc(data.state.salesperson)} · Signature __________<br>${esc(data.state.policy?.bankDetails)}${codeSvg(historical.reference)}</footer></article>`
   }
   const r = record(data, id)
   requireRule(r.event.type === 'sale', 'Invoices require a saved sale')
   const p = r.event.payload
-  const t = totals(data, id, p.lines, p.cash)
+  const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0))
   const field = (name: string, v: unknown) => '<div><strong>' + name + '</strong> ' + esc(v) + '</div>'
   const amounts = (name: string, value: number) => '<div>' + name + '<span>' + money(value) + '</span></div>'
   const pages: string[][] = [[]]
@@ -225,7 +295,7 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
       Math.ceil(i.disc.length / 7),
       2,
     )
-    if (used + height > 25 && used) {
+    if (used + height > 16 && used) {
       pages.push([])
       used = 0
     }
@@ -246,10 +316,19 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
     amounts('Total Return Value', t.returned) +
     amounts('Total Net Value', t.net) +
     '</section></div><div class="totals"><b>Payment</b><section>' +
-    amounts(r.projected ? 'Cash recorded' : 'Paid Amount', t.paid) +
-    (p.payments ?? []).map((part) => amounts(esc(part.method) + ' for review', part.amount)).join('') +
+    amounts(r.projected ? 'Recorded incl. credits' : 'Paid Amount', t.paid) +
+    (p.returnCredit ? amounts('Includes return credit', p.returnCredit.amount) : '') +
+    (p.payments ?? [])
+      .map((part) => amounts(esc(part.method) + ' ' + esc(r.status(part.method)), part.amount))
+      .join('') +
     amounts(t.due < 0 ? 'Credit Balance' : 'Balance Amount', Math.abs(t.due)) +
-    '</section></div><p>Accepted above items in this invoice</p><div class="sign"><span>Authorized Signature</span><span>Customer Signature &amp; Date</span></div><p>' +
+    '</section></div><div class="totals"><b>Customer balance at issue</b><section>' +
+    (r.balances.length
+      ? r.balances.map(([label, value]) => '<div>' + label + '<span>' + value + '</span></div>').join('')
+      : 'Unavailable on this record') +
+    '</section></div><p>Cheques subject to clearance. Accepted above items in this invoice</p><div class="sign"><span>Authorized Signature</span><span>Customer Signature &amp; Date</span></div><p>' +
+    codeSvg(r.official || r.local) +
+    (data.state.policy?.bankDetails ? 'Bank: ' + esc(data.state.policy.bankDetails) + '<br>' : '') +
     esc(note) +
     '</p></footer>'
   return pages
@@ -259,19 +338,27 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
         k,
       ) => `<article class="bill"><header><div><b>${company}</b><br>No. 406/2 A, Batugoda, Kandy, Sri Lanka<br>${contact} &nbsp; info@newsis.lk</div><h1>Invoice</h1></header>
  <aside>${!production ? training + ' · ' : ''}${copy ? 'COPY · DUPLICATE' : 'Original'}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : r.projected ? ' · PROVISIONAL · ADJUSTMENT PENDING' : ''} <span>${k + 1} / ${pages.length}</span></aside>
- <main><section>${field('Customer', r.customer?.name) + field('Address', r.customer?.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
- <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Line Disc %</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+ <main><section>${field('Customer', r.customer.name) + field('Address', r.customer.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
+ <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Discount</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
  ${k + 1 === pages.length ? footer : '<footer>Continued on next page</footer>'}</article>`,
     )
     .join('')
 }
-export function printMarkup(content: string, invoice: boolean, width: number) {
-  const css = `@page{size:${invoice ? '5.5in 11in' : 'auto'};margin:0}
+export function printMarkup(
+  content: string | string[],
+  invoice: boolean,
+  width: number,
+  reference?: string,
+  sheet = invoice,
+) {
+  // The LQ-310 uses continuous stock. Small roll settings never shrink its invoice grid.
+  const paper = Number.isInteger(width) && width >= 140 && width <= 240 ? width + 'mm' : '5.5in'
+  const css = `@page{size:${sheet ? paper + ' 11in' : 'auto'};margin:0}
  *{box-sizing:border-box}body{margin:0;color:black;background:white}
- .bill{font:9pt/1.22 Arial,sans-serif;overflow-wrap:anywhere;width:5.5in;min-height:10.96in;padding:9mm 14mm 13mm;display:flex;flex-direction:column;break-after:page}
+ .bill{font:9pt/1.22 Arial,sans-serif;overflow-wrap:anywhere;width:${paper};min-height:10.96in;padding:9mm 14mm 13mm;display:flex;flex-direction:column;break-after:page}
  .bill:last-child{break-after:auto}header,.sign{display:flex;justify-content:space-between}
  header{font-size:8pt}header b{font-size:10pt}h1{margin:0;font-size:18pt}
- aside{font-size:7.5pt;padding:1.5mm 0}main,.totals{display:grid;grid-template-columns:1fr 1fr;gap:2mm;border-top:.35mm solid;padding:2mm 0}
+ svg{display:block;margin:auto;break-inside:avoid}footer svg{float:right} aside{font-weight:bold;font-size:9pt;padding:1.5mm 0}main,.totals{display:grid;grid-template-columns:1fr 1fr;gap:2mm;border-top:.35mm solid;padding:2mm 0}
  section{min-width:0}strong{font-weight:400;display:inline-block;width:21mm}
  strong:after{content:':';float:right}table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:8.5pt}
  th,td{padding:1.6mm .6mm;text-align:right;vertical-align:top}
@@ -279,27 +366,34 @@ export function printMarkup(content: string, invoice: boolean, width: number) {
  tr,footer{break-inside:avoid}footer{margin-top:auto}aside span,section span{float:right}
  .totals:last-of-type{border-bottom:.35mm solid}footer p{margin:2mm 0 3mm}footer p:first-of-type{border-top:.35mm solid;padding-top:2mm}
  .sign{margin:14mm 0 4mm;font-size:8pt}.sign span{border-top:1px dotted;padding:1mm 2mm}
+ .slip{break-after:page}.slip:last-child{break-after:auto}
  pre{margin:0 auto;padding:2mm 0;white-space:pre-wrap;overflow-wrap:anywhere;font:${width === 58 ? '7.2pt' : '7.8pt'}/1.35 monospace;width:${width === 58 ? 49 : 72}mm}
  pre b{display:block;text-align:center;font-size:1.45em;line-height:1.12;margin-bottom:-.82em} pre b:last-of-type{margin-bottom:-.65em}
  `
   return (
     '<!doctype html><html><head><meta charset="UTF-8"><title>' +
-    (invoice ? invoiceModel : thermalModel) +
+    (sheet ? invoiceModel : thermalModel) +
     '</title><style>' +
     css +
     '</style></head><body>' +
-    (invoice
-      ? content
-      : '<pre>' +
-        content
-          .split('\n')
-          .map((s, i) =>
-            i === 1 || i === 2
-              ? '<b>' + esc(s) + '</b>'
-              : s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-          )
-          .join('\n') +
-        '</pre>') +
+    (Array.isArray(content) ? content : [content])
+      .map((page) =>
+        invoice
+          ? page
+          : '<section class="slip"><pre>' +
+            page
+              .split('\n')
+              .map((s, i) =>
+                i === 1 || i === 2
+                  ? '<b>' + esc(s) + '</b>'
+                  : s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+              )
+              .join('\n') +
+            '</pre>' +
+            (reference ? codeSvg(reference) : '') +
+            '</section>',
+      )
+      .join('') +
     '</body></html>'
   )
 }

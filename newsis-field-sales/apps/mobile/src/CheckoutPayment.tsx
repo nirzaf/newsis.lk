@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import { creditCheck } from '../../../packages/sale-rules'
+import { operatingBalance } from '../../../packages/payments'
+import { useState, type ReactNode } from 'react'
 import type { Customer } from '../../../packages/contracts'
 import { money, Submit, useDesk, when } from './desk'
 import { usePayments } from './PaymentFields'
@@ -12,13 +14,20 @@ export function CheckoutPayment({
   total: number
   children: ReactNode
 }) {
-  const { cart, update, state, dispatch, done, run, busy } = useDesk()
-  const { fields, cash, proposed, lines, needs } = usePayments(total, true)
+  const { cart, update, state, dispatch, done, run, busy, online } = useDesk()
+  const [selected, choose] = useState('')
+  const available =
+    state.policy?.returnCredits?.filter((c) => c.customerId === customer.id && c.amount > 0) ?? []
+  const note = available.find((c) => c.note === selected)
+  const applied = Math.min(note?.amount ?? 0, total)
+  const { fields, cash, proposed, lines, needs } = usePayments(total - applied, true)
   const payments = lines.filter((line) => line.method !== 'Cash')
-  const owing = total - cash
-  const remaining = Math.max(0, customer.creditLimit - customer.outstanding)
-  const exceeds = owing > remaining
-  const valid = !needs.length && !exceeds
+  const cheque = payments.find((line) => line.method === 'Cheque')?.amount ?? 0
+  const owing = total - cash - applied
+  const projected = customer.outstanding + owing
+  const excess = Math.max(0, projected - customer.creditLimit)
+  const block = creditCheck({ ...state, online }, customer, cart.lines, owing)
+  const valid = !needs.length && !block
   return (
     <form
       className="nf-stack"
@@ -31,6 +40,7 @@ export function CheckoutPayment({
             cash,
             total,
             reference: '',
+            ...(note && applied ? { returnCredit: { note: note.note, amount: applied } } : {}),
             ...(payments.length ? { payments } : {}),
           })
           update({ customerId: '', lines: [] })
@@ -39,7 +49,25 @@ export function CheckoutPayment({
       }}
     >
       {children}
-      {fields}
+      {total > 0 && available.length > 0 && (
+        <label className="nf-card nf-stack">
+          Approved return credit
+          <select value={note?.note ?? ''} onChange={(e) => choose(e.target.value)}>
+            <option value="">Do not apply credit</option>
+            {available.map((c) => (
+              <option key={c.note} value={c.note}>
+                {c.note} · {money(c.amount)}
+              </option>
+            ))}
+          </select>
+          {applied > 0 && (
+            <small>
+              Apply {money(applied)} · {money(total - applied)} left to pay
+            </small>
+          )}
+        </label>
+      )}
+      {applied === total && applied > 0 ? <p>Fully covered by approved return credit.</p> : fields}
       <section className="nf-card nf-stack">
         <h2>Customer balance</h2>
         <div className="nf-row">
@@ -58,28 +86,50 @@ export function CheckoutPayment({
         <div className="nf-row">
           Proposed payment<strong>{money(proposed)}</strong>
         </div>
-        {proposed <= total && (
+        {!!applied && (
+          <div className="nf-row">
+            Return credit<strong>{money(applied)}</strong>
+          </div>
+        )}
+        {proposed + applied <= total && (
           <>
             <div className="nf-row">
-              Invoice after clearance<strong>{money(total - proposed)}</strong>
+              Invoice after clearance<strong>{money(total - proposed - applied)}</strong>
             </div>
             <div className="nf-row">
-              Projected customer balance<strong>{money(customer.outstanding + total - proposed)}</strong>
+              Projected customer balance
+              <strong>{money(customer.outstanding + total - proposed - applied)}</strong>
             </div>
           </>
+        )}
+        {(!!customer.pendingCheque || !!cheque) && (
+          <div className="nf-row">
+            Balance after cheque receipt<strong>{money(operatingBalance(customer) + owing - cheque)}</strong>
+          </div>
         )}
         {owing > 0 && (
           <>
             <div className="nf-row">
               On credit until cleared<strong>{money(owing)}</strong>
             </div>
-            <p>Available credit · {money(remaining)}</p>
+            <div className="nf-row">
+              Approved credit limit<strong>{money(customer.creditLimit)}</strong>
+            </div>
+            <div className="nf-row">
+              Projected outstanding<strong>{money(projected)}</strong>
+            </div>
+            <div className="nf-row">
+              Over credit limit<strong>{money(excess)}</strong>
+            </div>
+            {excess > 0 && !block && (
+              <p role="status">The excess will be recorded for review. You can continue.</p>
+            )}
           </>
         )}
-        {exceeds && <p role="alert">Over the customer's credit limit. Increase the cash payment.</p>}
+        {block && <p role="alert">{block}</p>}
         <small>Projections assume ERPNext accepts the invoice and all payments clear.</small>
       </section>
-      <Submit disabled={!valid} needs={[...needs, exceeds && 'a payment within the credit limit']}>
+      <Submit disabled={!valid} needs={[...needs, block && 'credit approval or cash']}>
         Confirm sale · {money(total)}
       </Submit>
     </form>

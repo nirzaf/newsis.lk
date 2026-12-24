@@ -22,5 +22,47 @@ export const policySchema = z.object({
   target: z.number().int().nonnegative(),
   share: z.boolean(),
   recovery: z.boolean().optional(),
+  vehicles: list.optional(),
+  notices: z
+    .array(
+      z.object({ id: z.string(), kind: z.string(), state: z.string(), reason: z.string(), at: z.string() }),
+    )
+    .optional(),
+  version: z.number().int().nonnegative().optional(),
+  negativeStock: z.boolean().optional(),
+  identification: z.boolean().optional(),
+  duplicateApproval: z.boolean().optional(),
+  approvedVisits: list.optional(),
+  routeSwitch: z.object({ sessionId: z.string(), from: z.string(), to: z.string() }).optional(),
+  advances: z.boolean().optional(),
+  chequeDays: z.number().int().min(0).max(120).optional(),
+  offlineHours: z.number().int().min(1).max(12).optional(),
+  offlineTransactionLimit: z.number().int().nonnegative().optional(),
+  offlineCreditLimit: z.number().int().nonnegative().optional(),
+  creditDays: z.number().int().positive().optional(),
+  retentionDays: z.number().int().positive().optional(),
+  legalHold: z.boolean().optional(),
+  printer: z.enum(['CX80B', 'Epson LQ-310']).optional(),
+  copies: z.number().int().min(1).max(3).optional(),
+  paperWidth: z.number().int().min(58).max(240).optional(),
+  bankDetails: z.string().max(500).optional(),
+  allowUnlinkedReturns: z.boolean().optional(),
+  allowReturnRefunds: z.boolean().optional(),
+  allowReplacements: z.boolean().optional(),
+  returnCredits: z
+    .array(z.object({ customerId: z.string(), note: z.string(), amount: z.number().int().positive() }))
+    .optional(),
+  pendingReturns: z
+    .array(
+      z.object({
+        id: z.string(),
+        customerId: z.string(),
+        invoiceId: z.string(),
+        sku: z.string(),
+        freeIssue: z.boolean(),
+        qty: z.number().int().positive(),
+      }),
+    )
+    .optional(),
 })
 export type Policy = z.infer<typeof policySchema>

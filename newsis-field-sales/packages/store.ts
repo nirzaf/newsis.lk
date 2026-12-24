@@ -1,12 +1,23 @@
 import { Native, isAndroid } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
 import { apply, newEvent, setup, requireRule } from './engine'
+import {
+  expireEvidence,
+  markOffline,
+  requireWindow,
+  restoreAliases,
+  type Registration,
+  type RecoveryState,
+} from './recovery'
+import { currentFix } from './location'
 import { ApiError, download, push, rpc, sample, type Session } from './client'
-export type Snapshot = { state: State; version: number; queue: QueueRow[]; lastSync?: number }
+export type Snapshot = { state: RecoveryState; version: number; queue: QueueRow[]; lastSync?: number }
 export class FieldStore {
   private data!: Snapshot
   private owner: string
   private active = true
+  private access?: Registration
+  private window?: RecoveryState['workWindow']
   private lastDownload = 0
   private browser: boolean
   private chain = Promise.resolve()
@@ -38,11 +49,27 @@ export class FieldStore {
     this.data = snapshot
     if (this.active) this.update(snapshot)
   }
+  private async registration() {
+    const access = this.browser
+      ? await rpc<Registration>('register', this.session, { deviceId: this.session.deviceId })
+      : await Native.registration()
+    this.remember(access)
+    return access
+  }
+  private remember(access: Registration) {
+    if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
+    this.access = access
+    if (access.offlinePermit && !access.readOnly) {
+      this.window = { at: Date.now(), hours: access.offlineHours ?? 12, permit: access.offlinePermit }
+    }
+  }
   private async read() {
     return this.browser ? (await import('./browser-store')).loadBrowser(this.owner) : Native.load()
   }
   private async write(next: Snapshot, event?: FieldEvent) {
     this.check()
+    const retained = this.browser ? expireEvidence(next.state, next.queue) : next.state
+    next = { ...next, state: this.window ? { ...retained, workWindow: this.window } : retained }
     const state = JSON.stringify(next.state)
     const previous = this.data?.queue.at(-1)?.id
     const { version } = this.browser
@@ -58,7 +85,16 @@ export class FieldStore {
     this.active = true
     return this.serial(async () => {
       const saved = await this.read()
-      const state: State | null = saved.state ? JSON.parse(saved.state) : null
+      const state: RecoveryState | null = saved.state ? JSON.parse(saved.state) : null
+      if (this.session.registration) this.remember(this.session.registration)
+      if (!this.browser && navigator.onLine && (!state || state.policy?.version !== undefined)) {
+        try {
+          await this.registration()
+        } catch (error) {
+          // A stale Android connectivity report must not hide a valid offline queue.
+          if (!state || (error as { code?: string }).code !== 'NETWORK_UNAVAILABLE') throw error
+        }
+      }
       if (state) {
         requireRule(
           state.user === this.session.user && state.deviceId === this.session.deviceId,
@@ -107,14 +143,121 @@ export class FieldStore {
           await this.write({ ...saved, state: { ...state, readOnly: true } })
           return
         }
-        this.publish({ ...saved, state })
+        const retained = this.browser ? expireEvidence(state, saved.queue) : state
+        if (retained !== state || this.window) await this.write({ ...saved, state: retained })
+        else this.publish({ ...saved, state })
       } else {
         const fresh = setup(await download(this.session), this.session.deviceId)
         requireRule(fresh.user === this.session.user, 'Incorrect assignment')
         await this.write({ ...saved, state: fresh, lastSync: this.session.demo ? undefined : Date.now() })
         this.lastDownload = Date.now()
       }
+      if (this.access && !this.data.state.readOnly) await this.restore(this.access)
     })
+  }
+
+  private async restore(access: Registration) {
+    const ids = access.pendingIds ?? []
+    const existing = new Set(this.data.queue.map((q) => q.id))
+    const missing = ids.filter((id) => !existing.has(id))
+    if (!missing.length) {
+      if (
+        access.openSession &&
+        !this.data.state.sessionId &&
+        !this.data.state.draft &&
+        this.data.queue.every((q) => q.status === 'Synced')
+      ) {
+        await this.write({ ...this.data, state: { ...this.data.state, sessionId: access.openSession } })
+      }
+      return
+    }
+    // A restored outbox is delivered in its original order. Rebasing a sale against
+    // today's prices or inventing a new event here could post a second invoice.
+    requireRule(
+      access.recovery &&
+        !this.data.state.draft &&
+        this.data.queue.every((q) => q.status === 'Synced' || ids.includes(q.id)),
+      'Pending recovery needs an approved device with no separate draft or unsynced work.',
+    )
+    for (const id of missing) {
+      if (!this.browser) {
+        await Native.restorePending({ version: this.data.version, eventId: id })
+        const saved = await Native.load()
+        requireRule(saved.state, 'Pending recovery failed. Reconnect and sync.')
+        this.publish({ ...saved, state: JSON.parse(saved.state) })
+        continue
+      }
+      const result = await rpc<{ event: FieldEvent; state: string }>('restore_pending', this.session, {
+        deviceId: this.session.deviceId,
+        eventId: id,
+      })
+      const event = result.event
+      const current = this.data.state
+      requireRule(
+        event.id === id && event.deviceId === current.deviceId && !current.events.some((e) => e.id === id),
+        'Unexpected recovery record. Ask your supervisor.',
+      )
+      const conflict = ['Pending', 'Rejected'].includes(result.state)
+      await this.write({
+        ...this.data,
+        state: { ...current, events: [...current.events, event], pendingRecovery: true },
+        queue: [...this.data.queue, { id, status: conflict ? 'Conflict' : 'Pending' }],
+      })
+    }
+  }
+  private async finishRecovery() {
+    if (!this.data.state.pendingRecovery || this.data.queue.some((q) => q.status !== 'Synced')) return false
+    const access = await this.registration()
+    if (access.pendingIds?.length || access.readOnly) return true
+    const fresh = setup(await download(this.session), this.session.deviceId)
+    requireRule(fresh.user === this.session.user, 'Incorrect recovery assignment.')
+    restoreAliases(fresh, this.data.state, this.data.queue)
+    await this.serial(() =>
+      this.write({
+        ...this.data,
+        lastSync: Date.now(),
+        state: {
+          ...fresh,
+          events: this.data.state.events,
+          sessionId: access.openSession ?? null,
+        },
+      }),
+    )
+    return true
+  }
+
+  private async workingState(checkNetwork: boolean) {
+    const state = this.data.state
+    requireRule(
+      !state.pendingRecovery && !this.access?.pendingIds?.length,
+      'Sync the recovered queue before recording new work.',
+    )
+    let online = navigator.onLine
+    if (!this.session.demo) {
+      if (online && state.policy?.version !== undefined && checkNetwork) {
+        try {
+          const access = await this.registration()
+          requireRule(!access.readOnly && !access.pendingIds?.length, 'Posting disabled. Sync first.')
+        } catch (error) {
+          if (
+            !(
+              error instanceof TypeError ||
+              (error instanceof DOMException && error.name === 'TimeoutError') ||
+              (error instanceof ApiError && error.code >= 500) ||
+              (error as { code?: string }).code === 'NETWORK_UNAVAILABLE'
+            )
+          )
+            throw error
+          online = false
+        }
+      }
+      const current = { ...state, workWindow: this.window ?? state.workWindow }
+      requireWindow(current, this.data.lastSync)
+      if (!online && state.policy?.version !== undefined)
+        requireRule(current.workWindow, 'Reconnect and sync to authorise offline work.')
+      return { ...current, online }
+    }
+    return { ...state, online }
   }
   dispatch = <K extends Kind>(type: K, payload: Payloads[K]) =>
     this.serial(async () => {
@@ -123,8 +266,15 @@ export class FieldStore {
           (payload as Payloads['checkin']).route === this.data.state.route,
           'Confirm today’s route again.',
         )
-      const event = newEvent(this.data.state, type, payload)
-      const state = apply(this.data.state, event)
+      const transaction = ['sale', 'order', 'payment', 'return', 'transfer'].includes(type)
+      const working = await this.workingState(transaction)
+      const event = newEvent(working, type, payload)
+      if (transaction)
+        event.location = await currentFix(!!this.session.demo)
+      if (!working.online) markOffline(working, event)
+      if (!this.session.demo) requireWindow(working, this.data.lastSync)
+      const state = apply(working, event)
+      delete state.online
       await this.write(
         { ...this.data, state, queue: [...this.data.queue, { id: event.id, status: 'Pending' }] },
         event,
@@ -135,7 +285,7 @@ export class FieldStore {
     this.serial(async () => {
       const { state, queue } = this.data
       requireRule(
-        !state.sessionId && state.routes?.includes(name),
+        !state.sessionId && !state.pendingRecovery && state.routes?.includes(name),
         'Choose an assigned route before check-in.',
       )
       if (name === state.route) return
@@ -156,8 +306,9 @@ export class FieldStore {
       this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
-    this.serial(() => {
+    this.serial(async () => {
       requireRule(!this.data.state.readOnly, 'Posting disabled')
+      await this.workingState(false)
       return this.write({ ...this.data, state: { ...this.data.state, draft } })
     })
   recoverDraft = (restore: boolean) =>
@@ -219,6 +370,14 @@ export class FieldStore {
       const latest = await Native.load()
       if (latest.version === this.data.version)
         this.publish({ ...this.data, queue: latest.queue, lastSync: latest.lastSync })
+      else if (latest.version > this.data.version && latest.state) {
+        const state: RecoveryState = JSON.parse(latest.state)
+        requireRule(
+          state.user === this.session.user && state.deviceId === this.session.deviceId,
+          'Wrong local account',
+        )
+        this.publish({ ...latest, state })
+      }
     })
   }
   async sync(manual = false) {
@@ -231,18 +390,20 @@ export class FieldStore {
     // be large so only download on request, first contact, closing or expiry.
     const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
     if (!this.browser) {
+      if (this.data.state.policy?.version !== undefined) {
+        const access = await this.registration()
+        if (!access.readOnly) await this.serial(() => this.restore(access))
+      }
       await Native.sync({ retry: manual })
       await this.refresh()
+      if (await this.finishRecovery()) return
       if (shouldDownload) await this.updateRoute(refreshShift)
       return
     }
     if (!navigator.onLine) return
     return navigator.locks.request('newsis-sales:' + this.owner, { ifAvailable: true }, async (lock) => {
       if (!lock) return
-      const access = await rpc<{ status: string; readOnly?: boolean }>('register', this.session, {
-        deviceId: this.session.deviceId,
-      })
-      if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
+      const access = await this.registration()
       if (access.readOnly || this.data.state.readOnly) {
         // Never replace an open shift, draft or outbox with a financial-data-free catalogue.
         const held = await this.serial(async () => {
@@ -258,9 +419,37 @@ export class FieldStore {
         }
         if (this.data.state.readOnly) return
       }
-      for (const entry of this.data.queue) {
+      await this.serial(async () => {
+        await this.restore(access)
+        const { state, queue } = this.data
+        const retained = expireEvidence(state, queue)
+        if (retained !== state || (this.window && this.window.at - (state.workWindow?.at ?? 0) >= 60_000))
+          await this.write({ ...this.data, state: retained })
+      })
+      // Checkpoint the entire unsent tail before posting the head, even when that
+      // head is blocked by a review. Each backup is immutable and independently durable.
+      const batch = this.data.queue
+      for (const row of batch) {
+        if (row.status === 'Synced' || (row as QueueRow & { backedUp?: boolean }).backedUp) continue
+        if (!access.recovery && row.status !== 'Conflict') continue
+        const event = this.data.state.events.find((e) => e.id === row.id)
+        requireRule(event, 'Transaction payload unavailable. Contact support.')
+        const result = await rpc<{ state: string }>('backup_pending', this.session, {
+          event,
+          conflict: row.status === 'Conflict',
+        })
+        if (result.state !== 'Disabled')
+          await this.serial(() =>
+            this.write({
+              ...this.data,
+              queue: this.data.queue.map((q) => (q.id === row.id ? { ...q, backedUp: true } : q)),
+            }),
+          )
+      }
+      for (const entry of batch) {
         const row = entry as QueueRow & { retryAt?: number; attempts?: number }
         if (row.status === 'Synced') continue
+        if (row.status === 'Conflict' && !access.approvedIds?.includes(row.id)) break
         if (
           !manual &&
           (row.status === 'Failed' || row.status === 'Conflict' || (row.retryAt ?? 0) > Date.now())
@@ -294,6 +483,7 @@ export class FieldStore {
           return
         }
       }
+      if (await this.finishRecovery()) return
       if (shouldDownload) await this.updateRoute(refreshShift)
     })
   }
@@ -310,7 +500,10 @@ export class FieldStore {
     if (snapshot.state.sessionId) {
       const current = snapshot.state
       requireRule(
-        updated.route === current.route &&
+        (updated.route === current.route ||
+          (updated.policy?.routeSwitch?.sessionId === current.sessionId &&
+            updated.policy.routeSwitch.from === current.route &&
+            updated.policy.routeSwitch.to === updated.route)) &&
           updated.warehouse === current.warehouse &&
           updated.salesperson === current.salesperson,
         'Assignment changed. Contact your manager before continuing.',
@@ -327,22 +520,7 @@ export class FieldStore {
         [...vehicle.values()].every((count) => count === 0),
         'An allocated item is missing. Contact the warehouse.',
       )
-      // Keep on-screen UUIDs usable after the server assigns permanent names.
-      const references = new Map(snapshot.queue.map((row) => [row.id, row.reference]))
-      const aliases = (ids: string[]) => new Map(ids.map((id) => [references.get(id) ?? id, id]))
-      const customers = aliases(current.customers.map((c) => c.id))
-      const invoices = aliases(current.invoices.map((i) => i.id))
-      for (const product of updated.products) {
-        if (product.customerPrices)
-          product.customerPrices = Object.fromEntries(
-            Object.entries(product.customerPrices).map(([id, price]) => [customers.get(id) ?? id, price]),
-          )
-      }
-      for (const shop of updated.customers) shop.id = customers.get(shop.id) ?? shop.id
-      for (const invoice of updated.invoices) {
-        invoice.customerId = customers.get(invoice.customerId) ?? invoice.customerId
-        invoice.id = invoices.get(invoice.id) ?? invoice.id
-      }
+      restoreAliases(updated, current, snapshot.queue)
       updated.sessionId = current.sessionId
       if (updated.policy?.recovery) updated.recovery = current.recovery
     }

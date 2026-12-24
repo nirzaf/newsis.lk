@@ -23,14 +23,19 @@ describe('Vehicle ledger', () => {
   it('requires opening stock, evidence and check-in', () => {
     const s = empty()
     expect(() => apply(s, invoice(s))).toThrow('Check in')
-    expect(() => apply(s, newEvent(s, 'checkin', { ...evidence, stock: { ...stock, N045: 0 } }))).toThrow(
-      'mismatch',
+    expect(() => apply(s, newEvent(s, 'checkin', { ...evidence, stock: { N045: 0 } }))).toThrow(
+      'Count every product',
     )
+    const discrepancy = apply(s, newEvent(s, 'checkin', { ...evidence, stock: { ...stock, N045: 0 } }))
+    expect(discrepancy.products[0].stock).toBe(18)
+    expect(discrepancy.events[0].payload).toMatchObject({ stock: { N045: 0 } })
     expect(() => apply(s, newEvent(s, 'checkin', { ...evidence, stock, photo: '' }))).toThrow('selfie')
   })
-  it('cannot oversell, alter price or exceed credit', () => {
+  it('respects disabled negative stock, protected prices and credit eligibility', () => {
     const s = start(),
       sale = invoice(s)
+    if (!s.policy) throw new Error('Missing training policy')
+    s.policy.negativeStock = false
     expect(() => apply(s, invoice(s, 19))).toThrow('stock')
     sale.payload.lines[0].price = 1
     expect(() => apply(s, sale)).toThrow('price')
@@ -76,10 +81,17 @@ describe('Vehicle ledger', () => {
       chequeDate: '2026-10-04',
     })
     s = apply(s, cheque)
-    expect(s.customers[0].outstanding).toBe(176000)
-    const pay = newEvent(s, 'payment', p)
+    expect(s.customers[0]).toMatchObject({ outstanding: 176000, pendingCheque: 90000 })
+    expect(s.invoices.map((i) => i.pendingCheque)).toEqual([45000, 45000])
+    expect(() => apply(s, newEvent(s, 'payment', p))).toThrow('allocation')
+    const pay = newEvent(s, 'payment', {
+      ...p,
+      amount: 86000,
+      allocations: p.allocations.map((a) => ({ ...a, amount: 43000 })),
+    })
     s = apply(apply(s, pay), pay)
-    expect(s.invoices.map(balance)).toEqual([43000, 43000])
+    expect(s.invoices.map(balance)).toEqual([45000, 45000])
+    expect(s.customers[0].outstanding - (s.customers[0].pendingCheque ?? 0)).toBe(0)
     expect(() => apply(s, newEvent(s, 'payment', p))).toThrow('allocation')
   })
   it('rejects unknown customers and separates damaged stock', () => {
@@ -88,11 +100,13 @@ describe('Vehicle ledger', () => {
     expect(() => apply(s, { ...sale, payload: { ...sale.payload, customerId: 'other' } })).toThrow('assigned')
     s = apply(s, sale)
     const p = { invoiceId: sale.id, sku: 'N045', qty: 1, reason: 'Seal', damaged: true }
-    expect(() => apply(s, newEvent(s, 'return', p))).toThrow('Photograph')
+    expect(() => apply(s, newEvent(s, 'return', { ...p, photo: 'bad' }))).toThrow('Photograph')
     s = apply(s, newEvent(s, 'return', { ...p, photo: evidence.photo }))
     expect(s.products[0].stock).toBe(16)
     s = apply(s, newEvent(s, 'return', { ...p, damaged: false }))
-    expect(s.products[0].stock).toBe(17)
+    expect(s.products[0].stock).toBe(16)
+    expect(s.invoices.map(balance)).toEqual([88000])
+    expect(s.policy?.pendingReturns?.map((r) => r.qty)).toEqual([1, 1])
     expect(() => apply(s, newEvent(s, 'return', p))).toThrow('eligible')
   })
   it('keeps closing discrepancies out of vehicle balances and locks sales', () => {

@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-internal class ApiFailure(val code: Int) : Exception() {
+internal class ApiFailure(val code: Int, val detail: String? = null) : Exception() {
     val denied get() = code == 401 || code == 403
     val retryable get() = code == 408 || code == 429 || code in 500..599
 }
@@ -17,6 +17,8 @@ internal class ApiFailure(val code: Int) : Exception() {
 // No WebView cookies, auto-followed login redirects, logs, global cookie manager or HTTP fallback.
 internal interface Delivery {
     fun confirmDevice(s: Session)
+    fun registration(s: Session): JSONObject { confirmDevice(s); return JSONObject() }
+    fun backup(s: Session, payload: String, conflict: Boolean): Boolean = false
     fun push(s: Session, payload: String): String
 }
 
@@ -60,10 +62,23 @@ internal object SalesApi : Delivery {
         return session
     }
 
-    override fun confirmDevice(s: Session) {
-        val status = call(api+"register",s.sid,s.csrf,JSONObject().put("deviceId",s.device))
-            .getJSONObject("message").getString("status")
+    override fun confirmDevice(s: Session) { registration(s) }
+
+    override fun registration(s: Session): JSONObject {
+        val result = call(api+"register",s.sid,s.csrf,JSONObject().put("deviceId",s.device)).getJSONObject("message")
+        val status = result.getString("status")
         if (status != "Active") throw FieldError(if (status=="Pending") "Device approval required." else "Device access denied.", "AUTH_REQUIRED")
+        return result
+    }
+
+    override fun backup(s: Session, payload: String, conflict: Boolean): Boolean {
+        val request = JSONObject().put("event", JSONObject(payload)).put("conflict", conflict)
+        return call(api+"backup_pending",s.sid,s.csrf,request).getJSONObject("message").getString("state") != "Disabled"
+    }
+
+    fun restore(s: Session, id: String): JSONObject {
+        val request = JSONObject().put("deviceId",s.device).put("eventId",id)
+        return call(api+"restore_pending",s.sid,s.csrf,request).getJSONObject("message")
     }
 
     fun logout(s: Session) { call("logout", s.sid,s.csrf,JSONObject()) }
@@ -74,6 +89,7 @@ internal object SalesApi : Delivery {
     }
     override fun push(s: Session, payload: String): String {
         val receipt = call(api+"push",s.sid,s.csrf,JSONObject().put("event",JSONObject(payload))).getJSONObject("message")
+        if (receipt.has("conflict")) throw ApiFailure(409, receipt.optString("reason").take(500))
         return receipt.getString("reference").takeIf { it.isNotBlank() && it != "null" } ?: throw IOException()
     }
 }

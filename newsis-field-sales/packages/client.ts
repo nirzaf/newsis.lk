@@ -1,6 +1,7 @@
 import { production } from './environment'
 const deviceKey = production ? 'newsis-live-device' : 'newsis-device'
 import type { Bootstrap, FieldEvent } from './contracts'
+import type { Registration } from './recovery'
 import { Native, isAndroid, type NativeSession } from '../plugins/native'
 export class ApiError extends Error {
   constructor(
@@ -16,7 +17,12 @@ function issueDevice() {
   localStorage.setItem(deviceKey, id)
   return id
 }
-export type Session = NativeSession & { csrfToken?: string; readOnly?: boolean; demo?: boolean }
+export type Session = NativeSession & {
+  registration?: Registration
+  csrfToken?: string
+  readOnly?: boolean
+  demo?: boolean
+}
 const base = '/api/method/'
 async function request<T>(path: string, post?: object, csrf?: string): Promise<T> {
   const res = await fetch(base + path, {
@@ -57,7 +63,7 @@ export function rpc<T>(name: string, s: Session, body?: object) {
   return request<T>('newsis_field_sales.api.v1.' + name, body, s.csrfToken)
 }
 const browserExpiry = production ? 'newsis-live-until' : 'newsis-login-until'
-const lifetime = (production ? 170 : 60 * 24) * 3600000
+const lifetime = 12 * 3600000
 
 export function logout(s: Session) {
   masters.delete(s)
@@ -90,7 +96,7 @@ export async function resumeBrowser(): Promise<Session | undefined> {
   const deviceId = localStorage.getItem(deviceKey)
   const saved = localStorage.getItem(browserExpiry)
   // Existing installations have a device ID but no deadline until the first upgrade.
-  const expiresAt = saved === null ? Date.now() + lifetime : Number(saved)
+  const expiresAt = Math.min(Number(saved ?? Infinity), Date.now() + lifetime)
   if (!deviceId || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return
   try {
     return await openBrowserSession(deviceId, expiresAt)
@@ -112,7 +118,8 @@ async function openBrowserSession(deviceId: string, expiresAt: number): Promise<
   if (!session.user || !session.csrfToken || !Array.isArray(session.roles))
     throw new ApiError(401, 'Sign in again to continue.')
   if (!management(session)) {
-    const result = await rpc<{ status: string; readOnly?: boolean }>('register', session, { deviceId })
+    const result = await rpc<Registration>('register', session, { deviceId })
+    session.registration = result
     session.readOnly = result.readOnly
     if (result.status !== 'Active') {
       await logout(session).catch(() => undefined)
@@ -164,7 +171,23 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
   masters.set(s, structuredClone(merged))
   return merged
 }
-export const push = (s: Session, event: FieldEvent) => rpc<{ reference: string }>('push', s, { event })
+export async function push(s: Session, event: FieldEvent) {
+  const result = await rpc<{ reference: string; conflict?: string; state?: string; reason?: string }>(
+    'push',
+    s,
+    { event },
+  )
+  if (result.conflict)
+    throw new ApiError(
+      409,
+      result.state === 'Rejected'
+        ? 'Supervisor rejected this record. Contact support with the original transaction.'
+        : [result.reason, 'Supervisor approval required. Sync again after approval.']
+            .filter(Boolean)
+            .join(' '),
+    )
+  return result
+}
 export function sample(withHistory = false): Bootstrap {
   const areas = ['Katugastota', 'Kandy', 'Batugoda', 'Akurana']
   return {
@@ -172,15 +195,26 @@ export function sample(withHistory = false): Bootstrap {
       orders: true,
       specialOrders: true,
       towns: areas,
-      categories: ['Salon', 'Store'],
+      categories: ['Retailer', 'Wholesaler', 'Pharmacy', 'Supermarket', 'Distributor', 'Other'],
       channels: ['Retail', 'Wholesale'],
       banks: ['Training Bank'],
-      checkoutMethods: ['Bank', 'Cheque', 'Card'],
-      cardEnabled: true,
+      checkoutMethods: ['Bank', 'Cheque'],
+      cardEnabled: false,
+      negativeStock: true,
+      creditDays: 30,
+      advances: true,
+      chequeDays: 120,
+      retentionDays: 90,
+      copies: 1,
+      printer: 'CX80B',
+      paperWidth: 80,
+      offlineHours: 12,
+      offlineCreditLimit: 2000000,
+      offlineTransactionLimit: 0,
       splitPayments: true,
       outcomes: ['stock_available', 'non_usable'],
-      surveys: ['What is the most requested product?'],
-      displays: ['Shelf labels visible'],
+      surveys: ['Product availability', 'Customer satisfaction', 'Feedback'],
+      displays: ['Availability', 'Shelf positioning', 'Display condition', 'Promotions', 'Expiry dates'],
       competitor: true,
       driver: 'Training driver',
       helper: 'Training helper',

@@ -80,20 +80,25 @@ export function DeviceActions({
             <strong>Active device</strong>
             <code>{String(active.deviceId)}</code>
             <p>
-              Only one device can be active per salesperson. To switch, sync all work on the active device,
-              revoke it, then approve this request.
+              {reapprove
+                ? 'Sync any pending records and revoke the active device before restoring this one.'
+                : 'Verify both IDs with the salesperson. In Approvals, review the device replacement to revoke the active device and transfer the open shift.'}
+            </p>
+            <p>
+              Sync the old device first if possible. Only pending records already backed up can be recovered
+              when the salesperson signs in on the replacement.
             </p>
           </>
         ) : reapprove ? (
           <label>
-            <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />
-            I verified this device ID with the salesperson and reviewed any unsynced work before restoring access.
+            <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />I verified
+            this device ID with the salesperson and reviewed any unsynced work before restoring access.
           </label>
         ) : approve ? (
           <p>Confirm this ID with the salesperson before granting access to field sales.</p>
         ) : (
           <>
-            <p>This device will lose access. Unsynced work could be lost.</p>
+            <p>This device will lose access. Keep it until you have confirmed all pending work in ERPNext.</p>
             <label>
               <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />
               All work on this device has synced
@@ -127,7 +132,9 @@ export function DeviceActions({
             <button
               type="button"
               className={approve ? 'approve' : 'danger'}
-              disabled={action.isPending || ((!approve || reapprove) && !synced) || (reapprove && !item.revision)}
+              disabled={
+                action.isPending || ((!approve || reapprove) && !synced) || (reapprove && !item.revision)
+              }
               onClick={() => action.mutate()}
             >
               <Icon aria-hidden />

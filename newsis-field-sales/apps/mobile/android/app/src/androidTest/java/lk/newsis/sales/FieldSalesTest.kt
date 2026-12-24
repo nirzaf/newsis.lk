@@ -104,10 +104,55 @@ class FieldSalesTest {
             assertNull(db.claim(user))
             assertEquals("Conflict", db.load().getJSONArray("queue").getJSONObject(0).getString("status"))
             db.retry(user)
+            assertNull(db.claim(user))
+            db.retry(user, setOf("second"))
+            assertNull(db.claim(user))
+            db.retry(user, setOf(claim.id))
             val retry = requireNotNull(db.claim(user))
             assertEquals(claim.body, retry.body)
             db.finish(user, retry, "ERP", false, null)
             assertEquals("second", db.claim(user)?.id)
+        }
+    }
+
+    @Test fun secureRecoveryKeepsOriginalIdAndExpiresOnlyAcknowledgedEvidence() {
+        val id = UUID.randomUUID().toString()
+        val body = JSONObject().put("id",id).put("deviceId",user.device).put("type","checkin")
+            .put("createdAt","2024-01-01T00:00:00Z").put("location",JSONObject().put("latitude",7))
+            .put("payload",JSONObject().put("photo","test-photo").put("stock",JSONObject().put("N045",1)))
+        val response = JSONObject().put("event",body).put("state","Saved")
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0,JSONObject(state(1)).put("events",JSONArray()).toString(),JSONArray())
+            assertThrows(IllegalArgumentException::class.java) { db.restore(user,1,"another-id",response) }
+            db.restore(user,1,id,response)
+            assertThrows(IllegalArgumentException::class.java) { db.restore(user,2,id,response) }
+            db.expireEvidence(user)
+            assertEquals("test-photo",JSONObject(db.pendingBody(user,id)).getJSONObject("payload").getString("photo"))
+        }
+        Ledger(sandbox).use { db ->
+            val claim = requireNotNull(db.claim(user))
+            assertEquals(id,claim.id)
+            assertEquals(body.toString(),claim.body)
+            db.finish(user,claim,"SHIFT",false,null)
+            db.expireEvidence(user)
+            val saved = JSONObject(db.load().getString("state")).getJSONArray("events").getJSONObject(0)
+            assertFalse(saved.getJSONObject("payload").has("photo"))
+            assertFalse(saved.has("location"))
+            assertEquals(1,saved.getJSONObject("payload").getJSONObject("stock").getInt("N045"))
+            assertEquals(saved.toString(),db.pendingBody(user,id))
+        }
+    }
+
+    @Test fun expiredWindowBlocksNewEventsButRetainsPendingWork() {
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0,state(1),JSONArray().put(event("first")))
+            val expired = JSONObject(state(1)).put("workWindow", JSONObject().put("hours",12)
+                .put("at", System.currentTimeMillis()-Ledger.lifetime))
+            assertThrows(FieldError::class.java) { db.commit(1,expired.toString(),JSONArray().put(event("later"))) }
+            assertEquals("first",db.claim(user)?.id)
+            assertEquals(1,db.load().getJSONArray("queue").length())
         }
     }
 

@@ -37,12 +37,19 @@ import {
 } from "./desk";
 import { Barcode, Photo } from "./Capture";
 import { CheckoutPayment } from "./CheckoutPayment";
+import {
+	grant,
+	needsDiscount,
+	overdue,
+	stockLimit,
+} from "../../../packages/sale-rules";
+import { ApprovalAction, StockWarnings } from "./SaleReview";
 
 import { Stepper, Promotions, discountLabel } from "./LineControls";
-function unavailable(p: Product, today: string) {
+function unavailable(p: Product, today: string, negative: boolean) {
 	if (p.catalogOnly) return "Not on vehicle";
 	if (p.expiry && p.expiry < today) return "Expired";
-	if (p.stock <= 0) return "Out of stock";
+	if (p.stock <= 0 && (!negative || p.batch)) return "Out of stock";
 	if (p.price <= 0) return "No approved price";
 	return "";
 }
@@ -75,6 +82,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 	const count = cart.lines.reduce((sum, line) => sum + line.qty, 0);
 	const pricing = calculate(cart.lines);
 	const today = day();
+	const negative = state.policy?.negativeStock === true;
 	function saveLine(line: Line) {
 		const key = lineKey(line);
 		const lines = selected.has(key)
@@ -85,12 +93,12 @@ export function Catalog({ selling }: { selling: boolean }) {
 	function setQty(p: Product, qty: number, freeIssue = false) {
 		const other =
 			selected.get(lineKey({ sku: p.sku, freeIssue: !freeIssue }))?.qty ?? 0;
-		const problem = unavailable(p, today);
+		const problem = unavailable(p, today, negative);
 		if (
 			problem ||
 			(freeIssue && !p.freeIssueAllowed) ||
 			!Number.isSafeInteger(qty) ||
-			qty + other > p.stock ||
+			qty > stockLimit(p, other, negative, freeIssue) ||
 			qty < 0
 		) {
 			setMessage(problem || "Check available vehicle stock.");
@@ -224,7 +232,8 @@ export function Catalog({ selling }: { selling: boolean }) {
 					{items.map((p) => {
 						const paid = selected.get(p.sku);
 						const free = selected.get(lineKey({ sku: p.sku, freeIssue: true }));
-						const problem = unavailable(p, today);
+						const problem = unavailable(p, today, negative);
+						const picked = (paid?.qty ?? 0) + (free?.qty ?? 0);
 						return (
 							<article
 								className={`nf-product${paid || free ? " picked" : ""}`}
@@ -264,6 +273,13 @@ export function Catalog({ selling }: { selling: boolean }) {
 										</small>
 									</div>
 								</div>
+								{!problem && (p.stock <= 0 || picked > p.stock) && (
+									<small role="status" className="nf-warn">
+										{picked
+											? `Insufficient stock · Projected balance ${p.stock - picked} ${p.unit}`
+											: "Out of stock"}
+									</small>
+								)}
 								<div className="nf-offer-line">
 									<div className="nf-price">
 										<strong>
@@ -278,7 +294,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 											<Stepper
 												item={p}
 												qty={paid?.qty ?? 0}
-												max={p.stock - (free?.qty ?? 0)}
+												max={stockLimit(p, free?.qty ?? 0, negative)}
 												change={(n) => setQty(p, n)}
 											/>
 										)
@@ -406,20 +422,36 @@ export function Checkout() {
 	if (!customer || !cart.lines.length)
 		return <Empty>Your cart is empty.</Empty>;
 	const { total } = calculate(cart.lines);
+	const discount =
+		cart.lines.some((line) => {
+			const item = state.products.find((p) => p.sku === line.sku);
+			return item && needsDiscount(line, item);
+		}) && !grant(customer, cart.lines, "discount");
 	return (
 		<>
 			<Title back sub={customer.name}>
 				Review invoice
 			</Title>
-			<CheckoutPayment key={customer.id} customer={customer} total={total}>
-				<Summary lines={cart.lines} />
-			</CheckoutPayment>
+			<StockWarnings />
+			{overdue(state, customer) && !grant(customer, cart.lines, "overdue") && (
+				<ApprovalAction customer={customer} kind="overdue" />
+			)}
+			{discount ? (
+				<>
+					<Summary lines={cart.lines} />
+					<ApprovalAction customer={customer} kind="discount" />
+				</>
+			) : (
+				<CheckoutPayment key={customer.id} customer={customer} total={total}>
+					<Summary lines={cart.lines} />
+				</CheckoutPayment>
+			)}
 		</>
 	);
 }
 
 export function History() {
-	const { state, go } = useDesk();
+	const { state, go, queue } = useDesk();
 	const [query, setQuery] = useState("");
 	const matches = state.invoices
 		.map((i) => ({
@@ -436,28 +468,53 @@ export function History() {
 		<>
 			<Title back>Invoices</Title>
 			<div className="nf-stack">
+				{state.sessionId && state.policy?.allowUnlinkedReturns !== false && (
+					<button
+						type="button"
+						className="nf-secondary"
+						onClick={() => go("Return")}
+					>
+						Return without invoice
+					</button>
+				)}
 				<Find
 					label="Search invoice or customer"
 					value={query}
 					change={setQuery}
 				/>
 				<section className="nf-list">
-					{matches.map((i) => (
-						<Row
-							key={i.id}
-							label={i.customer || shortRef(i.reference)}
-							detail={
-								<>
-									{shortRef(i.reference)} · {when(i.createdAt)}
-									<small className={balance(i) > 0 ? "nf-due" : ""}>
-										{invoiceStatus(i)}
-									</small>
-								</>
-							}
-							onClick={() => go("Receipt", i.id)}
-							side={<strong>{money(i.total)}</strong>}
-						/>
-					))}
+					{matches.map((i) => {
+						const row = queue.find(
+							(q) =>
+								q.status === "Synced" &&
+								(q.reference === i.id || q.id === i.id),
+						);
+						const customer = state.customers.find((c) => c.id === i.customerId);
+						return (
+							<div key={i.id}>
+								<Row
+									label={i.customer || shortRef(i.reference)}
+									detail={
+										<>
+											{shortRef(i.reference)} · {when(i.createdAt)}
+											<small className={balance(i) > 0 ? "nf-due" : ""}>
+												{invoiceStatus(i)}
+											</small>
+										</>
+									}
+									onClick={() => go("Receipt", i.id)}
+									side={<strong>{money(i.total)}</strong>}
+								/>
+								{customer && row && state.sessionId && (
+									<ApprovalAction
+										kind="cancel_invoice"
+										customer={customer}
+										targetId={row.id}
+									/>
+								)}
+							</div>
+						);
+					})}
 					{!matches.length && (
 						<Empty>No matching invoices on this device.</Empty>
 					)}
@@ -467,7 +524,38 @@ export function History() {
 	);
 }
 
-function eligibleReturn(invoice: Invoice, l: Line, products: Product[]) {
+function pendingReturns(
+	state: ReturnType<typeof useDesk>["state"],
+	invoiceId: string,
+	customerId: string,
+) {
+	if (state.policy?.pendingReturns)
+		return state.policy.pendingReturns.filter(
+			(r) => r.invoiceId === invoiceId && r.customerId === customerId,
+		);
+	return state.events.flatMap((e) =>
+		e.type === "return" &&
+		e.sessionId === state.sessionId &&
+		e.payload.invoiceId === invoiceId &&
+		(invoiceId || e.payload.customerId === customerId)
+			? [
+					{
+						id: e.id,
+						sku: e.payload.sku,
+						freeIssue: !!e.payload.freeIssue,
+						qty: e.payload.qty,
+					},
+				]
+			: [],
+	);
+}
+
+function eligibleReturn(
+	invoice: Invoice,
+	l: Line,
+	products: Product[],
+	reserved: ReturnType<typeof pendingReturns>,
+) {
 	if (invoice.returnEligible === false) return 0;
 	const item = products.find((p) => p.sku === l.sku);
 	if (
@@ -475,12 +563,16 @@ function eligibleReturn(invoice: Invoice, l: Line, products: Product[]) {
 		item.catalogOnly ||
 		!Number.isSafeInteger(l.qty) ||
 		(l.unit && l.unit !== item.unit) ||
-		item.unit.toLowerCase() !== "pcs" ||
+		!["pcs", "nos"].includes(item.unit.toLowerCase()) ||
 		(!l.freeIssue && l.price <= 0) ||
 		invoice.lines.filter((x) => lineKey(x) === lineKey(l)).length !== 1
 	)
 		return 0;
-	const available = l.qty - (invoice.returned?.[lineKey(l)] ?? 0);
+	const held = reserved.reduce(
+		(n, r) => (lineKey(r) === lineKey(l) ? n + r.qty : n),
+		0,
+	);
+	const available = l.qty - (invoice.returned?.[lineKey(l)] ?? 0) - held;
 	return Number.isSafeInteger(available) ? Math.max(available, 0) : 0;
 }
 
@@ -492,6 +584,9 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	const source = queue.find((q) => q.id === id || q.reference === id)?.id ?? id;
 	const event = state.events.find((e) => e.id === source);
 	const invoice = state.invoices.find((i) => i.id === id);
+	const reserved = invoice
+		? pendingReturns(state, invoice.id, invoice.customerId)
+		: [];
 	const payment = event?.type === "payment" ? event.payload : undefined;
 	const customer = state.customers.find(
 		(c) => c.id === (invoice?.customerId || payment?.customerId),
@@ -577,7 +672,10 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 				)}
 				{event && (
 					<small>
-						Receipt · CX80B 80 mm
+						Receipt ·{" "}
+						{state.policy?.printer === "Epson LQ-310"
+							? "Epson LQ-310"
+							: `CX80B ${localStorage.getItem("ns-paper") === "58" || (!localStorage.getItem("ns-paper") && state.policy?.paperWidth === 58) ? 58 : 80} mm`}
 						{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}
 					</small>
 				)}
@@ -598,6 +696,8 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 					</button>
 				)}
 				{invoice &&
+					customer &&
+					!state.readOnly &&
 					state.policy?.share &&
 					invoice.serverDue != null &&
 					!invoice.projected &&
@@ -624,7 +724,38 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 								});
 							}}
 						>
-							Share invoice summary
+							Share invoice summary · WhatsApp or email
+						</button>
+					)}
+				{payment &&
+					customer &&
+					!state.readOnly &&
+					state.policy?.share &&
+					row?.status === "Synced" &&
+					row.reference &&
+					(isAndroid || !!navigator.share) && (
+						<button
+							type="button"
+							className="nf-secondary"
+							disabled={busy}
+							onClick={() => {
+								if (
+									!window.confirm(
+										"Share the receipt reference and amount only with the intended recipient?",
+									)
+								)
+									return;
+								run(async () => {
+									if (isAndroid) await Native.shareReceipt({ id: source });
+									else
+										await navigator.share({
+											title: "NEWSIS receipt",
+											text: `NEWSIS ${production ? "" : "TRAINING ONLY · "}Receipt ${row.reference} · ${money(payment.amount)}${payment.method === "Cash" ? "" : " · Subject to finance clearance"}`,
+										});
+								});
+							}}
+						>
+							Share receipt · WhatsApp or email
 						</button>
 					)}
 				{sent && <p role="status">Print request sent.</p>}
@@ -659,6 +790,12 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 								{invoice.projected ? "Recorded · pending" : "Paid"}
 								<strong>{money(invoice.paid)}</strong>
 							</div>
+							{reserved.map((request) => (
+								<small key={request.id}>
+									Pending inspection · {request.sku}{" "}
+									{request.freeIssue ? "(Free issue) " : ""}× {request.qty}
+								</small>
+							))}
 							{invoice.lines.map((l) =>
 								invoice.returned?.[lineKey(l)] &&
 								Number.isFinite(invoice.returned[lineKey(l)]) ? (
@@ -738,7 +875,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 				{invoice &&
 					state.sessionId &&
 					(invoice.lines.some(
-						(l) => eligibleReturn(invoice, l, state.products) > 0,
+						(l) => eligibleReturn(invoice, l, state.products, reserved) > 0,
 					) ? (
 						<button
 							type="button"
@@ -767,131 +904,288 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	);
 }
 
+type ReturnInput = import("../../../packages/contracts").Payloads["return"];
+const returnReasons = [
+	"Damage",
+	"Expiry",
+	"Incorrect item",
+	"Excess supply",
+	"Manufacturing defect",
+	"Other",
+] as const;
+
 export function ReturnPage({ id }: { id: string }) {
 	const { state, run, dispatch, done } = useDesk();
 	const invoice = state.invoices.find((i) => i.id === id);
+	const [customerId, setCustomer] = useState("");
 	const [key, setKey] = useState("");
 	const [qty, setQty] = useState("1");
 	const [reason, setReason] = useState("");
-	const [damaged, setDamaged] = useState(false);
+	const [category, setCategory] =
+		useState<NonNullable<ReturnInput["category"]>>("Other");
+	const [condition, setCondition] =
+		useState<NonNullable<ReturnInput["condition"]>>("Good");
+	const [resolution, setResolution] =
+		useState<NonNullable<ReturnInput["resolution"]>>("credit");
 	const [photo, setPhoto] = useState("");
-	if (!invoice || !state.sessionId) return <Lock />;
-	const remaining = (l: Line) => eligibleReturn(invoice, l, state.products);
-	const line = invoice.lines.find((l) => lineKey(l) === key);
-	const canSubmit =
-		line &&
+	if (!state.sessionId) return <Lock />;
+	if (id && !invoice)
+		return <Empty>Invoice unavailable. Refresh your invoices.</Empty>;
+	if (!invoice && state.policy?.allowUnlinkedReturns === false)
+		return <Empty>Open the original invoice to request a return.</Empty>;
+	const customer = invoice?.customerId || customerId;
+	const lines: Line[] =
+		invoice?.lines ??
+		state.products
+			.filter(
+				(p) =>
+					!p.catalogOnly &&
+					["pcs", "nos"].includes(p.unit.toLowerCase()) &&
+					sellingPrice(p, customer) > 0,
+			)
+			.map((p) => ({
+				sku: p.sku,
+				itemName: p.name,
+				qty: 0,
+				price: sellingPrice(p, customer),
+				discountBps: 0,
+				taxBps: 0,
+			}));
+	const reserved = pendingReturns(state, id, customer);
+	const remaining = (line: Line) =>
+		invoice
+			? eligibleReturn(invoice, line, state.products, reserved)
+			: reserved.some((r) => r.sku === line.sku)
+				? 0
+				: Math.min(100000, Math.floor(1_000_000_000 / line.price));
+	const line = lines.find((l) => lineKey(l) === key);
+	const canRefund =
+		state.policy?.allowReturnRefunds !== false &&
+		!line?.freeIssue &&
+		(!invoice || (invoice.outstanding ?? balance(invoice)) === 0);
+	const validQty =
+		!!line &&
 		Number.isSafeInteger(Number(qty)) &&
 		Number(qty) > 0 &&
-		Number(qty) <= remaining(line) &&
-		reason.trim() &&
-		(!damaged || photo);
+		Number(qty) <= remaining(line);
+	const notes = reason.trim() || (category !== "Other" ? category : "");
+	const canSubmit =
+		customer &&
+		line &&
+		validQty &&
+		notes &&
+		(resolution !== "refund" || canRefund);
+	function resetProduct(value: string) {
+		setKey(value);
+		setQty("1");
+		setPhoto("");
+		setResolution("credit");
+	}
 	return (
 		<>
-			<Title back sub={shortRef(invoice.reference)}>
-				Record return
-			</Title>
-			<form
-				className="nf-stack"
-				onSubmit={(e) => {
-					e.preventDefault();
-					if (!canSubmit) return;
-					run(async () => {
-						await dispatch("return", {
-							invoiceId: id,
-							sku: line.sku,
-							...(line.freeIssue ? { freeIssue: true } : {}),
-							qty: Number(qty),
-							reason: reason.trim(),
-							damaged,
-							...(damaged ? { photo } : {}),
-						});
-						done("Return saved for reconciliation.", "Receipt", id);
-					});
-				}}
+			<Title
+				back
+				sub={
+					invoice ? shortRef(invoice.reference) : "Management approval required"
+				}
 			>
-				<div className="nf-card nf-stack">
-					<label>
-						Product
-						<select
-							value={key}
-							onChange={(e) => {
-								setKey(e.target.value);
-								setQty("1");
-							}}
-							required
-						>
-							<option value="">Select a line</option>
-							{invoice.lines.map((l) => (
-								<option
-									key={lineKey(l)}
-									value={lineKey(l)}
-									disabled={remaining(l) <= 0}
-								>
-									{l.sku} ·{" "}
-									{l.freeIssue
-										? "Free issue · "
-										: discountLabel(l)
-											? `${discountLabel(l)} · `
-											: ""}
-									{l.itemName ||
-										state.products.find((p) => p.sku === l.sku)?.name}{" "}
-									· {remaining(l)} eligible
-								</option>
-							))}
-						</select>
-					</label>
-					<label>
-						Quantity
-						<input
-							type="number"
-							inputMode="numeric"
-							required
-							min="1"
-							step="1"
-							max={line ? remaining(line) : undefined}
-							value={qty}
-							onChange={(e) => setQty(e.target.value)}
-						/>
-					</label>
-					<label>
-						Reason
-						<textarea
-							required
-							maxLength={500}
-							value={reason}
-							onChange={(e) => setReason(e.target.value)}
-						/>
-					</label>
-					<label className="nf-check">
-						<input
-							type="checkbox"
-							checked={damaged}
-							onChange={(e) => setDamaged(e.target.checked)}
-						/>
-						Damaged · hold for inspection
-					</label>
-					{damaged && (
+				{invoice ? "Record return" : "Return without invoice"}
+			</Title>
+			{!invoice && (
+				<CustomerSelect
+					selected={customerId}
+					change={(value) => {
+						setCustomer(value);
+						resetProduct("");
+						setCategory("Other");
+						setCondition("Good");
+						setReason("");
+					}}
+				/>
+			)}
+			{customer && (
+				<form
+					className="nf-stack"
+					onSubmit={(e) => {
+						e.preventDefault();
+						if (!canSubmit || !line) return;
+						run(async () => {
+							await dispatch("return", {
+								invoiceId: id,
+								...(!invoice ? { customerId } : {}),
+								sku: line.sku,
+								...(line.freeIssue ? { freeIssue: true } : {}),
+								qty: Number(qty),
+								reason: notes,
+								category,
+								condition,
+								resolution,
+								damaged: condition !== "Good",
+								...(photo ? { photo } : {}),
+							});
+							done(
+								"Return saved for inspection. Stock and balances are unchanged.",
+								invoice ? "Receipt" : "History",
+								id,
+							);
+						});
+					}}
+				>
+					<div className="nf-card nf-stack">
+						<label>
+							Product
+							<select
+								value={key}
+								onChange={(e) => resetProduct(e.target.value)}
+								required
+							>
+								<option value="">Select a product</option>
+								{lines.map((l, i) => (
+									<option
+										key={`${lineKey(l)}:${i}`}
+										value={lineKey(l)}
+										disabled={remaining(l) <= 0}
+									>
+										{l.sku} ·{" "}
+										{l.freeIssue
+											? "Free issue · "
+											: discountLabel(l)
+												? `${discountLabel(l)} · `
+												: ""}
+										{l.itemName ||
+											state.products.find((p) => p.sku === l.sku)?.name}
+										{invoice
+											? ` · ${remaining(l)} eligible`
+											: !remaining(l)
+												? " · Pending inspection"
+												: ""}
+									</option>
+								))}
+							</select>
+						</label>
+						<label>
+							Quantity
+							<input
+								type="number"
+								inputMode="numeric"
+								required
+								min="1"
+								step="1"
+								max={line ? remaining(line) : undefined}
+								value={qty}
+								onChange={(e) => setQty(e.target.value)}
+							/>
+						</label>
+						<label>
+							Return reason
+							<select
+								value={category}
+								onChange={(e) => {
+									const value =
+										returnReasons.find((x) => x === e.target.value) ?? "Other";
+									setCategory(value);
+									setCondition(
+										value === "Expiry"
+											? "Expired"
+											: value === "Damage" || value === "Manufacturing defect"
+												? "Damaged"
+												: "Good",
+									);
+								}}
+							>
+								{returnReasons.map((value) => (
+									<option key={value}>{value}</option>
+								))}
+							</select>
+						</label>
+						{category !== "Damage" && category !== "Expiry" && (
+							<>
+								<strong>Condition</strong>
+								<Chips
+									label="Product condition"
+									options={[
+										{ value: "Good", label: "Good" },
+										{ value: "Damaged", label: "Damaged" },
+										{ value: "Expired", label: "Expired" },
+									]}
+									value={condition}
+									change={setCondition}
+								/>
+							</>
+						)}
+						<label>
+							{category === "Other" ? "Reason" : "Notes (optional)"}
+							<textarea
+								required={category === "Other"}
+								maxLength={500}
+								value={reason}
+								onChange={(e) => setReason(e.target.value)}
+							/>
+						</label>
+						{condition !== "Good" && (
+							<small>Keep these items separate from saleable stock.</small>
+						)}
 						<Photo
-							label="Photograph damage"
+							label="Photograph return (optional)"
 							value={photo}
 							onChange={setPhoto}
 						/>
-					)}
-				</div>
-				<Submit
-					disabled={!canSubmit}
-					needs={[
-						!line && "product",
-						line &&
-							!(Number(qty) > 0 && Number(qty) <= remaining(line)) &&
-							`a quantity from 1 to ${remaining(line)}`,
-						!reason.trim() && "reason",
-						damaged && !photo && "damage photo",
-					]}
-				>
-					Confirm return
-				</Submit>
-			</form>
+						{photo && (
+							<button
+								type="button"
+								className="nf-link"
+								onClick={() => setPhoto("")}
+							>
+								Remove photo
+							</button>
+						)}
+					</div>
+					<div className="nf-card nf-stack">
+						<label>
+							Settlement after inspection
+							<select
+								value={resolution}
+								onChange={(e) =>
+									setResolution(
+										e.target.value as NonNullable<ReturnInput["resolution"]>,
+									)
+								}
+							>
+								<option value="credit">
+									{line?.freeIssue
+										? "Return free item · no credit"
+										: "Credit note"}
+								</option>
+								{canRefund && <option value="refund">Cash refund</option>}
+								{state.policy?.allowReplacements !== false && (
+									<option value="replacement">
+										Replace with the same product
+									</option>
+								)}
+							</select>
+						</label>
+						{!canRefund &&
+							!line?.freeIssue &&
+							state.policy?.allowReturnRefunds !== false && (
+								<small>Cash refunds require a paid invoice.</small>
+							)}
+						<small>
+							Wait for approval before issuing cash or a replacement. Only
+							inspected and approved items can return to stock.
+						</small>
+					</div>
+					<Submit
+						disabled={!canSubmit}
+						needs={[
+							!line && "product",
+							line && !validQty && `a quantity from 1 to ${remaining(line)}`,
+							!notes && "reason",
+						]}
+					>
+						Confirm return
+					</Submit>
+				</form>
+			)}
 		</>
 	);
 }
