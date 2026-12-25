@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+test "$#" = 0
+exec /usr/bin/ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o ConnectTimeout=10 -o ClearAllForwardings=yes -o ForwardAgent=no \
+  -o PermitLocalCommand=no -o ForwardX11=no -o ServerAliveInterval=20 \
+  -o LogLevel=ERROR root@191.215.58.114 /opt/newsis-erpnext-mcp/run

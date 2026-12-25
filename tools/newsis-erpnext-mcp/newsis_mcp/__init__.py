@@ -1,0 +1,1 @@
+"""NEWSIS ERPNext MCP server."""

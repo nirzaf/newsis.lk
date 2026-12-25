@@ -1,0 +1,11 @@
+#!/bin/bash
+# Run on the NEWSIS server from the root-only staged directory.
+set -euo pipefail
+test "$(hostname -s)" = srv2293778
+umask 077
+sha256sum -c SHA256SUMS --quiet
+version=$(sha256sum SHA256SUMS | cut -c1-16)
+test "$PWD" = "/opt/newsis-erpnext-mcp/builds/$version"
+docker build --pull=false --quiet --tag "newsis/erpnext-mcp:$version" .
+docker run --network=none --rm --read-only --cap-drop ALL --entrypoint python \
+  "newsis/erpnext-mcp:$version" -B -c 'from newsis_mcp.__main__ import server,TOOLS; print(server(None).name,len(TOOLS))'

@@ -1,0 +1,15 @@
+[project]
+name = "newsis-erpnext-mcp"
+version = "1.0.0"
+description = "Private, approval-gated ERPNext tools for NEWSIS Codex"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "mcp>=1.26,<2",
+    "jsonschema>=4.23,<5",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100

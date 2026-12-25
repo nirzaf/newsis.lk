@@ -1,0 +1,14 @@
+#!/bin/sh
+# Create just the audited source + hash-locked dependency list. No configuration or state.
+set -eu
+cd "$(dirname "$0")/.."
+target=$1
+test -d "$target" && test ! -e "$target/newsis_mcp"
+mkdir "$target/newsis_mcp"
+cp newsis_mcp/*.py "$target/newsis_mcp/"
+cp ops/Dockerfile ops/provision.py ops/run ops/activate ops/build ops/bootstrap "$target/"
+uv export --locked --no-dev --no-emit-project --no-header --no-annotate \
+  --default-index https://pypi.org/simple > "$target/requirements.txt"
+cd "$target"
+shasum -a 256 Dockerfile build activate bootstrap provision.py run requirements.txt newsis_mcp/*.py > SHA256SUMS
+shasum -a 256 SHA256SUMS | cut -c1-16
