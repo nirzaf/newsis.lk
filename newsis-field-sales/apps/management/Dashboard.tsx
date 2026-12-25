@@ -10,7 +10,7 @@ import { DeviceActions } from './DeviceActions'
 import { Transfer } from './StockActions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -83,6 +83,14 @@ const nextAction = (row: RecordRow) =>
             : ['Cleared', 'Bounced']
 export default function Dashboard({ session, logout }: { session: Session; logout: () => Promise<void> }) {
   const client = useQueryClient()
+  const setupPanel = useRef<HTMLDetailsElement>(null)
+  function openSalesSetup() {
+    const panel = setupPanel.current
+    if (!panel) return
+    panel.open = true
+    panel.querySelector('summary')?.focus()
+    panel.scrollIntoView({ block: 'start' })
+  }
   const allows = (role: string) => session.roles.includes(role) || session.roles.includes('System Manager')
   const manager = allows('Field Sales Manager')
   const accounts = allows('Field Accounts Officer')
@@ -211,7 +219,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                 ' · Posting is disabled. Stock movements, corrections and collection changes are locked.'}
             </p>
           )}
-          {manager && production && <SalesSetup session={session} />}
+          {manager && production && <SalesSetup session={session} panelRef={setupPanel} />}
           {manager && <BusinessSettings session={session} />}
           <ApprovalCentre session={session} />
           {manager && <ManagementReports session={session} />}
@@ -363,6 +371,8 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                 <DeviceActions
                                   item={item}
                                   devices={data.devices}
+                                  routes={data.routes}
+                                  openSetup={production ? openSalesSetup : undefined}
                                   session={session}
                                   notify={notify}
                                   review={(id) => {

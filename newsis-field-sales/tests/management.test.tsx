@@ -9,7 +9,7 @@ vi.mock('../packages/client', async (importOriginal) => ({
 }))
 const data = {
   asOf: new Date().toISOString(),
-  routes: [{ user: 'A', target: 1500 }],
+  routes: [{ user: 'A', route: 'North', warehouse: 'Van', target: 1500 }],
   transactions: [{ user: 'A', type: 'sale', createdAt: new Date().toISOString(), amount: 12300 }],
   sessions: [],
   visits: [],
