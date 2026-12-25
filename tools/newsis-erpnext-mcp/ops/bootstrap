@@ -1,0 +1,35 @@
+#!/bin/bash
+# One-time authorized service identity creation. Never replace an existing identity.
+set -euo pipefail
+umask 077
+test "$(hostname -s)" = srv2293778
+base=/opt/newsis-erpnext-mcp
+backend=erpnext-backend-1
+tmp=/tmp/newsis-mcp-identity.pending
+test "$(docker inspect "$backend" --format '{{.Config.Image}} {{.State.Status}}')" = \
+     'newsis/erpnext:ci-c5ebb1162dd2d7f999221888d708efb6de84faf4 running'
+sha256sum -c SHA256SUMS --quiet
+version=$(sha256sum SHA256SUMS | cut -c1-16)
+test "$PWD" = "$base/builds/$version"
+test ! -e "$base/private"
+test ! -e "$base/state"
+test ! -e "$base/run"
+docker exec "$backend" test ! -e "$tmp"
+mkdir -m 700 "$base/private"
+install -d -m 700 -o 65534 -g 65534 "$base/state"
+docker exec -i "$backend" env/bin/python - < provision.py
+docker cp "$backend:$tmp" "$base/private/.pending"
+python3 - "$base/private/.pending" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f:
+    identity=json.load(f)
+if (set(identity)!={"actor","approver","api_key","api_secret"}
+    or identity["actor"]!="codex-mcp@newsis.lk" or identity["approver"]!="admin@newsis.lk"
+    or not all(identity.values())):
+    raise SystemExit("Identity check failed")
+PY
+chown 65534:65534 "$base/private/.pending"
+chmod 400 "$base/private/.pending"
+mv "$base/private/.pending" "$base/private/identity.json"
+docker exec "$backend" rm -- "$tmp"
+echo "Service identity provisioned. Access restricted to the server."

@@ -1,0 +1,15 @@
+#!/bin/bash
+# After verification, install only the reviewed launcher and pin its image by digest.
+set -euo pipefail
+test "$(hostname -s)" = srv2293778
+base=/opt/newsis-erpnext-mcp
+umask 077
+sha256sum -c SHA256SUMS --quiet
+version=$(sha256sum SHA256SUMS | cut -c1-16)
+test "$PWD" = "$base/builds/$version"
+test -s "$base/private/identity.json"
+test -d "$base/state"
+docker image inspect "newsis/erpnext-mcp:$version" --format '{{.Id}}' > "$base/image.new"
+install -m 700 run "$base/run.new"
+mv "$base/image.new" "$base/image"
+mv "$base/run.new" "$base/run"

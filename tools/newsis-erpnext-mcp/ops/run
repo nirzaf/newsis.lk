@@ -1,0 +1,16 @@
+#!/bin/sh
+# Installed root-owned on the NEWSIS server, no client-supplied arguments.
+set -eu
+test "$#" = 0
+test "$(hostname -s)" = srv2293778
+cd /opt/newsis-erpnext-mcp
+test -f private/identity.json
+test -d state
+test ! -e disabled
+exec docker run --rm -i --init --read-only --user 65534:65534 \
+  --cap-drop ALL --security-opt=no-new-privileges --pids-limit 40 --memory=192m --cpus=1 \
+  --network=container:erpnext-backend-1 --log-driver=none \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m \
+  --mount "type=bind,src=$PWD/private/identity.json,dst=/run/identity.json,readonly" \
+  --mount "type=bind,src=$PWD/state,dst=/state" \
+  "$(cat image)"
