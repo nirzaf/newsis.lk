@@ -7,6 +7,9 @@ app_license = "Proprietary"
 required_apps = ["erpnext"]
 after_install = "newsis_field_sales.install.configure_roles"
 after_migrate = "newsis_field_sales.install.configure_roles"
+doc_events = {
+    "Payment Entry": {"on_submit": "newsis_field_sales.customer_sms.payment_received"}
+}
 scheduler_events = {
     "hourly": [
         "newsis_field_sales.notifications.retry_pending",
@@ -16,7 +19,10 @@ scheduler_events = {
         "newsis_field_sales.attendance.expire_evidence",
         "newsis_field_sales.payments.deposit_reminders",
     ],
-    "cron": {"*/5 * * * *": ["newsis_field_sales.reporting.send_daily_reports"]},
+    "cron": {
+        "*/5 * * * *": ["newsis_field_sales.reporting.send_daily_reports"],
+        "* * * * *": ["newsis_field_sales.customer_sms.dispatch"],
+    },
 }
 extend_doctype_class = {
     "Sales Invoice": ["newsis_field_sales.sales_approval.FieldCredit"],
@@ -35,3 +41,4 @@ doctype_js = {
     "Address": "public/js/address.js",
     "Customer": "public/js/customer_overview.js",
 }
+extend_bootinfo = "newsis_field_sales.customer_sms.boot"

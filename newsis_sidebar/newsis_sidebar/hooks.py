@@ -7,6 +7,7 @@ app_license = "Proprietary"
 app_include_css = ["/assets/newsis_sidebar/css/sidebar.css?v=1.2.0"]
 web_include_js = ["/assets/newsis_sidebar/js/login-host.js?v=2"]
 app_include_js = [
+    "/assets/newsis_sidebar/js/customer-sms.js?v=1",
     "/assets/newsis_sidebar/js/desk-portal.js?v=2",
     "/assets/newsis_sidebar/js/workspace-tiles.js?v=1.2.0",
 ]

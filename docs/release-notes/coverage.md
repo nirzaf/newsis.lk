@@ -6,7 +6,7 @@
 
 The [A–Z index](user-guide/feature-index.md) maps **141 named tasks** to instructions. It comprises 91 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **158 of 158 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **159 of 159 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ The tables below map **158 of 158 source entries** in seven defined sets to a gu
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
 | [Dashboard tabs](#dashboard-tabs) | 15 | `newsis-field-sales/apps/management/Workspace.tsx` |
 | [Field Sales methods](#field-sales-methods) | 16 | `newsis_field_sales/api/v1.py` |
-| [Field Sales document models](#field-sales-document-models) | 20 | `field_sales/doctype` |
+| [Field Sales document models](#field-sales-document-models) | 21 | `field_sales/doctype` |
 
 ## Evidence and limits
 
@@ -228,6 +228,7 @@ The tables below map **158 of 158 source entries** in seven defined sets to a gu
 | `Field Sales Settings` | Frappe site record | [System configuration](user-guide/17-system-configuration/README.md) |
 | `Field Sales Settlement` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Mobile Sync Transaction` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `NEWSIS Customer SMS` | Customer notification queue and delivery status | [Order confirmation SMS](user-guide/08-order-management/README.md#order-confirmation-sms) |
 | `Registered Mobile Device` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Route Assignment` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Sales Return Inspection` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |

@@ -1,4 +1,5 @@
-import { defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
+import { requestSmsBody } from "../lib/order-sms"
+import { authenticate, validateAndTransformBody, defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 
 // Emailpass looks up its identifier exactly. Resolve the original spelling for
@@ -27,6 +28,15 @@ function customerEmail(field: "email" | "identifier") {
 
 export default defineMiddlewares({
   routes: [
+    {
+      matcher: "/admin/orders/:id/confirmation-sms",
+      middlewares: [authenticate("user", ["session", "bearer"])],
+    },
+    {
+      matcher: "/admin/orders/:id/confirmation-sms",
+      method: "POST",
+      middlewares: [validateAndTransformBody(requestSmsBody)],
+    },
     { matcher: "/auth/customer/emailpass", method: "POST", middlewares: [customerEmail("email")] },
     { matcher: "/auth/customer/emailpass/register", method: "POST", middlewares: [customerEmail("email")] },
     { matcher: "/auth/customer/emailpass/reset-password", method: "POST", middlewares: [customerEmail("identifier")] },

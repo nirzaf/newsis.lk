@@ -15,6 +15,12 @@
 
 **Example.** Order 103 has three packs. Two packed and one outstanding means a partial fulfilment. A captured payment for three packs does not justify dispatching the third. If a save times out, reload the timeline and check ERP records before resubmitting.
 
+## Order confirmation SMS
+
+When SMS is configured, look above **Customer** on the order page. **Accepted** means the gateway received the message. **Delivered** means the gateway confirmed delivery. Refresh checks the latest saved status.
+
+For **Failed**, select **Resend SMS**, check the order number and last four mobile digits, then confirm. For an older order marked **Not sent**, check previous records before choosing **Send confirmation**. Both actions require SMS permission. If you see **Needs review**, ask the administrator to check the provider log first. Sending a confirmation leaves payments and fulfilment unchanged.
+
 ## What checkout protects
 
 A private stock check groups repeated SKUs, rejects blocked or stale stock and checks the ERP balance. A short hold protects competing web carts. A failed attempt releases its matching hold. A committed ERP order takes over the reservation. Another sales channel can still move physical stock during handover.

@@ -41,6 +41,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       COOKIE_SECRET: ${COOKIE_SECRET}
       BASE_URL: ${BASE_URL}
+      NEWSIS_SMS_ERP_TOKEN: ${NEWSIS_SMS_ERP_TOKEN:-}
       NEWSIS_MAIL_TOKEN: ${NEWSIS_MAIL_TOKEN:-}
       NODE_ENV: production
     healthcheck:
