@@ -68,3 +68,17 @@
  .purchase-review .flex-1 {min-width:105px}
  .purchase-links {gap:0 10px}
 }
+
+/* Sri Lankan address fields */
+.purchase-active .checkout-district {width:100%;min-height:50px;background:white;border:1px solid #d8cfd7;border-radius:7px;padding:10px 12px;font-size:16px;color:#322832}
+.checkout-district:focus {outline:2px solid var(--plum);outline-offset:1px}
+.checkout-city {position:relative}
+.purchase-active .checkout-city input[role=combobox] {padding-right:36px}
+.purchase-active .checkout-city input:disabled {background:var(--soft);cursor:not-allowed}
+.checkout-city>svg {position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none}
+.checkout-city ul {position:absolute;top:calc(100% + 5px);left:0;right:0;z-index:30;max-height:min(260px,38dvh);overflow:auto;overscroll-behavior:contain;padding:4px;background:white;border:1px solid #d8cfd7;box-shadow:0 8px 22px #32112a1a;border-radius:8px}
+.checkout-city li {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;padding:10px;border-radius:5px;font-size:15px;overflow-wrap:anywhere}
+.checkout-city [role=option] {cursor:pointer}
+.checkout-city small {color:#655964;font-variant-numeric:tabular-nums}
+.checkout-city [role=option]:hover,.checkout-city [data-active=true] {background:var(--soft)}
+.checkout-city [aria-selected=true] {font-weight:600;color:var(--plum)}

@@ -38,6 +38,7 @@ export type CheckoutStep = {
 }
 
 export type AddressFormData = {
+  district?: string
   first_name: string
   last_name: string
   company: string

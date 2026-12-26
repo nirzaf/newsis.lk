@@ -17,7 +17,10 @@ const Address = ({ address, className }: AddressProps) => {
       {address.address_1}
       {address.address_2 && `, ${address.address_2}`}
       <br />
-      {address.city}, {address.postal_code}
+      {address.city}
+      {address.country_code === "lk" && typeof address.metadata?.district === "string" &&
+        address.metadata.district !== address.city && `, ${address.metadata.district}`}
+      {address.postal_code && `, ${address.postal_code}`}
       <br />
       {address.country_code?.toUpperCase()}
     </p>
