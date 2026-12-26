@@ -272,9 +272,26 @@ test('manager publishes a version and independently reviews a request', async ({
     if (method === 'business_settings')
       message = {
         version,
-        history: [],
+        history: version
+          ? [
+              {
+                version,
+                by: 'Manager',
+                at: '10:00',
+                reason: 'Pilot terms',
+                changes: { creditDays: [30, 32] },
+              },
+            ]
+          : [],
         roles: {},
-        values: { creditDays: version ? 32 : 30, approvalRoles: {}, checkoutMethods: ['Bank', 'Cheque'] },
+        values: {
+          categories: ['Retailer', 'Other'],
+          channels: [],
+          towns: [],
+          creditDays: version ? 32 : 30,
+          approvalRoles: {},
+          checkoutMethods: ['Bank', 'Cheque'],
+        },
       }
     if (method === 'save_business_settings') {
       expect(route.request().postDataJSON()).toEqual({
@@ -320,11 +337,41 @@ test('manager publishes a version and independently reviews a request', async ({
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Business settings' }).click()
-  await page.getByText('Orders & credit', { exact: true }).click()
+  const sections = page.getByRole('tablist', { name: 'Business settings sections' })
+  const first = sections.getByRole('tab', { name: 'Customers & routes' })
+  const orders = sections.getByRole('tab', { name: 'Orders & credit' })
+  await expect(first).toHaveAttribute('aria-selected', 'true')
+  await expect(sections.getByRole('tab')).toHaveCount(12)
+  await first.press('ArrowLeft')
+  await expect(sections.getByRole('tab', { name: 'Revision history' })).toBeFocused()
+  await expect(page.getByText('No revisions yet.')).toBeVisible()
+  await expect(page.getByLabel('Reason for changing policy')).toBeHidden()
+  await orders.click()
   await page.getByLabel('Credit period (days)').fill('32')
   await page.getByLabel('Reason for changing policy').fill('Pilot terms')
-  await page.getByRole('button', { name: /Publish 1/ }).click()
-  await expect(page.getByText(/Version 1 ·/)).toBeVisible()
+  await orders.press('ArrowRight')
+  await expect(page.getByLabel('Credit period (days)')).toBeHidden()
+  await expect(page.getByRole('checkbox', { name: 'Cheque' })).toBeChecked()
+  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 375)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await orders.click()
+  await expect(page.getByLabel('Credit period (days)')).toHaveValue('32')
+  await expect(page.getByLabel('Reason for changing policy')).toHaveValue('Pilot terms')
+  await page.setViewportSize({ width: 375, height: 798 })
+  await page.getByRole('button', { name: 'Review 1 change' }).click()
+  const review = page.getByRole('dialog', { name: 'Review changes' })
+  await expect(review.getByText('30')).toBeVisible()
+  await expect(review.getByText('32')).toBeVisible()
+  await review.getByRole('button', { name: 'Back to editing' }).click()
+  expect(version).toBe(0)
+  await page.getByRole('button', { name: 'Review 1 change' }).click()
+  await review.getByRole('button', { name: /Publish 1/ }).click()
+  await expect(page.getByText('Version 1', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Credit period (days)')).toHaveValue('32')
+  await expect(page.getByLabel('Reason for changing policy')).toHaveValue('')
+  await sections.getByRole('tab', { name: 'Revision history' }).click()
+  await expect(page.getByText('Pilot terms')).toBeVisible()
+  expect(version).toBe(1)
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Approval centre' }).click()
   await expect(page.getByRole('button', { name: 'Reject', exact: true })).toBeDisabled()
@@ -332,6 +379,136 @@ test('manager publishes a version and independently reviews a request', async ({
   await page.getByRole('button', { name: 'Reject', exact: true }).click()
   await expect(page.getByText('No requests in this view.')).toBeVisible()
   expect(decision).toBe('Rejected')
+})
+
+test('business settings prevent incomplete and stale publications across tabs', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Synthetic management requests only')
+  await page.setViewportSize({ width: 1366, height: 850 })
+  let version = 3
+  const submitted: unknown[] = []
+  page.on('pageerror', (e) => expect.soft(e.message).toBe(''))
+  await page.route('**/api/**', async (route) => {
+    const method = route.request().url().split('.').pop()
+    let message: unknown = {}
+    if (method === 'session')
+      message = { user: 'manager', roles: ['Field Sales Manager'], csrfToken: 'fixture' }
+    if (method === 'dashboard')
+      message = {
+        asOf: new Date().toISOString(),
+        postingEnabled: true,
+        routes: [],
+        transactions: [],
+        sessions: [],
+        visits: [],
+        devices: [],
+      }
+    if (method === 'business_settings')
+      message = {
+        version,
+        history: [],
+        roles: { overdue: ['Manager', 'Accounts'] },
+        values: {
+          categories: ['Retailer', 'Local category'],
+          channels: ['Export'],
+          towns: [],
+          orders: true,
+          specialOrders: true,
+          creditDays: version === 3 ? 30 : 45,
+          approvalRoles: {},
+          discountLimits: {},
+          freeLimits: {},
+          chequeDays: 120,
+        },
+      }
+    if (method === 'save_business_settings') {
+      submitted.push(route.request().postDataJSON())
+      version = 4
+      await route.fulfill({ status: 409, json: {} })
+      return
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('fixture')
+  await page.locator('[name=password]').fill('fixture')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Business settings' }).click()
+  const tabs = page.getByRole('tablist', { name: 'Business settings sections' })
+  const tab = (name: string) => tabs.getByRole('tab', { name })
+  const field = (name: string) => page.getByLabel(name, { exact: true })
+  const reason = field('Reason for changing policy')
+  await expect(tabs).toHaveAttribute('aria-orientation', 'vertical')
+  await tab('Customers & routes').press('ArrowDown')
+  await expect(tab('Duty & evidence')).toBeFocused()
+  await tab('Duty & evidence').press('Home')
+  await field('Customer categories').click()
+  await field('Local category').uncheck()
+  await expect(field('Retailer')).toBeDisabled()
+  await field('Local category').check()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Review changes' })).toBeDisabled()
+  await field('Sales channels').click()
+  await expect(field('Export')).toBeChecked()
+  await field('Wholesale').check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await field('Towns').click()
+  await field('Search towns').fill('Kandy')
+  await page.getByRole('checkbox', { name: 'Kandy Kandy', exact: true }).check()
+  await field('Search towns').press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Use all towns' }).click()
+  await expect(field('Towns')).toHaveText('All towns')
+  await field('Towns').click()
+  await field('Search towns').fill('Kandy')
+  await page.getByRole('checkbox', { name: 'Kandy Kandy', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Review 2 changes' })).toBeDisabled()
+  await reason.fill('Update registration rules')
+  const search = field('Search settings')
+  await search.fill('unknown field')
+  await expect(page.getByText(/No settings found/)).toBeVisible()
+  await search.fill('credit period')
+  await expect(tabs.getByRole('tab')).toHaveCount(1)
+  await field('Credit period (days)').fill('500')
+  await expect(page.getByText(/whole number from 1 to 365/)).toBeVisible()
+  await search.fill('cheques')
+  await page.getByRole('button', { name: 'Review 3 changes' }).click()
+  await expect(field('Credit period (days)')).toBeFocused()
+  await expect(tab('Orders & credit')).toHaveAttribute('aria-selected', 'true')
+  await field('Credit period (days)').fill('30')
+  await tab('Approval authorities').click()
+  await field('Manager').uncheck()
+  await expect(field('Accounts')).toBeDisabled()
+  await field('Manager').check()
+  await tab('Stock & pricing').click()
+  await page.getByRole('button', { name: 'Add product' }).first().click()
+  await field('Product code').fill('N001')
+  await field('Basis points').fill('250')
+  await page.setViewportSize({ width: 320, height: 700 })
+  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 320)
+  await page.getByRole('button', { name: 'Review 3 changes' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Kandy')
+  await page.getByRole('button', { name: 'Publish 3 changes' }).click()
+  await expect(page.getByText(/published version 4/)).toBeVisible()
+  await expect(field('Product code')).toHaveValue('N001')
+  await expect(reason).toHaveValue('Update registration rules')
+  await expect(page.getByRole('button', { name: 'Review 3 changes' })).toBeDisabled()
+  expect(submitted).toEqual([
+    {
+      version: 3,
+      changes: { channels: ['Export', 'Wholesale'], towns: ['Kandy'], discountLimits: { N001: 250 } },
+      reason: 'Update registration rules',
+    },
+  ])
+  page.once('dialog', (d) => d.dismiss())
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(field('Product code')).toHaveValue('N001')
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByText('Version 4', { exact: true })).toBeVisible()
+  await tab('Orders & credit').click()
+  await expect(field('Credit period (days)')).toHaveValue('45')
+  await expect(reason).toHaveValue('')
 })
 
 test('device approval explains missing assignments and links to sales setup', async ({ page }) => {
