@@ -47,7 +47,7 @@ function DiscountDialog({
 			? amount < line.price
 			: amount < 10000 && amount * line.price < line.price * 10000 - 5000) &&
 		(fixed || amount * line.price >= 5000);
-	const exception = valid && amount > (fixed ? maxOff : maxBps);
+	const aboveLimit = valid && amount > (fixed ? maxOff : maxBps);
 	const { discountAmount: _old, ...original } = line;
 	const updated = fixed
 		? { ...original, discountAmount: amount ?? 0, discountBps: 0 }
@@ -72,7 +72,7 @@ function DiscountDialog({
 				className="nf-stack"
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (valid) commit(updated);
+					if (valid && !aboveLimit) commit(updated);
 				}}
 			>
 				<div className="nf-row">
@@ -113,15 +113,15 @@ function DiscountDialog({
 						value={value}
 						onChange={(e) => setValue(e.target.value)}
 						placeholder="0.00"
-						aria-invalid={!!value && !valid}
+						aria-invalid={!!value && (!valid || aboveLimit)}
 					/>
 				</label>
 				<p>
-					Approved up to {fixed ? money(maxOff) : `${maxBps / 100}%`} per piece.
+					Maximum discount: {fixed ? money(maxOff) : `${maxBps / 100}%`} per piece.
 				</p>
-				{exception && (
+				{aboveLimit && (
 					<small role="status" className="nf-warn">
-						Request supervisor approval at review before invoicing.
+						Reduce the discount to the item limit.
 					</small>
 				)}
 				{value && !valid && (
@@ -134,8 +134,8 @@ function DiscountDialog({
 						Line total<strong>{money(calculate([updated]).total)}</strong>
 					</div>
 				)}
-				<button type="submit" className="nf-primary" disabled={!valid}>
-					{exception ? "Save for approval" : "Apply discount"}
+				<button type="submit" className="nf-primary" disabled={!valid || aboveLimit}>
+					Apply discount
 				</button>
 				{discountLabel(line) && (
 					<button
@@ -320,7 +320,8 @@ export function Promotions({
 	const [open, toggle] = useState(false);
 	const { state } = useDesk();
 	const negative = state.policy?.negativeStock === true;
-	const canDiscount = paid && paid.price > 1;
+	const canDiscount = paid && paid.price > 1 &&
+		(!!item.maxDiscountBps || !!discountLabel(paid));
 	const max = stockLimit(item, paid?.qty ?? 0, negative, true);
 	if (!canDiscount && !item.freeIssueAllowed && !(paid && item.caseSize))
 		return null;
@@ -340,12 +341,11 @@ export function Promotions({
 				<button
 					className="nf-link"
 					type="button"
-					aria-label={`${item.maxDiscountBps ? "Edit" : "Request"} discount ${item.sku}`}
+					aria-label={`Edit discount ${item.sku}`}
 					onClick={() => toggle(true)}
 				>
 					<Tags size={18} />
-					{discountLabel(paid) ||
-						(item.maxDiscountBps ? "Add discount" : "Request discount")}
+					{discountLabel(paid) || "Add discount"}
 				</button>
 			)}
 			{open && canDiscount && (

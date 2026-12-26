@@ -209,6 +209,7 @@ it("keeps catalog-only items searchable and blocks unauthorized offers", () => {
 	click(/Add Safe Hair Oil/);
 	expect(screen.queryByLabelText("Free issue N045")).toBeNull();
 	expect(screen.queryByLabelText("Edit discount N045")).toBeNull();
+	expect(screen.queryByLabelText("Request discount N045")).toBeNull();
 	expect(button(/Review sale/).textContent).toContain("450.00");
 	fireEvent.change(screen.getByLabelText(/Search products/), {
 		target: { value: "N061" },

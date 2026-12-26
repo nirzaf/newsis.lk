@@ -422,7 +422,7 @@ export function Checkout() {
 	if (!customer || !cart.lines.length)
 		return <Empty>Your cart is empty.</Empty>;
 	const { total } = calculate(cart.lines);
-	const discount =
+	const aboveLimit =
 		cart.lines.some((line) => {
 			const item = state.products.find((p) => p.sku === line.sku);
 			return item && needsDiscount(line, item);
@@ -436,10 +436,10 @@ export function Checkout() {
 			{overdue(state, customer) && !grant(customer, cart.lines, "overdue") && (
 				<ApprovalAction customer={customer} kind="overdue" />
 			)}
-			{discount ? (
+			{aboveLimit ? (
 				<>
 					<Summary lines={cart.lines} />
-					<ApprovalAction customer={customer} kind="discount" />
+					<p role="alert">An item discount exceeds its limit. Go back and edit the discount.</p>
 				</>
 			) : (
 				<CheckoutPayment key={customer.id} customer={customer} total={total}>

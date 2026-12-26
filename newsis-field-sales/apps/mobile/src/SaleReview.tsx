@@ -37,7 +37,7 @@ export function ApprovalAction({
   customer,
   targetId,
 }: {
-  kind: NonNullable<Payloads['order']['review']>
+  kind: Exclude<NonNullable<Payloads['order']['review']>, 'discount'>
   customer: Customer
   targetId?: string
 }) {

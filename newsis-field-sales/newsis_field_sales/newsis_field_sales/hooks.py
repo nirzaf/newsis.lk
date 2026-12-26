@@ -31,4 +31,7 @@ has_permission = {
     "Sales Invoice": "newsis_field_sales.visibility.allowed",
 }
 
-doctype_js = {"Address": "public/js/address.js"}
+doctype_js = {
+    "Address": "public/js/address.js",
+    "Customer": "public/js/customer_overview.js",
+}

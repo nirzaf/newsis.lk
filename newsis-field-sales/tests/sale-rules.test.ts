@@ -59,17 +59,17 @@ describe('Client-approved sales decisions', () => {
     const free = { ...reduced, freeIssue: true, qty: 2, discountBps: 0 }
     expect(stockLimit(item, 15, true, true)).toBe(2)
     expect(() => apply(state, sale(state, [{ ...free, qty: 3 }]))).toThrow('allocated')
-    expect(() => apply(state, sale(state, [reduced, free]))).toThrow('approval')
+    expect(() => apply(state, sale(state, [reduced, free]))).toThrow('exceeds the item limit')
     const id = crypto.randomUUID()
     customer.saleReviews = [{ kind: 'discount', id, lines: [reduced, free], status: 'Approved' }]
     expect(() => apply(state, sale(state, [{ ...reduced, qty: 1 }, free], { discountApproval: id }))).toThrow(
-      'approval',
+      'exceeds the item limit',
     )
     const saved = apply(state, sale(state, [reduced, free]))
     expect(saved.products[0].stock).toBe(-7)
     expect(saved.invoices[0].total).toBe(648270)
     expect(grant(saved.customers[0], [reduced, free], 'discount')).toBeUndefined()
-    expect(() => apply(saved, sale(saved, [reduced, free]))).toThrow('approval')
+    expect(() => apply(saved, sale(saved, [reduced, free]))).toThrow('exceeds the item limit')
   })
   it('Q39 preserves batch, eligibility, expiry and disabled-policy safeguards', () => {
     const { state, item, line, policy } = start()
