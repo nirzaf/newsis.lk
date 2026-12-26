@@ -1,16 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import Dashboard from '../apps/management/Dashboard'
 import { ManagementReports } from '../apps/management/ManagementReports'
 import { rpc } from '../packages/client'
 
-vi.mock('../packages/client', () => ({ rpc: vi.fn() }))
+vi.mock('../packages/client', async (original) => ({
+  ...(await original<typeof import('../packages/client')>()),
+  rpc: vi.fn(),
+}))
 
-function show(role: string) {
+function show(role: string, dashboard = false) {
   const session = { roles: [role], user: 'synthetic', deviceId: 'office', expiresAt: Date.now() + 60_000 }
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ManagementReports session={session} />
+      {dashboard ? <Dashboard session={session} logout={vi.fn()} /> : <ManagementReports session={session} />}
     </QueryClientProvider>,
   )
   return session
@@ -28,16 +32,26 @@ it('Q109 protects management reports from field users', () => {
 })
 
 it('Q110–111 only loads reports on demand and prevents export with invalid dates', async () => {
-  vi.mocked(rpc).mockResolvedValue({
-    sections: {
-      KPIs: { columns: ['Representative', 'Coverage %'], rows: [['Synthetic rep', 42.5]] },
-      'Stock now': { columns: ['Warehouse', 'SKU', 'Actual units'], rows: [['Van', 'Product', -5]] },
-      Visits: { columns: ['Route'], rows: [] },
-    },
-  })
-  const session = show('Field Sales Manager')
-  expect(rpc).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText('Management reports and targets'))
+  vi.mocked(rpc)
+    .mockResolvedValueOnce({
+      asOf: new Date().toISOString(),
+      transactions: [],
+      sessions: [],
+      visits: [],
+    })
+    .mockResolvedValue({
+      sections: {
+        KPIs: { columns: ['Representative', 'Coverage %'], rows: [['Synthetic rep', 42.5]] },
+        'Stock now': { columns: ['Warehouse', 'SKU', 'Actual units'], rows: [['Van', 'Product', -5]] },
+        Visits: { columns: ['Route'], rows: [] },
+      },
+    })
+  const session = show('Field Sales Manager', true)
+  const reports = await screen.findByRole('button', { name: 'Reports & targets' })
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(rpc).toHaveBeenCalledWith('dashboard', session)
+  fireEvent.click(reports)
+  expect(await screen.findByText('Management reports and targets')).toBeTruthy()
   expect(await screen.findByText('42.50%')).toBeTruthy()
   expect(rpc).toHaveBeenCalledWith(
     'management_reports',

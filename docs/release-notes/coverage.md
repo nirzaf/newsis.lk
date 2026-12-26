@@ -6,7 +6,7 @@
 
 The [A–Z index](user-guide/feature-index.md) maps **141 named tasks** to instructions. It comprises 91 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **153 of 153 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **158 of 158 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The tables below map **153 of 153 source entries** in seven defined sets to a gu
 | [Commerce Admin destinations](#commerce-admin-destinations) | 36 | `apps/backend/src/admin/guides/catalog.ts and routes/guides` |
 | [Staff portal areas](#staff-portal-areas) | 18 | `newsis_sidebar/newsis_sidebar/www/newsis.py` |
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
-| [Dashboard tabs](#dashboard-tabs) | 10 | `apps/management/Dashboard.tsx in Field Sales` |
+| [Dashboard tabs](#dashboard-tabs) | 15 | `newsis-field-sales/apps/management/Workspace.tsx` |
 | [Field Sales methods](#field-sales-methods) | 16 | `newsis_field_sales/api/v1.py` |
 | [Field Sales document models](#field-sales-document-models) | 20 | `field_sales/doctype` |
 
@@ -179,9 +179,14 @@ The tables below map **153 of 153 source entries** in seven defined sets to a gu
 | `Van stock` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Collections` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Receivables` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
-| `Sync issues` | Review failed synchronisation events | [Field Sales](user-guide/15-field-sales/README.md) |
 | `Settlements` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
+| `Approval centre` | Review requests and decisions | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |
 | `Devices` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
+| `Sync issues` | Review failed synchronisation events | [Field Sales](user-guide/15-field-sales/README.md) |
+| `Reports & targets` | Check performance against targets | [Review and export a day](user-guide/16-reports-and-analytics/README.md#review-and-export-a-day) |
+| `Stock & credit` | Review invoice exceptions | [Review and export a day](user-guide/16-reports-and-analytics/README.md#review-and-export-a-day) |
+| `Sales settings` | Configure production routes and assignments | [Prepare a route and approve a device](user-guide/15-field-sales/README.md#prepare-a-route-and-approve-a-device) |
+| `Business settings` | Review and update field policies | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |
 
 ## Field Sales methods
 

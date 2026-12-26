@@ -16,9 +16,11 @@ Managers use the Field Sales dashboard to compare the shift with committed ERP r
 ## Review and export a day
 
 1. Check the time selector and last update in **Field overview**. Compare sales, invoice count, shifts and visits with a sale. A dash is insufficient data for a rate.
-2. Select a tab below. Search records and select a column heading to sort. Page through matches and use **Review** to see the source details. Check individual visit locations when needed.
+2. Choose a page in the sidebar or switch tabs within the current group. Search records and select a column heading to sort. Page through matches and use **Review** to see the source details. Check individual visit locations when needed.
 3. Select **CSV** for filtered rows or **Print** for the displayed report. Verify the period and row count before storing the report in restricted storage.
 4. For a missing transaction, check the seller's pending queue before treating the dashboard as final. Reconcile with [the close checklist](../21-end-to-end-workflows/README.md).
+
+Under **Insights**, open **Reports & targets** to choose a date range, compare performance with targets and export Excel or PDF reports. Open **Stock & credit** to check negative vehicle stock and credit exposure on the latest 100 submitted invoices with exceptions. These balances reflect the time of posting.
 
 | Tab | Check | Follow up |
 | --- | --- | --- |

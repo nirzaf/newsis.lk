@@ -297,18 +297,17 @@ function Editor({ session, data, refresh }: { session: Session; data: Settings; 
     </form>
   )
 }
-export function BusinessSettings({ session }: { session: Session }) {
-  const [open, toggle] = useState(false)
+export function BusinessSettings({ session, active }: { session: Session; active: boolean }) {
   const { data, error, refetch } = useQuery({
     queryKey: ['rules', session.user],
-    enabled: open,
+    enabled: active,
     queryFn: () => rpc<Settings>('business_settings', session),
     retry: false,
     refetchOnWindowFocus: false,
   })
   return (
-    <details className="biz" onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>Business settings</summary>
+    <section className="biz" hidden={!active}>
+      <h2>Business settings</h2>
       {error ? (
         <p role="alert">{error.message}</p>
       ) : data ? (
@@ -316,7 +315,7 @@ export function BusinessSettings({ session }: { session: Session }) {
       ) : (
         <p>Loading settings…</p>
       )}
-    </details>
+    </section>
   )
 }
 type Entry = {
@@ -417,26 +416,25 @@ function Review({ session, row }: { session: Session; row: Entry }) {
     </article>
   )
 }
-export function ApprovalCentre({ session }: { session: Session }) {
+export function ApprovalCentre({ session, active }: { session: Session; active: boolean }) {
   const [status, filter] = useState('Pending'),
-    [start, page] = useState(0),
-    [open, toggle] = useState(false)
+    [start, page] = useState(0)
   const { data, error, isFetching } = useQuery({
     queryKey: ['inbox', session.user, status, start],
     queryFn: () => rpc<{ rows: Entry[]; more: boolean }>('approval_inbox', session, { status, start }),
-    enabled: open,
+    enabled: active,
     refetchInterval: 60000,
     retry: false,
   })
   return (
-    <details className="biz" onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>
+    <section className="biz" hidden={!active}>
+      <h2>
         Approval centre{' '}
         {data &&
           status === 'Pending' &&
           start === 0 &&
           '· ' + data.rows.length + (data.more ? '+' : '') + ' pending'}
-      </summary>
+      </h2>
       <select
         aria-label="Request status"
         value={status}
@@ -461,7 +459,7 @@ export function ApprovalCentre({ session }: { session: Session }) {
       <button type="button" disabled={!data?.more} onClick={() => page(start + 50)}>
         Next
       </button>
-    </details>
+    </section>
   )
 }
 

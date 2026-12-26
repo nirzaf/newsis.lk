@@ -42,7 +42,7 @@ test('manager opens attendance on demand and closes private evidence', async ({ 
   await page.locator('[name=password]').fill('fixture')
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await click('Sign in')
-  await click('Attendance')
+  await page.getByRole('tab', { name: 'Attendance' }).click()
   await expect(page.getByRole('cell', { name: '8h 3m' })).toBeVisible()
   expect(requests).toBe(0)
   await click('View attendance')

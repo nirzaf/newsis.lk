@@ -74,3 +74,18 @@ it('restricts stock operator to stock and preserves transfer ID on ambiguous fai
   fireEvent.click(screen.getByText('Retry same transfer'))
   await waitFor(() => expect(vi.mocked(rpc).mock.calls[2]).toEqual(['transfer', session, body]))
 })
+
+it('shows only authorised workspaces and keeps tabs and sidebar in sync', async () => {
+  open('Field Accounts Officer')
+  const sales = await screen.findByRole('tab', { name: 'Sales activity' })
+  expect(sales.getAttribute('aria-selected')).toBe('true')
+  for (const name of ['Routes', 'Devices', 'Business settings', 'Van stock', 'Reports & targets']) {
+    expect(screen.queryByRole('button', { name })).toBeNull()
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Receivables' }))
+  const selected = screen.getByRole('tab', { name: 'Receivables', selected: true })
+  fireEvent.keyDown(selected, { key: 'End' })
+  expect(screen.getByRole('button', { name: 'Settlements' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.getByRole('tab', { name: 'Settlements', selected: true })).toBe(document.activeElement)
+  expect(rpc).toHaveBeenCalledTimes(1)
+})
