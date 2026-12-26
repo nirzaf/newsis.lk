@@ -4,6 +4,7 @@ import { sample, download, push, rpc, ApiError } from '../packages/client'
 import * as location from '../packages/location'
 import { expireEvidence, requireWindow } from '../packages/recovery'
 import { receipt } from '../packages/receipt'
+import { sessionTotals } from '../apps/mobile/src/desk'
 import { saveBrowser, loadBrowser } from '../packages/browser-store'
 import type { NativeSnapshot } from '../plugins/native'
 vi.mock('../packages/browser-store', () => ({ saveBrowser: vi.fn(), loadBrowser: vi.fn() }))
@@ -464,6 +465,31 @@ it('Q15 drains the origin queue before accepting an approved route and tags new 
   const next = await store.dispatch('sale', { ...sale.payload, reference: '', cash: 45000 })
   expect(next.route).toBe(data.route)
   expect(latest().state.events[1]).toEqual(sale)
+})
+
+it('refreshes a cancelled sale once, retains the original event and flags unrelated differences', async () => {
+  const { store, latest, start, sale } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  expect(sessionTotals(latest().state).cash).toBe(15000)
+  const data = sample()
+  data.policy!.returnStock = {
+    sessionId: latest().state.sessionId!,
+    changes: [{ sku: 'N045', qty: 1 }],
+    cancelledSales: [sale.id],
+  }
+  vi.mocked(download).mockResolvedValue(data)
+  await store.sync(true)
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  await restored.sync(true)
+  expect(latest().state.products[0].stock).toBe(18)
+  expect(latest().state.events[1]).toEqual(sale)
+  expect(sessionTotals(latest().state)).toMatchObject({ cash: 0, sales: 0, count: 0 })
+  expect(push).toHaveBeenCalledTimes(2)
+  data.products[0].stock = 19
+  await expect(restored.sync(true)).rejects.toThrow('Vehicle stock changed for N045')
 })
 
 it('Q82 refreshes only verified stock changes once across retries and restart', async () => {

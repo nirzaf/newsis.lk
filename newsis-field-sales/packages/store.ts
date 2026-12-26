@@ -509,8 +509,8 @@ export class FieldStore {
         'Assignment changed. Contact your manager before continuing.',
       )
       const vehicle = new Map(current.products.map((item) => [item.sku, item.stock]))
-      // ERP reports cumulative, inspected return movements. Apply only the difference
-      // from the last accepted snapshot, including replacement issues and reversals.
+      // ERP reports cumulative inspected returns, replacements and cancelled sales.
+      // Apply only the difference from the last accepted snapshot.
       const before = current.policy?.returnStock
       const after = updated.policy?.returnStock
       const prior = before?.sessionId === current.sessionId ? before : undefined
@@ -528,7 +528,7 @@ export class FieldStore {
       for (const product of updated.products) {
         requireRule(
           product.stock === (vehicle.get(product.sku) ?? 0),
-          'Vehicle stock changed. Review the count before refreshing.',
+          `Vehicle stock changed for ${product.sku}. Expected ${vehicle.get(product.sku) ?? 0}, ERPNext has ${product.stock}. Review the count before refreshing.`,
         )
         vehicle.delete(product.sku)
       }

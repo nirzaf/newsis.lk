@@ -95,6 +95,7 @@ def active_session(ctx, record):
 
 
 def checkout(ctx, p, record):
+    from .returns import reversed_sales
     from .tour import record_attendance
 
     gps(p)
@@ -115,13 +116,15 @@ def checkout(ctx, p, record):
         if counts and counts.get(sku, 0) != qty
     }
     cash = integer(p.get("cash"))
+    cancelled = {event for event, _, _ in reversed_sales(ctx, day.name)}
     expected = sum(
-        cents(v)
-        for v in frappe.get_all(
+        cents(row.cash)
+        for row in frappe.get_all(
             "Mobile Sync Transaction",
             filters=dict(session_id=day.name, agent=ctx.user, state="Synced"),
-            pluck="cash",
+            fields=["name", "cash"],
         )
+        if row.name not in cancelled
     )
     rec = insert(
         "Field Sales Settlement",

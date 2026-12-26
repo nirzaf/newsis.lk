@@ -109,6 +109,7 @@ export function sessionTotals(state: State) {
 	for (const e of state.events) {
 		if (!state.sessionId || e.sessionId !== state.sessionId) continue;
 		if (e.type === "sale") {
+			if (state.policy?.returnStock?.cancelledSales?.includes(e.id)) continue;
 			totals.sales += e.payload.total;
 			totals.count++;
 			totals.cash += e.payload.cash;

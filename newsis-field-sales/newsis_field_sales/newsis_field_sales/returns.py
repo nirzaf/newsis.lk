@@ -143,6 +143,53 @@ def _stock_postings(bill, company, since):
     )
 
 
+def reversed_sales(ctx, session_id):
+    """Match a cancelled shift invoice to both sides of its native stock reversal."""
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    bill = frappe.qb.DocType("Sales Invoice")
+    item = frappe.qb.DocType("Sales Invoice Item")
+    entry = frappe.qb.DocType("Stock Ledger Entry")
+    rows = (
+        frappe.qb.from_(tx)
+        .join(bill)
+        .on((bill.name == tx.reference) & (bill.customer == tx.customer))
+        .join(item)
+        .on((item.parent == bill.name) & (item.parenttype == "Sales Invoice"))
+        .join(entry)
+        .on(
+            (entry.voucher_type == "Sales Invoice")
+            & (entry.voucher_no == bill.name)
+            & (entry.voucher_detail_no == item.name)
+            & (entry.item_code == item.item_code)
+            & (entry.warehouse == item.warehouse)
+            & (entry.company == bill.company)
+        )
+        .where(
+            (tx.session_id == session_id)
+            & (tx.agent == ctx.user)
+            & (tx.warehouse == ctx.warehouse)
+            & (tx.kind == "sale")
+            & (tx.state == "Synced")
+            & (bill.company == ctx.settings.company)
+            & (bill.currency == "LKR")
+            & (bill.docstatus == 2)
+            & (bill.is_return == 0)
+            & (bill.update_stock == 1)
+            & (item.warehouse == ctx.warehouse)
+            & (entry.is_cancelled == 1)
+        )
+        .select(tx.name, item.name.as_("line"), item.item_code, item.stock_qty, entry.actual_qty)
+    ).run(as_dict=True)
+    pairs = {}
+    for row in rows:
+        pairs.setdefault((row.name, row.line, row.item_code, row.stock_qty), []).append(row.actual_qty)
+    return [
+        (event, sku, int(qty))
+        for (event, _, sku, qty), movements in pairs.items()
+        if qty > 0 and qty == int(qty) and sorted(movements) == [-qty, qty]
+    ]
+
+
 def vehicle_movements(ctx):
     """Cumulative approved changes since opening, independent of the current customer route."""
     if ctx.user != frappe.session.user:
@@ -232,7 +279,16 @@ def vehicle_movements(ctx):
     totals = {}
     for sku, qty in posted.values():
         totals[sku] = totals.get(sku, 0) + qty
-    return dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
+    # A sale is already deducted locally. Include its ERPNext cancellation in
+    # the same cumulative snapshot so a second refresh cannot restore it twice.
+    cancelled = set()
+    for event, sku, qty in reversed_sales(ctx, day.name):
+        cancelled.add(event)
+        totals[sku] = totals.get(sku, 0) + qty
+    result = dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
+    if cancelled:
+        result["cancelledSales"] = sorted(cancelled)
+    return result
 
 
 def _warehouse(settings, vehicle, condition):
