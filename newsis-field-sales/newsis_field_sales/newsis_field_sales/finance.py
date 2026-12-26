@@ -290,6 +290,64 @@ def order(ctx, p, record):
     return doc.name
 
 
+def _vehicle_valuation(ctx, record, items, shortages):
+    """Permit a missing cost only for an explicitly authorised saved upload."""
+    from time import time
+
+    import erpnext
+    from erpnext.stock.stock_ledger import get_valuation_rate, is_negative_stock_allowed
+    from . import recovery, sales_approval
+
+    company = ctx.settings.company
+    if not erpnext.is_perpetual_inventory_enabled(company):
+        return
+    for shortage in shortages:
+        sku = shortage["sku"]
+        if not is_negative_stock_allowed(item_code=sku):
+            continue  # ERPNext will enforce its normal negative-stock restriction.
+        rate = get_valuation_rate(
+            sku,
+            ctx.warehouse,
+            "Sales Invoice",
+            None,
+            company=company,
+            currency="LKR",
+            raise_error_if_no_rate=False,
+        )
+        if rate is not None:  # Includes a genuine zero-cost stock ledger entry.
+            continue
+        # recovery.deliver has locked and verified the exact event before dispatch.
+        # The backup is consumed atomically with the invoice and payment.
+        grant = frappe.conf.get("field_sales_zero_valuation")
+        fingerprint = frappe.db.get_value(
+            recovery.UPLOAD,
+            dict(
+                name=record.name,
+                agent=ctx.user,
+                device=ctx.device,
+                state=["in", ["Saved", "Approved"]],
+            ),
+            "fingerprint",
+        )
+        consistent(
+            fingerprint
+            and isinstance(grant, dict)
+            and grant.get("fingerprint") == fingerprint
+            and grant.get("company") == company
+            and grant.get("warehouse") == ctx.warehouse
+            and grant.get("agent") == ctx.user
+            and grant.get("sku") == sku
+            and type(grant.get("expires")) is int
+            and time() < grant["expires"],
+            f"Missing vehicle valuation for {sku}. Ask accounts to set the item cost "
+            "before approving a retry of the original sale.",
+        )
+        for item in items:
+            if item["item_code"] == sku:
+                item["allow_zero_valuation_rate"] = 1
+        sales_approval.audit(record, zeroValuation=sku)
+
+
 def sale(ctx, p, record):
     from erpnext.stock.stock_ledger import NegativeStockError
     from frappe.utils import add_days, getdate
@@ -308,6 +366,7 @@ def sale(ctx, p, record):
             "Replenish vehicle stock before retrying.",
         )
         review.audit(record, negativeStock=shortages)
+        _vehicle_valuation(ctx, record, items, shortages)
     offset = 0
     if "returnCredit" in p:
         note = p["returnCredit"]
