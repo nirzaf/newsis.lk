@@ -436,6 +436,10 @@ def sync_order(o, returns):
         {"lines": mapping},
     )
     movements(so, o, returns, mapping)
+    if not prior and "newsis_field_sales" in frappe.get_installed_apps():
+        from newsis_field_sales.customer_sms import website_order
+
+        website_order(so, address.get("phone"), o.get("display_id"))
 
 
 def movements(so, o, returns, mapping):
