@@ -16,6 +16,12 @@ Use [the approved rules and four-role pilot](requirements/BUSINESS_RULES.md) for
 6. Open **Visits → Visit locations** for a relative plot of filtered coordinates. Opening a pin shares those coordinates with Google Maps. **Spreadsheet** exports filtered rows as OpenDocument with numeric LKR amounts. Protect any exports as company data.
 
 
+## Customer outlet in ERPNext
+
+Open **Customer → select a customer → Overview** after the registration syncs. The **Field Sales outlet** card shows the shop photo and GPS coordinates when available. Select the photo to enlarge it. **Open in Google Maps** shares only the coordinates with Google when selected.
+
+The card requires read access to the customer and its **Field Route Stop**. The photo also requires access to the private file. The card uses the original records, so existing registrations are covered and expired evidence disappears on refresh. A missing photo or location does not hide the other. Visit photos and staff selfies stay separate.
+
 ## Choose a workspace
 
 [Production](https://sales.newsis.lk) uses individual ERPNext credentials. Never share an Administrator account with a salesperson. [Training](https://saledemo.newsis.lk) has separate logins, records and browser storage. A new browser origin requires a fresh sign-in and may need device approval. Use the matching training APK for the printer layouts. Earlier builds target the retired training address.

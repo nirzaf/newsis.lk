@@ -7,7 +7,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from newsis_field_sales import approvals, attendance, pilot
+from newsis_field_sales import approvals, attendance, customer_overview, pilot
 from newsis_field_sales.access import insert
 from newsis_field_sales.api import v1
 from . import test_route
@@ -243,8 +243,10 @@ class TestRetention(IntegrationTestCase):
         stop = frappe.db.get_value(attendance.STOP, {"customer": customer})
         self.age(key)
         self.age(visit_id)
+        self.assertIn("photo", customer_overview.outlet(customer))
         frappe.db.set_value(attendance.STOP, stop, "address", "Updated street")
         attendance.expire_evidence()
+        self.assertEqual(customer_overview.outlet(customer), {})
         for dt, name in ((attendance.STOP, stop), (attendance.VISIT, visit)):
             self.assertEqual(
                 tuple(frappe.db.get_value(dt, name, ["lat", "lng"])), (0, 0)

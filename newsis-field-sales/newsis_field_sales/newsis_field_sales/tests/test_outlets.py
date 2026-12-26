@@ -1,11 +1,13 @@
 """Only run on the disposable, seeded sales-test.local site."""
 
+import base64
 import json
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from newsis_field_sales import customer_overview, pilot
 from newsis_field_sales.api import v1
 from . import test_route
 
@@ -29,6 +31,51 @@ class TestOutlets(IntegrationTestCase):
         self.route.send(
             "checkin", dict(stock=self.route.stock, **test_route.evidence())
         )
+
+    def test_customer_overview_reads_only_the_registered_outlet(self):
+        _, customer = self.route.send(
+            "customer",
+            dict(
+                name="Overview sample",
+                contactName="Owner",
+                address="Training street",
+                town="Kandy",
+                category="Store",
+                channel="Retail",
+                phone="0810007154",
+                **test_route.evidence(),
+            ),
+        )
+        # Reading a customer alone does not confer private route-stop access.
+        frappe.get_doc("Customer", customer).check_permission("read")
+        self.assertRaises(frappe.PermissionError, customer_overview.outlet, customer)
+        frappe.set_user("Guest")
+        self.assertRaises(frappe.PermissionError, customer_overview.outlet, customer)
+        frappe.set_user("Administrator")
+        self.assertIn(
+            "public/js/customer_overview.js", frappe.get_hooks("doctype_js")["Customer"]
+        )
+        stop = frappe.db.get_value("Field Route Stop", {"customer": customer})
+        file = frappe.get_doc(
+            "File",
+            {"attached_to_doctype": "Field Route Stop", "attached_to_name": stop},
+        )
+        photo = (
+            "data:image/jpeg;base64," + base64.b64encode(file.get_content()).decode()
+        )
+        self.assertEqual(
+            customer_overview.outlet(customer),
+            {"location": [7.29, 80.63], "photo": photo},
+        )
+        self.assertNotIn("photo", customer_overview.outlet(self.route.customer))
+        frappe.db.set_value("Field Route Stop", stop, {"lat": 0, "lng": 0})
+        self.assertEqual(customer_overview.outlet(customer), {"photo": photo})
+        frappe.db.set_value("Field Route Stop", stop, {"lat": 7.25, "lng": 80.59})
+        frappe.db.set_value("File", file.name, "file_name", "other.jpg")
+        self.assertEqual(
+            customer_overview.outlet(customer), {"location": [7.25, 80.59]}
+        )
+        frappe.set_user(pilot.REP_USER)
 
     def test_approval_holds_outlet_off_route_until_enabled(self):
         self.options["outletApproval"] = True
