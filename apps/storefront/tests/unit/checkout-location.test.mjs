@@ -70,3 +70,16 @@ test("legacy and separate addresses keep their city, province and metadata", () 
   assert.equal(cartAddress({ country_code: "gb", city: "London" }, shipping).metadata.district, undefined)
   assert.equal(old.metadata.district, undefined)
 })
+
+test("supplementary localities stay searchable without inventing postcodes", () => {
+  const { districts, provinceFor, searchCities, savedDistrict } = locations
+  assert.equal(provinceFor("Jaffna"), "Northern")
+  assert.equal(provinceFor("Colombo"), "Western")
+  assert.equal(provinceFor(""), "")
+  assert.equal(new Set(districts.map(provinceFor)).size, 9)
+  assert.deepEqual(searchCities("Jaffna", "Nallur")[0], ["Nallur", ""])
+  assert.equal(searchCities("Gampaha", "Nallur").length, 0)
+  assert.equal(locations.unlistedTown("Nallur"), "")
+  assert.equal(savedDistrict({ country_code: "lk", city: "Nallur", postal_code: "40000" }), "Jaffna")
+  assert.deepEqual(searchCities("Colombo", "Malabe").map(row => row[1]), ["10115"])
+})

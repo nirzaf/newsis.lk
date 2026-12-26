@@ -24,6 +24,7 @@ import { calculate } from "../../../packages/engine";
 import {
 	observations,
 	OutletChoice,
+	OutletLocation,
 	OutletLookup,
 	VisitObservations,
 	VisitSummary,
@@ -827,12 +828,12 @@ export function Register() {
 	const [fix, setFix] = useState<Fix>();
 	const [duplicate, setDuplicate] = useState(false);
 	const [reason, setReason] = useState("");
+	const [location, setLocation] = useState({ district: "", town: "" });
 	const form = useForm({
 		defaultValues: {
 			name: "",
 			address: "",
 			address2: "",
-			town: "",
 			category: "",
 			channel: "",
 			phone: "",
@@ -849,7 +850,6 @@ export function Register() {
 					name,
 					address,
 					address2,
-					town,
 					category,
 					channel,
 					phone,
@@ -887,7 +887,7 @@ export function Register() {
 					contactName: contactName.trim(),
 					address: address.trim(),
 					...(address2.trim() ? { address2: address2.trim() } : {}),
-					...(town ? { town } : {}),
+					...location,
 					...(category ? { category } : {}),
 					...(channel ? { channel } : {}),
 					...fix,
@@ -989,9 +989,9 @@ export function Register() {
 							)}
 						</form.Field>
 					))}
+					<OutletLocation onChange={setLocation} />
 					{(
 						[
-							["town", "Town", state.policy?.towns],
 							["category", "Category", state.policy?.categories],
 							["channel", "Channel", state.policy?.channels],
 						] as const
@@ -1071,8 +1071,8 @@ export function Register() {
 					</label>
 				)}
 				<Submit
-					disabled={!fix || !photo}
-					needs={[!photo && "shop photo", !fix && "GPS location"]}
+					disabled={!fix || !photo || !location.town}
+					needs={[!location.town && "district and city", !photo && "shop photo", !fix && "GPS location"]}
 				>
 					{state.policy?.outletApproval || (duplicate && reason.trim())
 						? "Request outlet approval"

@@ -1,5 +1,5 @@
 import CheckoutCity from "@/components/checkout-city"
-import { districts } from "@/lib/utils/checkout-location"
+import { districts, provinceFor } from "@/lib/utils/checkout-location"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -212,7 +212,7 @@ const AddressForm = ({
               value={addressFormData.district || ""}
               onChange={event => {
                 const district = event.target.value
-                setAddressFormData(prev => ({ ...prev, district, city: "", postal_code: "" }))
+                setAddressFormData(prev => ({ ...prev, district, province: provinceFor(district), city: "", postal_code: "" }))
               }}
             >
               <option disabled value="">Select district</option>

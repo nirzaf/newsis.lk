@@ -1,0 +1,304 @@
+{
+  "Ampara": {
+    "province": "Eastern",
+    "towns": []
+  },
+  "Anuradhapura": {
+    "province": "North Central",
+    "towns": [
+      "Bulnewa"
+    ]
+  },
+  "Badulla": {
+    "province": "Uva",
+    "towns": []
+  },
+  "Batticaloa": {
+    "province": "Eastern",
+    "towns": []
+  },
+  "Colombo": {
+    "province": "Western",
+    "towns": [
+      "Aluth Mawatha Road",
+      "Anderson Plats",
+      "Angampitiya",
+      "Angulana",
+      "Arawwala West",
+      "Armour Street",
+      "Arukwathupura",
+      "Baseline Road",
+      "Beddagana",
+      "Bokundara",
+      "Colombo General Hospital",
+      "Colombo Kachcheri",
+      "Colombo Labour Sec",
+      "Colombo Secretariant",
+      "Dampe",
+      "Egodauyana North",
+      "Egodauyana South",
+      "Galawilawaththa",
+      "Gem & Jewelry",
+      "Godagama Junction",
+      "Gorakapitiya",
+      "Gothami Road",
+      "Gurulana",
+      "Homagama Town",
+      "Indibedda",
+      "Isurupaya",
+      "Jayawardhenegama",
+      "Kahathuduwa",
+      "Kalapaluwawa",
+      "Kaldemulla",
+      "Kandanapitiya",
+      "Katubedda",
+      "Katuwawala",
+      "Keppetipola Mawatha",
+      "Kesbewa",
+      "Kirulapone",
+      "Kohuwala",
+      "Kopiyawatta",
+      "Koralawella",
+      "Kottawa North",
+      "Laksapatiya",
+      "Liyanwala",
+      "Lunawa",
+      "Madiwela",
+      "Magammana-Dolekade",
+      "Malagala",
+      "Malapalla",
+      "Maligakanda",
+      "Maligawatta",
+      "Meepe Junction",
+      "Melle Street",
+      "Miraniya Street",
+      "Mirihana",
+      "Mirihana North",
+      "Moratumulla",
+      "Mutwal South",
+      "Nagalagam Street",
+      "Narahenpita",
+      "National Museum of Colombo",
+      "Nawala",
+      "Nawala-Koswatte",
+      "Nawinna",
+      "Obeysekarapura",
+      "Oruwala",
+      "Pamunuwa-Patiragoda",
+      "Panagoda",
+      "Panagoda Army Camp",
+      "Panchikawatte",
+      "Parliament of Sri Lanka",
+      "Pelenwatta",
+      "Pepiliyana",
+      "Pettah Bus Stand",
+      "Pinnawala-Waga",
+      "Polhengoda",
+      "Poregedara",
+      "Ratmalana North",
+      "Rawathawatta",
+      "Rifel Street",
+      "Rukmale-Pannipitiya",
+      "Sarasavipaya",
+      "Sethsiripaya",
+      "Sirimal Uyana",
+      "Sri Perakumpura",
+      "St. Anthony's",
+      "Sudanapura",
+      "Talangama North",
+      "Talangama South",
+      "Torington Square",
+      "Udahamulla",
+      "Udugamkanda",
+      "University of Colombo",
+      "Vidyodaya University",
+      "Wanathamulla",
+      "Wasala Road",
+      "Willorawatta",
+      "Wolfendal Street"
+    ]
+  },
+  "Galle": {
+    "province": "Southern",
+    "towns": []
+  },
+  "Gampaha": {
+    "province": "Western",
+    "towns": []
+  },
+  "Hambantota": {
+    "province": "Southern",
+    "towns": []
+  },
+  "Jaffna": {
+    "province": "Northern",
+    "towns": [
+      "Araly",
+      "Chundikuli",
+      "Gurunagar",
+      "Mahiyampathy",
+      "Nagendramadam",
+      "Nallur",
+      "Sangarathai",
+      "Sivankovilady",
+      "Thirunelvely",
+      "Vannarponnai"
+    ]
+  },
+  "Kalutara": {
+    "province": "Western",
+    "towns": []
+  },
+  "Kandy": {
+    "province": "Central",
+    "towns": [
+      "Kengalla"
+    ]
+  },
+  "Kegalle": {
+    "province": "Sabaragamuwa",
+    "towns": []
+  },
+  "Kilinochchi": {
+    "province": "Northern",
+    "towns": [
+      "Ambalnagar",
+      "Cheddiyakurichchi",
+      "Chempiyanpattu",
+      "Chundikulam",
+      "Elephant Pass",
+      "Iyyakachchi",
+      "Kalmadunagar",
+      "Karachchi",
+      "Karadipokku",
+      "Kilay",
+      "Kunchuparanthan",
+      "Muhamalai",
+      "Sivanagar",
+      "Skanthapuram",
+      "Soranpattu",
+      "Thirunagar",
+      "Thiruvaiaru",
+      "Vannerikkulam"
+    ]
+  },
+  "Kurunegala": {
+    "province": "North Western",
+    "towns": []
+  },
+  "Mannar": {
+    "province": "Northern",
+    "towns": [
+      "Aandankulam",
+      "Athimottai",
+      "Illuppaikadavai",
+      "Karisal",
+      "Kokkupadayan",
+      "Madhu Church",
+      "Madhu Road",
+      "Mullikulam",
+      "Pallimunai",
+      "Pandaraveli",
+      "Pappamoddai",
+      "Parappankandal",
+      "Parappukadanthan",
+      "Periyakunchikulam",
+      "Periyamadhu",
+      "Periyapandivirichchan",
+      "Potkerny",
+      "Puthuveli",
+      "Sooriyakaddaikadhu",
+      "Thalaimannar",
+      "Thalaimannar Pier",
+      "Thalaimannar West",
+      "Thalvupadu",
+      "Thiruketheeswaram",
+      "Uyilankulam",
+      "Uyirtharasankulam",
+      "Veppankulam",
+      "Vidataltivu"
+    ]
+  },
+  "Matale": {
+    "province": "Central",
+    "towns": []
+  },
+  "Matara": {
+    "province": "Southern",
+    "towns": []
+  },
+  "Monaragala": {
+    "province": "Uva",
+    "towns": []
+  },
+  "Mullaitivu": {
+    "province": "Northern",
+    "towns": [
+      "Ampalavanpokkanai",
+      "Ananthapuram",
+      "Karuppaddamurippu",
+      "Kokkuthuoduvai",
+      "Kumulamunai",
+      "Murukandy",
+      "Visvamadukulam"
+    ]
+  },
+  "Nuwara Eliya": {
+    "province": "Central",
+    "towns": [
+      "Dagampitiya",
+      "Ginigathena",
+      "Hapugasthalawa",
+      "Nayapana Janapadaya"
+    ]
+  },
+  "Polonnaruwa": {
+    "province": "North Central",
+    "towns": []
+  },
+  "Puttalam": {
+    "province": "North Western",
+    "towns": []
+  },
+  "Ratnapura": {
+    "province": "Sabaragamuwa",
+    "towns": [
+      "Ekamutugama"
+    ]
+  },
+  "Trincomalee": {
+    "province": "Eastern",
+    "towns": []
+  },
+  "Vavuniya": {
+    "province": "Northern",
+    "towns": [
+      "Alagalla",
+      "Andiyapuliyankulam",
+      "Asikulam",
+      "Chemamadukulam",
+      "Iranai lluppaikulam",
+      "Iratta Periyakulama",
+      "Kalmadhu",
+      "Kannaddi",
+      "Kela Bogaswewa",
+      "Kovilkulam",
+      "Madukanda",
+      "Maradammaduwa",
+      "Maruthodai",
+      "Mathavuvaithakulam",
+      "Nainamadu",
+      "Nelukkulam",
+      "Nochchimoddai",
+      "Pavakkulama Unit 1",
+      "Pavakkulama Unit 2",
+      "Periya Ulukkulama",
+      "Periyathambanai",
+      "Poovarasankulam",
+      "Sathirikulankulam",
+      "Sinnasippikulam",
+      "Thandikulam",
+      "Vaarikkuttiyoor"
+    ]
+  }
+}

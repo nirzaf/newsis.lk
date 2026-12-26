@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { citiesFor, districts } from '../../../packages/locations'
 import type { Customer, Payloads } from '../../../packages/contracts'
 import type { Policy } from '../../../packages/policy'
 import { cents, Find, money, Row, useDesk } from './desk'
@@ -39,30 +40,87 @@ export function OutletChoice({
   value: string
   change: (value: string) => void
 }) {
-  const [query, setQuery] = useState('')
   if (!options?.length) return null
-  const filtered = options.filter((s) => s.toLowerCase().includes(query.trim().toLowerCase()))
+  return (
+    <label>
+      {label}
+      <select required value={value} onChange={(e) => change(e.target.value)}>
+        <option value="">Choose {label.toLowerCase()}</option>
+        {options.map((s) => (
+          <option key={s}>{s}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function OutletLocation({
+  onChange,
+}: {
+  onChange?: (value: { district: string; town: string }) => void
+}) {
+  const { state } = useDesk()
+  const [district, setDistrict] = useState('')
+  const [query, search] = useState('')
+  const [city, select] = useState('')
+  const term = query.trim().toLowerCase()
+  const options = citiesFor(district, state.policy?.towns)
+  const filtered = options.filter((row) => row.some((label) => label.toLowerCase().includes(term)))
   return (
     <>
-      {label === 'Town' && (
+      <label>
+        District
+        <select
+          name="district"
+          value={district}
+          required
+          onChange={(e) => {
+            onChange?.({ district: e.target.value, town: '' })
+            setDistrict(e.target.value)
+            search('')
+            select('')
+          }}
+        >
+          <option value="">Choose district</option>
+          {districts.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      {district && (
         <Find
-          label="Search towns"
+          label="Search city or postcode"
           value={query}
           change={(text) => {
-            setQuery(text)
-            change('')
+            onChange?.({ district, town: '' })
+            search(text)
+            select('')
           }}
         />
       )}
       <label>
-        {label}
-        <select required value={value} onChange={(e) => change(e.target.value)}>
-          <option value="">{filtered.length ? `Choose ${label.toLowerCase()}` : 'No matches'}</option>
-          {filtered.map((s) => (
-            <option key={s}>{s}</option>
+        City
+        <select
+          name="town"
+          required
+          value={city}
+          onChange={(e) => {
+            select(e.target.value)
+            onChange?.({ district, town: e.target.value })
+          }}
+          disabled={!district}
+        >
+          <option value="">
+            {!district ? 'Choose district first' : filtered.length ? 'Choose city' : 'No matches'}
+          </option>
+          {filtered.map(([name]) => (
+            <option key={name}>{name}</option>
           ))}
         </select>
       </label>
+      {district && !options.length && (
+        <small role="status">No approved cities in this district. Check with your manager.</small>
+      )}
     </>
   )
 }
@@ -232,7 +290,14 @@ export function OutletActions({ customer }: { customer?: Customer }) {
               request: kind,
               target: customer?.id ?? read('target'),
               reason: read('reason'),
-              ...(customer ? { changes: { [field]: read('value') } } : {}),
+              ...(customer
+                ? {
+                    changes:
+                      field === 'address'
+                        ? { address: read('value'), district: read('district'), town: read('town') }
+                        : { [field]: read('value') },
+                  }
+                : {}),
             })
             done('Request saved. Sync to send it for approval and refresh after review.', 'Customers')
           })
@@ -260,6 +325,7 @@ export function OutletActions({ customer }: { customer?: Customer }) {
                 required
               />
             </label>
+            {field === 'address' && <OutletLocation />}
           </>
         ) : (
           <>

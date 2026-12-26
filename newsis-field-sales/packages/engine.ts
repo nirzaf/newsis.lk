@@ -1,3 +1,4 @@
+import { validLocation } from './locations'
 import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
 import { businessDay, creditCheck, grant, needsDiscount, overdue } from './sale-rules'
@@ -367,6 +368,8 @@ export function apply(s: State, e: FieldEvent): State {
           name: field.optional(),
           contactName: field.optional(),
           address: field.optional(),
+          district: field.optional(),
+          town: field.optional(),
           phone: field.refine((value) => outletPhone.test(value.replace(/[ -]/g, ''))).optional(),
           mobile: field
             .refine((value) => /^(?:0|(?:\+|00)?94)7\d{8}$/.test(value.replace(/[ -]/g, '')))
@@ -388,6 +391,12 @@ export function apply(s: State, e: FieldEvent): State {
         )
         if (p.request === 'customer_change') {
           customer(p.target)
+          if (p.changes?.district !== undefined || p.changes?.town !== undefined) {
+            requireRule(
+              p.changes.address && validLocation(p.changes.district, p.changes.town, s.policy?.towns),
+              'Choose the district and city for this address.',
+            )
+          }
           requireRule(p.changes && Object.values(p.changes).some(Boolean), 'Add a change for review.')
         } else {
           requireRule(!p.changes, 'Customer changes require a separate request.')
@@ -411,6 +420,7 @@ export function apply(s: State, e: FieldEvent): State {
         name: field,
         address: field,
         address2: field.optional(),
+        district: field.optional(),
         town: field.optional(),
         category: field.optional(),
         channel: field.optional(),
@@ -437,6 +447,10 @@ export function apply(s: State, e: FieldEvent): State {
         ['category', s.policy?.categories],
         ['channel', s.policy?.channels],
       ] as const) {
+        if (key === 'town' && p.district !== undefined) {
+          requireRule(validLocation(p.district, p.town, list), 'Choose a city in the selected district.')
+          continue
+        }
         requireRule(
           list?.length ? list.includes(p[key] ?? '') : p[key] === undefined,
           `Choose a valid outlet ${key} from the downloaded list.`,

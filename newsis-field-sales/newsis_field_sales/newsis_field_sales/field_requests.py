@@ -7,6 +7,7 @@ import re
 import frappe
 from frappe.utils.password import get_encryption_key
 
+from . import locations
 from .access import (
     assigned_routes,
     authorized,
@@ -80,9 +81,14 @@ def _changes(values: dict):
 
     require(isinstance(values, dict) and bool(values))
     require(
-        values.keys() <= {"name", "contactName", "phone", "address", "mobile", "email"}
+        values.keys() <= {"name", "contactName", "phone", "address", "mobile", "email", "district", "town"}
     )
     cleaned = {key: text(value) for key, value in values.items()}
+    if cleaned.keys() & {"town", "district"}:
+        from .policy import choices
+
+        require("address" in cleaned, "Include the street address")
+        locations.validate(cleaned.get("district"), cleaned.get("town"), choices("towns"))
     for key in ("phone", "mobile"):
         if key in cleaned:
             cleaned[key] = _phone(cleaned[key], mobile=key == "mobile")
@@ -127,7 +133,7 @@ def submit(ctx, p: dict, record) -> str:
         updates = _changes(p.get("changes"))
         data.update(changes=updates, revision=revision(shop))
         summary = ", ".join(
-            f"{k} → {v if k in ('name', 'address') else '•••' + v[-3:]}"
+            f"{k} → {v if k in ('name', 'address', 'district', 'town') else '•••' + v[-3:]}"
             for k, v in updates.items()
         )
         reason = f"{summary[:450]} · {reason}"
@@ -205,7 +211,7 @@ def _apply_customer_fields(shop, **fields):
     the reviewer's account. A manager has no general write grant on those
     documents. Keep the approved update confined to the fields below.
     """
-    require(fields.keys() <= {"disabled", "customer_name", "customer_primary_contact"})
+    require(fields.keys() <= {"disabled", "customer_name", "customer_primary_contact", "customer_primary_address"})
     if all(shop.get(key) == value for key, value in fields.items()):
         return
     shop.load_doc_before_save()
@@ -221,16 +227,39 @@ def _apply_changes(shop, data):
     )
     updates = _changes(data["changes"])
     _contact(shop, updates)
-    if "address" in updates and shop.customer_primary_address:
+    primary_address = shop.customer_primary_address
+    if "address" in updates and primary_address:
         address = _linked("Address", shop.customer_primary_address, shop.name)
         address.address_line1 = updates["address"]
+        if "district" in updates:
+            require(address.country == "Sri Lanka", "Review the country in ERPNext")
+            if address.city != updates["town"] or address.county != updates["district"]:
+                address.pincode = ""
+            address.city = updates["town"]
+            address.county = updates["district"]
+            address.state = locations.directory()[address.county]["province"]
         address.save(ignore_permissions=True)
+    elif "district" in updates:
+        address = insert(
+            "Address",
+            address_title=shop.customer_name,
+            address_type="Billing",
+            address_line1=updates["address"],
+            city=updates["town"],
+            county=updates["district"],
+            state=locations.directory()[updates["district"]]["province"],
+            country="Sri Lanka",
+            is_primary_address=1,
+            links=[dict(link_doctype="Customer", link_name=shop.name)],
+        )
+        primary_address = address.name
     primary = shop.customer_primary_contact
     # Contact and Address controllers may have refreshed the customer.
     shop.reload()
     _apply_customer_fields(
         shop,
         customer_primary_contact=primary,
+        customer_primary_address=primary_address,
         customer_name=updates.get("name", shop.customer_name),
     )
     for name in frappe.get_all(
@@ -244,6 +273,8 @@ def _apply_changes(shop, data):
         ):
             if key in updates:
                 stop.set(field, updates[key])
+        if "district" in updates:
+            stop.address = ", ".join(v for v in (address.address_line1, address.address_line2, address.city) if v)
         stop.save(ignore_permissions=True)
 
 

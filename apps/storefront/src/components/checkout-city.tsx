@@ -98,7 +98,7 @@ export default function CheckoutCity({ id, district, city, onSelect }: CityProps
               const [name, code, alias] = row
               return (
                 <li
-                  key={code}
+                  key={code || name}
                   id={listId + index}
                   role="option"
                   aria-selected={name === city}
@@ -111,7 +111,7 @@ export default function CheckoutCity({ id, district, city, onSelect }: CityProps
                   ) : (
                     <>
                       <span>{name}{name.startsWith("Colombo ") && alias ? " · " + alias : ""}</span>
-                      <small>{code}</small>
+                      <small>{code || "Enter postcode"}</small>
                     </>
                   )}
                 </li>
