@@ -3,9 +3,9 @@ import { sdk } from "@/lib/utils/sdk"
 import { useLogin, useRegister } from "@/lib/hooks/use-customer"
 import { useNavigate, useParams } from "@tanstack/react-router"
 
-export function Auth() {
+export function Auth({ register = false }: { register?: boolean }) {
   const [forgot, setForgot] = useState(false)
-  const [isLogin, setIsLogin] = useState(true)
+  const [isLogin, setIsLogin] = useState(!register)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [firstName, setFirstName] = useState("")
@@ -17,7 +17,21 @@ export function Auth() {
   const loginMutation = useLogin()
   const registerMutation = useRegister()
 
-  if (forgot) return <Recovery onBack={() => setForgot(false)} />
+  if (forgot) {
+    return (
+      <Recovery
+        initialEmail={email}
+        onBack={() => setForgot(false)}
+        onRegister={(address) => {
+          setEmail(address)
+          setPassword("")
+          setError("")
+          setIsLogin(false)
+          setForgot(false)
+        }}
+      />
+    )
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,7 +48,7 @@ export function Auth() {
           last_name: lastName,
         })
       }
-      navigate({ to: "/$countryCode/account", params: { countryCode: countryCode || "de" } })
+      navigate({ to: "/$countryCode/account", params: { countryCode: countryCode || "lk" } })
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Authentication failed. Please try again."
       setError(message)
@@ -103,6 +117,7 @@ export function Auth() {
             <input
               id="email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -121,6 +136,7 @@ export function Auth() {
             <input
               id="password"
               type="password"
+              autoComplete={isLogin ? "current-password" : "new-password"}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -149,18 +165,31 @@ export function Auth() {
           </button>
         </form>
 
-        {isLogin && <button type="button" className="block mx-auto mt-5 underline" onClick={()=>setForgot(true)}>Forgot password?</button>}
+        {isLogin && (
+          <button
+            type="button"
+            className="block mx-auto mt-5 underline"
+            onClick={() => {
+              setPassword("")
+              setError("")
+              setForgot(true)
+            }}
+          >
+            Forgot password?
+          </button>
+        )}
         <div className="mt-6 text-center">
           <button
             type="button"
             onClick={() => {
+              setPassword("")
               setIsLogin(!isLogin)
               setError("")
             }}
             className="text-neutral-600 hover:text-neutral-900 text-sm"
           >
             {isLogin
-              ? "Don't have an account? Register"
+              ? "New here or checked out as a guest? Create an account"
               : "Already have an account? Login"}
           </button>
         </div>
@@ -181,18 +210,31 @@ export function useRecoveryToken() {
   return token
 }
 
-export function Recovery({token, onBack}: {token?: string; onBack: () => void}) {
-  const [busy,setBusy] = useState(false)
-  const [done,setDone] = useState(false)
-  const [error,setError] = useState(false)
+type RecoveryProps = {
+  token?: string
+  initialEmail?: string
+  onBack: () => void
+  onRegister?: (email: string) => void
+}
+
+export function Recovery({ token, initialEmail = "", onBack, onRegister }: RecoveryProps) {
+  const [email, setEmail] = useState(initialEmail)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState(false)
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy) return
     const value = String(new FormData(e.currentTarget).get("value"))
     setBusy(true)
     setError(false)
     try {
-      if (token) await sdk.auth.updateProvider("customer","emailpass",{password:value},token)
-      else await sdk.auth.resetPassword("customer","emailpass",{identifier:value.trim()})
+      if (token) {
+        await sdk.auth.updateProvider("customer", "emailpass", { password: value }, token)
+      } else {
+        await sdk.auth.resetPassword("customer", "emailpass", { identifier: email.trim() })
+      }
       setDone(true)
     } catch {
       setError(true)
@@ -200,17 +242,50 @@ export function Recovery({token, onBack}: {token?: string; onBack: () => void}) 
       setBusy(false)
     }
   }
-  return <section className="mx-auto max-w-md pt-36 pb-20 px-4">
-    <h1 className="mb-6">Reset password</h1>
-    {done ? <p role="status">{token ? "Your password has been updated." : "If an account exists, a reset link will arrive by email."}</p> :
-      <form className="account-form grid gap-4" onSubmit={submit}>
-        <label>{token ? "New password" : "Email address"}
-          <input className="mt-2 border w-full p-3" name="value" required minLength={token ? 8 : undefined}
-            type={token ? "password" : "email"} autoComplete={token ? "new-password" : "email"}/>
-        </label>
-        {error && <p role="alert">{token ? "This link may have expired. Request a new link." : "Unable to submit. Please try again later."}</p>}
-        <button disabled={busy} className="bg-neutral-900 text-white py-3">{token ? "Update password" : "Send reset link"}</button>
-      </form>}
-    <button className="mt-5 underline" onClick={onBack}>Back to account</button>
-  </section>
+
+  return (
+    <section className="mx-auto max-w-md pt-36 pb-20 px-4">
+      <h1 className="mb-6">{token ? "Choose a new password" : "Reset password"}</h1>
+      {done ? (
+        <p role="status">
+          {token
+            ? "Your password has been updated."
+            : "If this email has a Newsis login, check your inbox and spam folder. Only the newest reset link will work."}
+        </p>
+      ) : (
+        <form className="account-form grid gap-4" onSubmit={submit}>
+          <label>
+            {token ? "New password" : "Email address"}
+            {token ? (
+              <input className="mt-2 border w-full p-3" name="value" required minLength={8}
+                type="password" autoComplete="new-password" />
+            ) : (
+              <input className="mt-2 border w-full p-3" name="value" required type="email"
+                autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} />
+            )}
+          </label>
+          {error && (
+            <p role="alert">
+              {token ? "This link may have expired. Request a new link." : "Unable to submit. Please try again later."}
+            </p>
+          )}
+          <button disabled={busy} className="bg-neutral-900 text-white py-3">
+            {busy ? "Please wait…" : token ? "Update password" : "Send reset link"}
+          </button>
+        </form>
+      )}
+      {!token && onRegister && (
+        <div className="mt-6 border-t border-neutral-200 pt-5">
+          <h2 className="font-semibold">Checked out as a guest?</h2>
+          <p className="mt-1 mb-3 text-sm text-neutral-600">
+            Guest checkout sends order updates without creating a password. Create an account to set your first password.
+          </p>
+          <button disabled={busy} className="underline" onClick={() => onRegister(email.trim())}>
+            Create an account
+          </button>
+        </div>
+      )}
+      <button disabled={busy} className="mt-5 underline" onClick={onBack}>Back to account</button>
+    </section>
+  )
 }

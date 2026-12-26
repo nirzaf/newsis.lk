@@ -3,7 +3,7 @@ import PaymentButton from "@/components/payment-button"
 import PaymentMethodInfo from "@/components/payment-method-info"
 import { Button } from "@/components/ui/button"
 import { Price } from "@/components/ui/price"
-import { getActivePaymentSession, isPaidWithGiftCard } from "@/lib/utils/checkout"
+import { getActivePaymentSession, isManual, isPaidWithGiftCard } from "@/lib/utils/checkout"
 import { HttpTypes } from "@medusajs/types"
 
 interface ReviewStepProps {
@@ -72,8 +72,9 @@ const ReviewStep = ({ cart, onBack }: ReviewStepProps) => {
       </div>
 
       <p className="text-sm text-zinc-600">
-        When you place your order, your payment will be authorized and we'll
-        start processing your order.
+        {isManual(activeSession?.provider_id)
+          ? "Placing this order won’t charge you online. Payment will show as pending until confirmed by NEWSIS."
+          : "When you place your order, your payment will be authorized and we’ll start processing your order."}
       </p>
 
       {/* Action Buttons */}

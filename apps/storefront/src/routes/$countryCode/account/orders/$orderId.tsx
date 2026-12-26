@@ -1,5 +1,6 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { sdk } from "@/lib/utils/sdk"
+import { deliveryStatus, paymentStatus } from "@/lib/utils/order"
 import { formatPrice } from "@/lib/utils/price"
 import { ArrowLeft } from "@medusajs/icons"
 import { HttpTypes } from "@medusajs/types"
@@ -8,26 +9,26 @@ import { sanitize } from "@/lib/utils/sanitize"
 export const Route = createFileRoute("/$countryCode/account/orders/$orderId")({
   component: OrderDetail,
   ssr: false,
-  beforeLoad: async () => {
-    try {
-      const { customer } = await sdk.store.customer.retrieve()
-      if (!customer) {
-        throw redirect({
-          to: "/$countryCode/account",
-          params: { countryCode: "lk" },
-        })
-      }
-    } catch {
+  beforeLoad: async ({ params }) => {
+    const { customer } = await sdk.store.customer.retrieve().catch(() => ({ customer: null }))
+    if (!customer) {
       throw redirect({
         to: "/$countryCode/account",
-        params: { countryCode: "lk" },
+        params: { countryCode: params.countryCode },
       })
     }
+    return { customerId: customer.id }
   },
-  loader: async ({ params }) => {
+  loader: async ({ params, context }) => {
     const { order } = await sdk.store.order.retrieve(params.orderId, {
-      fields: "*items,*items.variant,*items.product,*shipping_address,*billing_address,*fulfillments",
+      fields: "*items,*items.variant,*items.product,*shipping_address,*billing_address,+customer_id,+payment_status,+fulfillment_status",
     })
+    if (order.customer_id !== context.customerId) {
+      throw redirect({
+        to: "/$countryCode/account/orders",
+        params: { countryCode: params.countryCode },
+      })
+    }
     return sanitize({ order })
   },
 })
@@ -40,24 +41,9 @@ function OrderDetail() {
     return new Date(date).toLocaleDateString("en-US", {
       year: "numeric",
       month: "long",
+      timeZone: "Asia/Colombo",
       day: "numeric",
     })
-  }
-
-  const getFulfillmentStatus = () => {
-    if (!order.fulfillments || order.fulfillments.length === 0) {
-      return "Not Fulfilled"
-    }
-
-    const allFulfilled = order.fulfillments.every(
-      (f: HttpTypes.StoreOrderFulfillment) => f.shipped_at || f.delivered_at
-    )
-
-    if (allFulfilled) {
-      return "Fulfilled"
-    }
-
-    return "Partially Fulfilled"
   }
 
   return (
@@ -98,15 +84,15 @@ function OrderDetail() {
             <h3 className="text-sm font-medium text-neutral-600 mb-1">
               Payment Status
             </h3>
-            <p className="text-lg font-semibold capitalize">
-              {order.payment_status}
+            <p className="text-lg font-semibold">
+              {paymentStatus(order)}
             </p>
           </div>
           <div>
             <h3 className="text-sm font-medium text-neutral-600 mb-1">
-              Fulfillment Status
+              Delivery Status
             </h3>
-            <p className="text-lg font-semibold">{getFulfillmentStatus()}</p>
+            <p className="text-lg font-semibold">{deliveryStatus(order)}</p>
           </div>
         </div>
 

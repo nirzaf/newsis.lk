@@ -155,7 +155,7 @@ const StripePaymentButton = ({
         Place Order
       </Button>
       {errorMessage && (
-        <div className="text-red-500 text-sm mt-2">{errorMessage}</div>
+        <div role="alert" className="text-red-700 text-sm mt-2">{errorMessage}</div>
       )}
     </>
   )
@@ -208,7 +208,7 @@ const ManualPaymentButton = ({
         Place Order
       </Button>
       {errorMessage && (
-        <div className="text-red-500 text-sm mt-2">{errorMessage}</div>
+        <div role="alert" className="text-red-700 text-sm mt-2">{errorMessage}</div>
       )}
     </>
   )

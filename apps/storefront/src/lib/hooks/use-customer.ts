@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { removeStoredCart } from "@/lib/utils/cart"
 import { sdk } from "@/lib/utils/sdk"
 import { queryKeys } from "@/lib/utils/query-keys"
 
@@ -35,7 +36,7 @@ export function useLogin() {
       password: string
     }) => {
       const token = await sdk.auth.login("customer", "emailpass", {
-        email,
+        email: email.trim(),
         password,
       })
 
@@ -72,6 +73,8 @@ export function useRegister() {
       first_name?: string
       last_name?: string
     }) => {
+      // Keep the emailpass identity and the new customer record identical.
+      email = email.trim().toLowerCase()
       let token: string
       try {
         token = await sdk.auth.register("customer", "emailpass", {
@@ -109,17 +112,6 @@ export function useRegister() {
         password,
       })
 
-      const cartId = localStorage.getItem("medusa_cart_id")
-      if (cartId) {
-        try {
-          await sdk.store.cart.update(cartId, {
-            email: customer.email
-          })
-        } catch {
-          // Cart association failed silently
-        }
-      }
-
       return customer
     },
     onSuccess: (customer) => {
@@ -138,7 +130,12 @@ export function useLogout() {
     },
     onSuccess: () => {
       queryClient.setQueryData(queryKeys.customer.current(), null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.customer.orders() })
+      // An open cart can contain addresses. Leave it on the server and
+      // detach this browser so the next login cannot inherit it.
+      removeStoredCart()
+      queryClient.removeQueries({ queryKey: queryKeys.cart.all })
+      queryClient.removeQueries({ queryKey: queryKeys.customer.orders() })
+      queryClient.removeQueries({ queryKey: queryKeys.orders.all })
     },
   })
 }

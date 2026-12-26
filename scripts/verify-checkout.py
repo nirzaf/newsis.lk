@@ -34,6 +34,10 @@ with sync_playwright() as pw:
             return route.fulfill(json={"payment_collection":cart["payment_collection"]})
         if path.endswith("/payment-collections"):
             return route.fulfill(json={"payment_collection":cart["payment_collection"]})
+        if path.endswith("/complete"):
+            return route.fulfill(json={"type": "cart", "cart": cart, "error": {
+                "message": "Stock verification is unavailable. Please try again shortly.",
+                "type": "not_allowed", "name": "Error"}})
         if path.endswith("/promotions"):
             cart["promotions"]=[dict(id="promo",code="TEST")] if r.method=="POST" else []
         elif path.endswith("/shipping-methods"):
@@ -102,6 +106,11 @@ with sync_playwright() as pw:
         for width in (1366,390,320):
             p.set_viewport_size({"width":width,"height":850})
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        expect(p.get_by_text("Placing this order won’t charge you online.",exact=False)).to_be_visible()
+        p.get_by_test_id("place-order-button").click()
+        expect(p.get_by_role("alert").filter(has_text="Stock verification is unavailable")).to_be_visible()
+        expect(p.get_by_test_id("place-order-button")).to_be_enabled()
+        assert p.evaluate("localStorage.getItem('medusa_cart')") == "cart_preview"
         p.get_by_text("Edit cart",exact=True).click()
         p.get_by_text("Empty cart",exact=True).click()
         p.get_by_text("Cancel",exact=True).click()
