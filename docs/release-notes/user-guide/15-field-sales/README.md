@@ -4,7 +4,9 @@
 
 Use [training](https://saledemo.newsis.lk) to learn. **Try a sample route** keeps fictional work on the device. **Sign in** connects to the training site. [Production](https://sales.newsis.lk) uses real ERPNext records and requires an authorised ERPNext login. Administrator has full management access. Salespeople need an assigned route and vehicle warehouse. Never share an administrator account.
 
-In production, use Sales Management setup to select ERPNext mappings and assign the salesperson, route, vehicle warehouse and customers. Financial posting stays locked until enabled. Review **Sync issues** before retrying failed work to avoid entering a sale twice.
+Choose a page in the management sidebar. On small screens, use **Open navigation**. The tabs above the records switch between pages in the same group. Your role determines which pages appear.
+
+In production, use **Settings → Sales settings** to select ERPNext mappings and assign the salesperson, route, vehicle warehouse and customers. Financial posting stays locked until enabled. Review **Sync issues** before retrying failed work to avoid entering a sale twice.
 
 ![Training sign-in with the local sample route highlighted](../../assets/field/training.png)
 
@@ -19,7 +21,7 @@ The client-decision update requires a coordinated site upgrade. Earlier screensh
 ## Prepare a route and approve a device
 
 1. A System Manager checks [Field Sales Settings](../17-system-configuration/README.md). Link the seller's user to an active Employee and a non-group Sales Person in the same company. Assign **Field Salesperson** and review native document permissions.
-2. Open **Sales settings and route assignments** in the Sales Management portal. Choose the salesperson, their vehicle and **Existing route**. Select the primary route, tick any additional routes and confirm **Assign route**. To edit, select the salesperson again and choose **Update routes**. Ensure all work has synced and the shift is closed before removing access.
+2. Open **Settings → Sales settings** in the Sales Management portal. Choose the salesperson, their vehicle and **Existing route**. Select the primary route, tick any additional routes and confirm **Assign route**. To edit, select the salesperson again and choose **Update routes**. Ensure all work has synced and the shift is closed before removing access.
 3. Sign in online on the intended device. When approval is requested, give the device identifier to the **Field Sales Manager** through a trusted channel.
 4. The manager opens **Devices**, searches for the seller, opens the pending request and compares the identifier directly with the operator. Choose **Approve** and review the confirmation. Verify **Active** before the seller signs in again.
 5. If there is already an active registration, keep it and use that browser. For an authorised replacement, reconcile pending work first. Verify the old ID, choose **Revoke** on that active registration and review the confirmation. Check **Revoked** before approving the new pending ID. Revocation is permanent for that device ID. Report lost devices immediately for revocation and reconcile from the last acknowledgement.

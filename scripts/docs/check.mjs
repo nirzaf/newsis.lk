@@ -73,7 +73,12 @@ const routes = dir => files(dir, /\.tsx?$/).map(file =>
 const field = 'newsis-field-sales'
 const app = field + '/newsis_field_sales/newsis_field_sales'
 const portal = read('newsis_sidebar/newsis_sidebar/www/newsis.py').split('AREAS = (')[1].split('\n)')[0]
-const dashboard = read(field + '/apps/management/Dashboard.tsx').split('const sections = {')[1].split('}')[0]
+const workspace = read(field + '/apps/management/Workspace.tsx')
+const pages = workspace.match(/export const pages\s*=\s*\{([^}]*)\}/)
+assert(pages, 'Update the handbook checker for the management workspace page registry')
+const tabs = matches(pages[1], /\w+:\s*\[\s*['"]([^'"]+)['"]/g)
+assert(tabs.length && tabs.length === matches(pages[1], /(\w+):/g).length,
+  'Could not read all management workspace labels')
 const matrix = docs.get(join(root, 'coverage.md'))
 const groups = {
   'storefront-route-modules': routes('apps/storefront/src/routes'),
@@ -84,7 +89,7 @@ const groups = {
   ],
   'staff-portal-areas': matches(portal, /\("([^"]+)"/g),
   'field-sales-route-modules': routes(field + '/src/routes'),
-  'dashboard-tabs': matches(dashboard, /:\s*'([^']+)'/g),
+  'dashboard-tabs': tabs,
   'field-sales-methods': Array.from(read(app + '/api/v1.py').matchAll(
     /@frappe\.whitelist\(methods=\["(\w+)"\]\)\s+def (\w+)\(/g), m => m[1] + ' ' + m[2]),
   'field-sales-document-models': files(app + '/field_sales/doctype', /\.json$/).map(p => JSON.parse(read(p)).name),
