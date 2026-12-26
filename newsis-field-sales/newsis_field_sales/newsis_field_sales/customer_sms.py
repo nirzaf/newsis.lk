@@ -382,10 +382,14 @@ def provider_id(data):
 
 
 def delivery_result(data, uid, recipient):
-    if provider_id(data) != uid or (
-        data.get("recipient") and mobile(str(data["recipient"])) != recipient
-    ):
+    if provider_id(data) != uid:
         return {}
+    # Text.lk uses from/to on delivery reports and recipient on send responses.
+    if any(data.get(field, "NEWSIS") != "NEWSIS" for field in ("from", "sender_id")):
+        return {}
+    for field in ("to", "recipient"):
+        if field in data and mobile(str(data[field])) != recipient:
+            return {}
     status = str(data.get("delivery_status") or data.get("status")).strip().lower()
     if status == "delivered":
         return dict(state="Delivered")

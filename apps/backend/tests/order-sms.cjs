@@ -31,7 +31,7 @@ async function test() {
   let last
   global.fetch = async (url, opts) => {
     calls++
-    assert.equal(url, "https://erp.newsis.lk/api/method/newsis_field_sales.order_sms.confirmation")
+    assert.equal(url, "https://portal.newsis.lk/api/method/newsis_field_sales.order_sms.confirmation")
     assert.equal(opts.headers.Authorization, "token test-only")
     assert.equal(opts.redirect, "error")
     last = JSON.parse(opts.body)

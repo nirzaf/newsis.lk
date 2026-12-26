@@ -402,7 +402,23 @@ class TestCustomerSMS(IntegrationTestCase):
             )
         for data in [
             {"uid": "other", "status": "Failed"},
+            {"uid": "test", "status": "Delivered", "to": "0770000001"},
+            {"uid": "test", "status": "Delivered", "from": "Another"},
+            {"uid": "test", "status": "Failed", "sender_id": "Another"},
             {"uid": "test", "status": "Failed", "recipient": "0770000001"},
             {"uid": "test", "status": "Queued"},
         ]:
             self.assertEqual(sms.delivery_result(data, "test", "94770000002"), {})
+        self.assertEqual(
+            sms.delivery_result(
+                {
+                    "uid": "test",
+                    "from": "NEWSIS",
+                    "to": "+94770000002",
+                    "status": "Delivered",
+                },
+                "test",
+                "94770000002",
+            ),
+            {"state": "Delivered"},
+        )

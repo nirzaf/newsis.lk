@@ -18,7 +18,7 @@ const result = z.object({
 export type SmsStatus = z.infer<typeof result>
 export type SmsRequest = { id: string; actor: string; revision?: string }
 
-const method = "https://erp.newsis.lk/api/method/newsis_field_sales.order_sms.confirmation"
+const method = "https://portal.newsis.lk/api/method/newsis_field_sales.order_sms.confirmation"
 
 export async function orderSms(container: MedusaContainer, { id, actor, revision }: SmsRequest): Promise<SmsStatus> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
