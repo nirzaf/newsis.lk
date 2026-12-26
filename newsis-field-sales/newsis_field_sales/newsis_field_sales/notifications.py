@@ -61,8 +61,11 @@ def retry_pending():
 def queue(key, customer, template):
     """Insert inside the voucher transaction so rolled-back sales never send."""
     from .access import insert
+    from .customer_sms import enabled
 
-    if frappe.db.get_single_value("Field Sales Settings", "sms_enabled"):
+    if not enabled() and frappe.db.get_single_value(
+        "Field Sales Settings", "sms_enabled"
+    ):
         insert(
             "Field Sales Notification",
             event_id=key,

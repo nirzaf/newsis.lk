@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>NEWSIS | Invoice PDF</title>
+  <style>
+    body { background:#eff6f4; color:#133a34; font:1rem/1.5 system-ui,sans-serif; margin:0; padding:1rem }
+    main { margin:10vh auto; background:white; border:1px solid #d4e6e2; border-radius:1rem; max-width:23rem; padding:1.5rem }
+    strong { color:#00594e; letter-spacing:.1em }
+    h1 { font-size:1.5rem }
+    button { background:#00594e; color:white; font:inherit; font-weight:600; width:100%; border:0; border-radius:.6rem; min-height:3.2rem }
+    button:disabled { background:#475f5b }
+  </style>
+</head>
+<body>
+<main>
+  <strong>NEWSIS</strong>
+  <h1>Your invoice</h1>
+  <p>This private link expires after 24 hours. Please keep it to yourself.</p>
+  <button type="button">Download invoice PDF</button>
+  <p role="status"></p>
+</main>
+<script>
+  const token = location.hash.slice(1)
+  history.replaceState(null, "", location.pathname)
+  const button = document.querySelector("button")
+  const notice = document.querySelector("[role=status]")
+  function unavailable() {
+    button.disabled = true
+    notice.textContent = "This link is unavailable. Please contact NEWSIS for a copy."
+  }
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) unavailable()
+  button.onclick = async () => {
+    button.disabled = true
+    notice.textContent = "Preparing your invoice…"
+    try {
+      const response = await fetch("/api/method/newsis_field_sales.customer_sms.invoice_pdf", {
+        method: "POST", body: new URLSearchParams({ token }), credentials: "omit", cache: "no-store",
+      })
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf")) return unavailable()
+      const link = document.createElement("a")
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = "NEWSIS-invoice.pdf"
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+      notice.textContent = "Download started."
+      button.disabled = false
+    } catch {
+      notice.textContent = "Could not connect. Try again when you are online."
+      button.disabled = false
+    }
+  }
+</script>
+</body>
+</html>
