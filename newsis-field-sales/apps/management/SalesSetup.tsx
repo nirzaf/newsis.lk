@@ -112,6 +112,7 @@ export function SalesSetup({ session, active }: { session: Session; active: bool
               Maximum discount (%)
               <input
                 type="number"
+                aria-describedby="discount-help"
                 name="discount"
                 min={0}
                 max={100}
@@ -120,6 +121,7 @@ export function SalesSetup({ session, active }: { session: Session; active: bool
                 required
               />
             </label>
+            <small id="discount-help">Zero allows any discount that leaves a positive price. Product limits still apply.</small>
             <label>
               Free issues
               <select name="free" defaultValue={data.free ? '1' : '0'}>

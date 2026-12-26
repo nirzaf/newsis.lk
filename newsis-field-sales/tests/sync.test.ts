@@ -590,3 +590,27 @@ it('Q127 preserves the unsynced queue through offline check-out, restart and ord
   expect(vi.mocked(push).mock.calls.map(([, event]) => event.id)).toEqual(ids)
   expect(latest().queue.every((q) => q.status === 'Synced')).toBe(true)
 })
+
+it('refreshes discount limits and removes a zero-stock web parent without losing the shift or sale', async () => {
+  const { store, latest, sale } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const shift = latest().state.sessionId
+  const old = sample()
+  old.products[0].stock = 17
+  old.products[0].maxDiscountBps = 0
+  old.products.push({ ...old.products[0], sku: 'WEB-PARENT', catalogOnly: true, stock: 0 })
+  vi.mocked(download).mockResolvedValue(old)
+  await store.sync(true)
+  expect(latest().state.products.at(-1)?.sku).toBe('WEB-PARENT')
+  const fresh = sample()
+  fresh.products[0].stock = 17
+  vi.mocked(download).mockResolvedValue(fresh)
+  await store.sync(true)
+  expect(latest().state.sessionId).toBe(shift)
+  expect(latest().state.products.map(p => p.sku)).not.toContain('WEB-PARENT')
+  expect(latest().state.products[0]).toMatchObject({ sku: 'N045', stock: 17, maxDiscountBps: 10000 })
+  expect(latest().state.events[1]).toEqual(sale)
+  expect(push).toHaveBeenCalledTimes(2)
+  store.stop()
+})

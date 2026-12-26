@@ -147,6 +147,8 @@ def _check_credit(company, customer, exposure, offline):
 def check_terms(ctx, p, customer, record, exposure, *, exceptional=False):
     """Assess actual credit, excluding immediate cash and reconciled credit notes."""
     if exceptional:
+        consistent(p.get("discountApproval"), "Discount exceeds the item limit. Review the price.")
+    if exceptional or p.get("discountApproval"):
         _claim(ctx, p, customer, record, "discount")
     offline = p.get("offline", False)
     require(type(offline) is bool, "Invalid connection status")
@@ -179,7 +181,14 @@ def check_terms(ctx, p, customer, record, exposure, *, exceptional=False):
 def request_exception(ctx, p, record, customer, exceptional):
     kind = p["review"]
     if kind == "discount":
-        require(exceptional, "No discount exception required")
+        # An older offline app may already have queued just a quote. Keep
+        # it recoverable without creating an approval, order or invoice.
+        if not exceptional:
+            lines = _quote(p["lines"])
+            require(any(line.get("discountAmount") or line["discountBps"] for line in lines))
+            audit(record, review=kind, lines=lines, discountReady=True)
+            record.customer = customer
+            return record.name
     else:
         require(
             kind == "overdue" and locked_credit(ctx.settings.company, customer)[2],
@@ -410,9 +419,11 @@ def progress(ctx, customers):
         .run(as_dict=True)
     )
     for r in rows:
+        details = json.loads(r.details or "{}")
         if not r.kind and not r.status:
+            if details.get("discountReady"):
+                result[r.customer].append(dict(id=r.name, kind="discount", status="Ready"))
             continue
-        details = json.loads(r.details)
         entry = dict(
             id=r.name,
             kind=r.kind or "order",

@@ -57,7 +57,7 @@ describe('Offline invoice pricing', () => {
     s.products[0].freeIssueAllowed = false
     expect(() => apply(s, sale(s, [free]))).toThrow('allocated')
     for (const l of [paid, { ...paid, discountBps: 0, discountAmount: 4501 }])
-      expect(() => apply(s, sale(s, [l]))).toThrow('approval')
+      expect(() => apply(s, sale(s, [l]))).toThrow('exceeds the item limit')
     expect(() => calculate([{ ...paid, discountBps: 10000 }])).toThrow('positive')
     expect(() => calculate([{ ...paid, discountAmount: 1 }])).toThrow('Choose')
     expect(() => calculate([{ ...free, discountBps: 10 }])).toThrow('Choose')

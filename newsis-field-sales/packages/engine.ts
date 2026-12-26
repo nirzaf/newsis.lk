@@ -634,7 +634,7 @@ export function apply(s: State, e: FieldEvent): State {
         if (needsDiscount(l, item) && !special && !review)
           requireRule(
             e.payload.discountApproval && e.payload.discountApproval === grant(c, lines, 'discount'),
-            'Request supervisor approval for this discount',
+            'Discount exceeds the item limit. Edit the discount before continuing.',
           )
         requireRule(
           l.qty <= item.stock ||

@@ -384,6 +384,71 @@ class TestApprovedSales(IntegrationTestCase):
         self.assertTrue(customer["overdue"])
         self.assertTrue(customer["saleReviews"][0]["consumed"])
 
+    def test_direct_rep_discounts_and_queued_legacy_quote(self):
+        frappe.set_user("Administrator")
+        settings = frappe.get_single("Field Sales Settings")
+        settings.max_discount_bps = 0
+        settings.save()
+        frappe.set_user(pilot.REP_USER)
+        data = v1.bootstrap(self.device, "2")
+        self.assertEqual(next(i for i in data["products"] if i["sku"] == self.sku)["maxDiscountBps"], 10000)
+        sale = self.sale(1)
+        sale["lines"][0]["discountBps"] = 1000
+        amount = self.rate - (self.rate * 1000 + 5000) // 10000
+        sale.update(total=amount, cash=amount)
+        # Replay an old offline request as a recoverable quote, never as a sale.
+        key, ref = self.send("order", self.order(sale, review="discount"))
+        self.assertEqual(key, ref)
+        self.assertFalse(frappe.db.exists("Field Approval", key))
+        self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+        self.assertEqual(frappe.db.count("Sales Order"), 0)
+        shop = next(c for c in v1.bootstrap(self.device, "2")["customers"] if c["id"] == self.customer)
+        self.assertIn(dict(id=key, kind="discount", status="Ready"), shop["saleReviews"])
+        _, name = self.send("sale", sale)
+        invoice = frappe.get_doc("Sales Invoice", name)
+        self.assertEqual(invoice.docstatus, 1)
+        self.assertEqual(cents(invoice.grand_total), amount)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 49)
+        order = self.sale(1)
+        order["lines"][0]["discountAmount"] = 1250
+        order.update(total=self.rate - 1250)
+        _, name = self.send("order", self.order(order))
+        self.assertEqual(cents(frappe.get_doc("Sales Order", name).grand_total), self.rate - 1250)
+        self.assertEqual(frappe.db.count("Sales Order"), 1)
+        self.assertFalse(frappe.db.exists("Field Approval", dict(kind="discount")))
+
+    def test_website_parents_are_hidden_but_their_stock_items_stay(self):
+        # The disposable site does not have the commerce app's Item custom field.
+        meta = frappe.get_meta("Item")
+        original_has = meta.has_field
+        original_get = frappe.get_all
+
+        def with_templates(doctype, *args, **kwargs):
+            fields = kwargs.get("fields", [])
+            if doctype != "Item" or "custom_qts_handle" not in fields:
+                return original_get(doctype, *args, **kwargs)
+            kwargs["fields"] = [key for key in fields if key != "custom_qts_handle"]
+            items = original_get(doctype, *args, **kwargs)
+            item = next(i for i in items if i.name == self.sku)
+            item.variant_of = "WEB-PARENT"
+            items.append(frappe._dict(dict(item), name="WEB-PARENT", has_variants=1, custom_qts_handle="handle"))
+            items.append(frappe._dict(dict(item), name="ERP-PARENT", has_variants=1, custom_qts_handle=""))
+            return items
+
+        def has_field(key):
+            return key == "custom_qts_handle" or original_has(key)
+
+        with patch.object(meta, "has_field", has_field), patch.object(frappe, "get_all", with_templates):
+            data = v1.bootstrap(self.device, "2")
+            rows = {row["sku"]: row for row in data["products"]}
+            self.assertNotIn("WEB-PARENT", rows)
+            self.assertTrue(rows["ERP-PARENT"]["catalogOnly"])
+            self.assertFalse(rows[self.sku]["catalogOnly"])
+            self.assertEqual(rows[self.sku]["stock"], 50)
+            self.send("sale", self.sale(1))
+            self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 49)
+
     def test_discount_exception_binds_exact_lines(self):
         with patch.dict(
             frappe.conf, field_sales_mobile=dict(discountLimits={self.sku: 100})

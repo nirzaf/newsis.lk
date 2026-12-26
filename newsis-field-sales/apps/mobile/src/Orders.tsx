@@ -16,7 +16,7 @@ export function Review() {
   const excess = Math.max(0, customer.outstanding + total - customer.creditLimit)
   const block = creditCheck({ ...state, online }, customer, cart.lines, total)
   const unavailable = !special && shortages(state.products, cart.lines).length > 0
-  const exception =
+  const aboveLimit =
     !special &&
     !grant(customer, cart.lines, 'discount') &&
     cart.lines.some((line) => {
@@ -58,7 +58,7 @@ export function Review() {
             Review {special ? 'special' : 'normal'} order
           </Title>
           <StockWarnings />
-          {exception && <ApprovalAction kind="discount" customer={customer} />}
+          {aboveLimit && <p role="alert">An item discount exceeds its limit. Go back and edit the discount.</p>}
           {overdue(state, customer) && !grant(customer, cart.lines, 'overdue') && (
             <ApprovalAction kind="overdue" customer={customer} />
           )}
@@ -70,7 +70,7 @@ export function Review() {
                 !allowed ||
                 block ||
                 unavailable ||
-                exception ||
+                aboveLimit ||
                 !total ||
                 (special && !order.reason.trim())
               )
@@ -125,7 +125,7 @@ export function Review() {
                 !allowed ||
                 !total ||
                 !!block ||
-                exception ||
+                aboveLimit ||
                 unavailable ||
                 (special && !order.reason.trim()) ||
                 order.delivery < day()
@@ -133,7 +133,7 @@ export function Review() {
               needs={[
                 special && !order.reason.trim() && 'a reason',
                 unavailable && 'a special order for unavailable stock',
-                exception && 'discount approval',
+                aboveLimit && 'a discount within the item limit',
                 !total && 'a paid item',
                 order.delivery < day() && 'a current delivery date',
               ]}
@@ -174,7 +174,8 @@ export function Orders() {
             !decision.consumed &&
             lines.length &&
             ((decision.status === 'Rejected' && (special || review)) ||
-              (review && decision.status === 'Approved'))
+              (review && decision.status === 'Approved') ||
+              (review === 'discount' && decision.status === 'Ready'))
           return (
             <details className="nf-card" key={e.id}>
               <summary>

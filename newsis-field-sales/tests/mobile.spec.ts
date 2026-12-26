@@ -285,6 +285,7 @@ test('a paid line and a free line share stock and have separate return eligibili
   await expect(button(page, /Review sale/)).toContainText('875.00')
   await click(/Review sale/)
   await expect(page.getByText(/LKR 12.50 off per piece/)).toBeVisible()
+  await expect(page.getByText(/Discount exception|Send for approval/)).toHaveCount(0)
   await expect(page.getByText(/Free issue · 1 Pcs/)).toBeVisible()
   await responsive(page)
   await click(/Confirm sale/)

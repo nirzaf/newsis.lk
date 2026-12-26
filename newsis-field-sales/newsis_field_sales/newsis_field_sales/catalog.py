@@ -187,6 +187,10 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
         if not stock:
             return []
         filters["name"] = ["in", list(stock)]
+    # The commerce bridge publishes parents with a handle. Keep their stock
+    # variants, including sizes that share a website listing, on the route.
+    web_field = "custom_qts_handle"
+    commerce = frappe.get_meta("Item").has_field(web_field)
     items = frappe.get_all(
         "Item",
         filters=filters,
@@ -198,6 +202,7 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
             "item_group",
             "is_stock_item",
             "has_variants",
+            *([web_field] if commerce else []),
             "has_batch_no",
             "has_serial_no",
             "max_discount",
@@ -205,6 +210,8 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
         ],
         order_by="name",
     )
+    if commerce:
+        items = [i for i in items if not (i.has_variants and i.get(web_field))]
     if not items:
         return []
     names = [i.name for i in items]
@@ -297,9 +304,9 @@ def catalogue(ctx, lock=False, customer=None, full=True, assigned=()):
             taxBps=taxes,
         )
         if full:
-            limit = discounts.get(
-                item.name, 0 if discounts else settings.max_discount_bps or 0
-            )
+            # With no configured limits, reps can discount up to the positive
+            # paid-price boundary. A SKU allowlist still fails closed.
+            limit = discounts.get(item.name, 0) if discounts else (settings.max_discount_bps or 10000)
             if item.max_discount:
                 limit = min(limit, cents(item.max_discount))
             free_limit = issues.get(
