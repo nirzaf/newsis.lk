@@ -23,7 +23,7 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
     const shipping = cart.shipping_address
     if (!billing || !shipping) return true
     const fields = [
-      "first_name", "last_name", "company", "address_1", "address_2",
+      "first_name", "last_name", "address_1", "address_2",
       "country_code", "province", "city", "postal_code", "phone",
     ] as const
     return savedDistrict(billing) === savedDistrict(shipping) &&
@@ -54,7 +54,6 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   const [shippingAddress, setShippingAddress] = useState<AddressFormData>(() => ({
     first_name: cart.shipping_address?.first_name || "",
     last_name: cart.shipping_address?.last_name || "",
-    company: cart.shipping_address?.company || "",
     address_1: cart.shipping_address?.address_1 || "",
     address_2: cart.shipping_address?.address_2 || "",
     district: savedDistrict(cart.shipping_address),
@@ -68,7 +67,6 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   const [billingAddress, setBillingAddress] = useState<AddressFormData>(() => ({
     first_name: cart.billing_address?.first_name || "",
     last_name: cart.billing_address?.last_name || "",
-    company: cart.billing_address?.company || "",
     address_1: cart.billing_address?.address_1 || "",
     address_2: cart.billing_address?.address_2 || "",
     district: savedDistrict(cart.billing_address),

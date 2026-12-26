@@ -66,13 +66,25 @@ with sync_playwright() as pw:
         for width in (320,390,1366):
             p.set_viewport_size({"width":width,"height":850})
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        for key,value in dict(email="test@example.invalid",first_name="Demo",last_name="Test",address_1="Test Street",city="Colombo",postal_code="00100",phone="0770000000").items():
-            p.locator("#"+key).fill(value)
+        p.locator("#same_as_billing").uncheck()
+        p.locator("#billing-first_name").wait_for()
+        expect(p.locator('input[name="company"], input[autocomplete="organization"]')).to_have_count(0)
+        p.locator("#email").fill("test@example.invalid")
+        for prefix, district, postcode in (("", "Colombo", "00100"), ("billing-", "Kandy", "20400")):
+            for key, value in dict(first_name="Demo", last_name="Test", address_1="Test Street", phone="0770000000").items():
+                p.locator("#" + prefix + key).fill(value)
+            p.locator("#" + prefix + "district").select_option(district)
+            p.locator("#" + prefix + "city").fill(postcode)
+            p.get_by_role("option").filter(has_text=postcode).first.click()
+            expect(p.locator("#" + prefix + "postal_code")).to_have_value(postcode)
         p.locator("textarea").fill("Test instructions")
         p.get_by_text("Continue to delivery").click()
         p.get_by_text("Continue to payment").click()
         p.get_by_text("Review order",exact=True).click()
         p.get_by_test_id("place-order-button").wait_for()
+        assert "company" not in cart["shipping_address"] and "company" not in cart["billing_address"]
+        assert cart["shipping_address"]["postal_code"] == "00100"
+        assert cart["billing_address"]["postal_code"] == "20400"
         assert cart["metadata"]["notes"]=="Test instructions"
         for width in (1366,390,320):
             p.set_viewport_size({"width":width,"height":850})

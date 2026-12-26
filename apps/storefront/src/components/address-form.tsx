@@ -151,22 +151,6 @@ const AddressForm = ({
         </div>
       </div>
 
-      {/* Company */}
-      <div className="flex flex-col gap-2">
-        <label htmlFor={idPrefix+"company"} className="block text-sm font-medium">
-          Company (optional)
-        </label>
-        <Input
-          name="company"
-          id={idPrefix+"company"}
-          type="text"
-          autoComplete="organization"
-          value={addressFormData.company || ""}
-          onChange={(e) => handleChange("company", e.target.value)}
-          placeholder="Company name"
-        />
-      </div>
-
       {/* Address fields */}
       <div className="flex flex-col gap-2">
         <label htmlFor={idPrefix+"address_1"} className="block text-sm font-medium">
