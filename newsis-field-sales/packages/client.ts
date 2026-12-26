@@ -39,6 +39,11 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
     body: post ? JSON.stringify(post) : undefined,
     signal: AbortSignal.timeout(30000),
   })
+  if (path === 'login' && !res.ok) {
+    if (res.status === 401) throw new ApiError(401, 'Incorrect username or password. Please try again.')
+    if (res.status === 403) throw new ApiError(403, 'Sign-in denied. Check your account with your manager.')
+    if (res.status >= 500) throw new ApiError(res.status, 'Sign-in service unavailable. Try again later.')
+  }
   if (!res.ok)
     throw new ApiError(
       res.status,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type Ref, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { rpc, type Session } from '../../packages/client'
 
@@ -26,7 +26,7 @@ type Options = {
   routes: string[]
   customers: { name: string; customer_name: string }[]
 }
-export function SalesSetup({ session }: { session: Session }) {
+export function SalesSetup({ session, panelRef }: { session: Session; panelRef?: Ref<HTMLDetailsElement> }) {
   const [open, toggle] = useState(false)
   const [create, newRoute] = useState(false)
   const [seller, setSeller] = useState('')
@@ -60,7 +60,7 @@ export function SalesSetup({ session }: { session: Session }) {
     newRoute(false)
   }
   return (
-    <details className="sales-setup" onToggle={(e) => toggle(e.currentTarget.open)}>
+    <details ref={panelRef} className="sales-setup" onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>Sales settings and route assignments</summary>
       {query.isFetching && <p role="status">Loading ERPNext options…</p>}
       {query.error && <p role="alert">{query.error.message}</p>}

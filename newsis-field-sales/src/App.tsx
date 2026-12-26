@@ -32,7 +32,18 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
       try {
         enter(await login(value.username.trim(), value.password))
       } catch (e) {
-        setError(navigator.onLine ? message(e) : 'Connect to the internet to sign in.')
+        // Connectivity hints can be stale even when the server just answered.
+        if (e instanceof TypeError || (e as { code?: string })?.code === 'NETWORK_UNAVAILABLE') {
+          setError(
+            navigator.onLine
+              ? 'Could not reach the sign-in service. Check your connection and try again.'
+              : 'Connect to the internet to sign in.',
+          )
+        } else if (e instanceof Error && e.name === 'TimeoutError') {
+          setError('Sign-in timed out. Please try again.')
+        } else {
+          setError(message(e))
+        }
       }
     },
   })

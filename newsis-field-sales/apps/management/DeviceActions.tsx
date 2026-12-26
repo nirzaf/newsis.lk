@@ -7,12 +7,16 @@ type Row = Record<string, unknown>
 export function DeviceActions({
   item,
   devices,
+  routes,
+  openSetup,
   session,
   review,
   notify,
 }: {
   item: Row
   devices: Row[]
+  routes: Row[] | undefined
+  openSetup?: () => void
   session: Session
   review: (id: string) => void
   notify: (message: string) => void
@@ -23,8 +27,11 @@ export function DeviceActions({
   const reapprove = item.status === 'Revoked'
   const approve = reapprove || item.status === 'Pending'
   const active = approve && devices.find((d) => d.user === item.user && d.status === 'Active')
+  const assignment = routes?.find((row) => row.user === item.user)
+  const missingSetup =
+    approve && !active && Array.isArray(routes) && (!assignment?.route || !assignment.warehouse)
   const verb = reapprove ? 'Re-approve' : approve ? 'Approve' : 'Revoke'
-  const Icon = active ? TriangleAlert : approve ? ShieldCheck : ShieldOff
+  const Icon = active || missingSetup ? TriangleAlert : approve ? ShieldCheck : ShieldOff
   const action = useMutation({
     mutationFn: async () => {
       const status = approve ? 'Active' : 'Revoked'
@@ -48,7 +55,7 @@ export function DeviceActions({
     <div className="device-actions">
       <button
         type="button"
-        className={active ? 'conflict' : approve ? 'approve' : 'revoke'}
+        className={active || missingSetup ? 'conflict' : approve ? 'approve' : 'revoke'}
         disabled={action.isPending}
         onClick={() => {
           action.reset()
@@ -58,19 +65,27 @@ export function DeviceActions({
         }}
       >
         <Icon aria-hidden />
-        {active ? 'Review conflict' : verb}
+        {active ? 'Review conflict' : missingSetup ? 'Setup required' : verb}
       </button>
       {active && <small>Another device is active</small>}
       <dialog
         ref={dialog}
-        aria-label={active ? 'Device conflict' : verb + ' device'}
+        aria-label={
+          active ? 'Device conflict' : missingSetup ? 'Salesperson setup required' : verb + ' device'
+        }
         onCancel={(e) => {
           if (action.isPending) e.preventDefault()
         }}
       >
         <div className="device-heading">
           <Icon aria-hidden />
-          <h2>{active ? 'Another device is active' : verb + ' device?'}</h2>
+          <h2>
+            {active
+              ? 'Another device is active'
+              : missingSetup
+                ? 'Salesperson setup required'
+                : verb + ' device?'}
+          </h2>
         </div>
         <p>{String(item.user)}</p>
         <strong>{reapprove ? 'Revoked device' : approve ? 'Requested device' : 'Active device'}</strong>
@@ -89,6 +104,12 @@ export function DeviceActions({
               when the salesperson signs in on the replacement.
             </p>
           </>
+        ) : missingSetup ? (
+          <p role="alert">
+            {!assignment?.route ? 'No active route is assigned.' : 'No vehicle is assigned.'} Link this login
+            to an active Employee and Sales Person in ERPNext, then assign a route and vehicle. Refresh
+            Devices before approving.
+          </p>
         ) : reapprove ? (
           <label>
             <input type="checkbox" checked={synced} onChange={(e) => setSynced(e.target.checked)} />I verified
@@ -105,11 +126,13 @@ export function DeviceActions({
             </label>
           </>
         )}
-        {action.error && !active && (
+        {action.error && !active && !missingSetup && (
           <p role="alert">
             {action.error instanceof ApiError && [401, 403, 429].includes(action.error.code)
               ? action.error.message
-              : 'Could not confirm the change. Refresh Devices and check the current status before retrying.'}
+              : action.error instanceof ApiError && action.error.code === 404
+                ? 'Device or assignment not found. Check the salesperson’s route and refresh Devices.'
+                : 'Could not confirm the change. Refresh Devices and check the current status before retrying.'}
           </p>
         )}
         <footer>
@@ -128,6 +151,19 @@ export function DeviceActions({
               <Smartphone aria-hidden />
               Show seller devices
             </button>
+          ) : missingSetup ? (
+            openSetup && (
+              <button
+                type="button"
+                className="approve"
+                onClick={() => {
+                  dialog.current?.close()
+                  openSetup()
+                }}
+              >
+                Open sales settings
+              </button>
+            )
           ) : (
             <button
               type="button"

@@ -326,3 +326,53 @@ test('manager publishes a version and independently reviews a request', async ({
   await expect(page.getByText('No requests in this view.')).toBeVisible()
   expect(decision).toBe('Rejected')
 })
+
+test('device approval explains missing assignments and links to sales setup', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Production UI with synthetic requests only')
+  page.on('pageerror', (error) => expect.soft(error.message).toBe(''))
+  const choices = { cash_account: [], bank_account: [], damaged: [], territory: [], customer_group: [] }
+  let assignments: { user: string; route: string; warehouse: string | null }[] = []
+  let changes = 0
+  await page.route('**/api/**', async (route) => {
+    const method = route.request().url().split('.').pop()
+    if (method === 'device_status') {
+      changes++
+      return route.fulfill({ status: 404, json: {} })
+    }
+    const message = method === 'session'
+      ? { roles: ['Field Sales Manager'], user: 'manager', csrfToken: 'fixture' }
+      : method === 'dashboard'
+        ? { asOf: new Date().toISOString(), routes: assignments, transactions: [], visits: [], sessions: [],
+            devices: [{ user: 'rep', deviceId: 'sample', status: 'Pending' }] }
+        : method === 'setup_options'
+          ? { sellers: {}, company: 'Training', discount: 0, free: false, choices, values: {}, routes: [], vehicles: [], customers: [] }
+          : {}
+    return route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('mock')
+  await page.locator('[name=password]').fill('fixture')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('Sign in')
+  await click('Devices')
+  const dialog = page.getByRole('dialog')
+  await click('Setup required')
+  await expect(dialog).toContainText('No active route is assigned')
+  await expect(dialog.getByRole('button', { name: 'Approve device' })).toHaveCount(0)
+  await click('Open sales settings')
+  await expect(page.locator('details.sales-setup')).toHaveAttribute('open', '')
+  await expect(page.getByLabel('Cash account')).toBeVisible()
+  assignments = [{ user: 'rep', route: 'North', warehouse: null }]
+  await page.reload()
+  await click('Devices')
+  await click('Setup required')
+  await expect(dialog).toContainText('No vehicle is assigned')
+  expect(changes).toBe(0)
+  assignments[0].warehouse = 'Van'
+  await page.reload()
+  await click('Devices')
+  await click('Approve')
+  await click('Approve device')
+  await expect(dialog.getByRole('alert')).toContainText('Device or assignment not found')
+  expect(changes).toBe(1)
+})
