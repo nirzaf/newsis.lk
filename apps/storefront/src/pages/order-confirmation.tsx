@@ -20,6 +20,11 @@ const OrderConfirmation = () => {
     <div className="content-container py-6 pt-40">
       <h1 className="text-xl mb-2">Thank you for your order</h1>
       <p className="text-secondary-text mb-6">Order #{order.display_id}</p>
+      {customer && (
+        <Link to="/$countryCode/account/orders" params={{ countryCode }} className="inline-block mb-6 underline">
+          Track my orders
+        </Link>
+      )}
       {!isLoading && !customer && (
         <p className="mb-6 text-sm">
           Guest checkout does not create a login.{" "}

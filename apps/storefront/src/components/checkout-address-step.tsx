@@ -2,6 +2,7 @@ import AddressForm from "@/components/address-form"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { useCustomer } from "@/lib/hooks/use-customer"
 import { useSetCartAddresses } from "@/lib/hooks/use-checkout"
 import { AddressFormData } from "@/lib/types/global"
 import { cartAddress, savedDistrict } from "@/lib/utils/checkout-location"
@@ -17,7 +18,8 @@ interface AddressStepProps {
 }
 
 const AddressStep = ({ cart, onNext }: AddressStepProps) => {
-  const setAddressesMutation = useSetCartAddresses()
+  const { data: customer, isLoading: customerLoading } = useCustomer()
+  const setAddressesMutation = useSetCartAddresses(cart, customer?.id)
   const [sameAsBilling, setSameAsBilling] = useState(() => {
     const billing = cart.billing_address
     const shipping = cart.shipping_address
@@ -33,7 +35,8 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isShippingAddressValid, setIsShippingAddressValid] = useState(false)
   const [isBillingAddressValid, setIsBillingAddressValid] = useState(false)
-  const [email, setEmail] = useState(cart.email || "")
+  const [editedEmail, setEmail] = useState<string>()
+  const email = editedEmail ?? (cart.email || customer?.email || "")
   const storedCountryCode = getStoredCountryCode()
 
   // Limit shipping to the countries offered by this cart’s region.
@@ -102,7 +105,7 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   }
 
   const isFormValid = () => {
-    const emailValid = email.trim() && email.includes("@")
+    const emailValid = !customerLoading && email.trim() && email.includes("@")
 
     return (
       emailValid &&
@@ -130,7 +133,7 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
             className="w-full"
           />
           <p className="text-xs text-zinc-600">
-            We’ll email your order updates here. Guest checkout does not create a login.
+            We’ll email your order updates here.{!customer && !customerLoading && " Guest checkout does not create a login."}
           </p>
         </div>
 

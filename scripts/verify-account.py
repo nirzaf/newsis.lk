@@ -16,6 +16,11 @@ def run(browser):
     requests = []
     updates = []
     identities = []
+    history = []
+    order = dict(id="order_test", customer_id=customer["id"], display_id=1,
+                 status="pending", created_at="2026-02-01T10:00:00Z", currency_code="lkr",
+                 total=100, subtotal=100, payment_status="authorized",
+                 fulfillment_status="not_fulfilled", items=[])
 
     def mock(route):
         request = route.request
@@ -35,7 +40,11 @@ def run(browser):
         if path in ("/commerce/store/customers", "/commerce/store/customers/me"):
             return route.fulfill(json={"customer": customer})
         if path == "/commerce/store/orders":
-            return route.fulfill(json={"orders": []})
+            if history == ["unavailable"]:
+                return route.fulfill(status=503, json={"message": "Unavailable"})
+            return route.fulfill(json={"orders": history})
+        if path == "/commerce/store/orders/order_test":
+            return route.fulfill(json={"order": order})
         return route.continue_()
 
     page.route("**/commerce/**", mock)
@@ -72,6 +81,32 @@ def run(browser):
     expect(page.get_by_text("Your password has been updated.")).to_be_visible()
     assert updates == [True]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # A failed read must not look like an empty order history.
+    history.append("unavailable")
+    page.goto(account + "/orders")
+    expect(page.get_by_role("alert").filter(has_text="load your orders")).to_be_visible()
+    history[:] = [order]
+    click("Try again")
+    expect(page.get_by_text("Payment: Awaiting payment confirmation")).to_be_visible()
+    order["payment_status"] = "captured"
+    for state, label in (("fulfilled", "Preparing for dispatch"), ("shipped", "Dispatched"),
+                         ("delivered", "Delivered")):
+        order["fulfillment_status"] = state
+        page.goto(account)
+        expect(page.get_by_text("Delivery: " + label, exact=True)).to_be_visible()
+        page.get_by_role("link", name="Order #1", exact=False).click()
+        expect(page.get_by_text(label, exact=True)).to_be_visible()
+        expect(page.get_by_text("Paid", exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    history.clear()
+    order["customer_id"] = "another-customer"
+    page.goto(account + "/orders/order_test")
+    expect(page.get_by_text("No orders yet.", exact=True)).to_be_visible()
+    expect(page.get_by_text("Order Details", exact=True)).to_have_count(0)
+    page.goto(account)
+    click("Sign out")
+    expect(page.get_by_text("Forgot password?", exact=True)).to_be_visible()
+    expect(page.get_by_text("Order History", exact=True)).to_have_count(0)
     page.close()
 
 
@@ -79,4 +114,4 @@ with sync_playwright() as pw:
     instance = pw.chromium.launch(channel="chrome")
     run(instance)
     instance.close()
-    print("Guest guidance, signup, recovery and signed-in reset passed with synthetic data.")
+    print("Guest guidance, signup, recovery, order tracking and account isolation passed with synthetic data.")

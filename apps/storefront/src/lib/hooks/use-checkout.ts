@@ -8,7 +8,7 @@ const DEFAULT_CART_FIELDS = "+items.total, shipping_methods.name"
 
 // ============ ADDRESSES ============
 
-export const useSetCartAddresses = () => {
+export const useSetCartAddresses = (activeCart: HttpTypes.StoreCart, customerId?: string) => {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -16,6 +16,13 @@ export const useSetCartAddresses = () => {
       const cartId = getStoredCart()
       if (!cartId) throw new Error("No cart found")
 
+      if (activeCart.id !== cartId) throw new Error("Cart changed. Refresh checkout.")
+      // A cart created before sign-in belongs to a guest. Email alone does
+      // not associate its orders with the authenticated customer.
+      if (customerId && activeCart.customer_id !== customerId) {
+        const result = await sdk.store.cart.transferCart(cartId)
+        if (result.cart.customer_id !== customerId) throw new Error("Cart transfer failed")
+      }
       const { cart } = await sdk.store.cart.update(cartId, addresses, { fields: DEFAULT_CART_FIELDS })
 
       return cart
@@ -137,7 +144,12 @@ export const useCompleteCartOrder = () => {
       const cartRes = await sdk.store.cart.complete(cartId, {})
 
       if (cartRes.type !== "order") {
-        throw new Error("Order creation failed")
+        const message = cartRes.error?.message
+        if (message === "Stock has changed. Review your cart." ||
+            message === "Stock verification is unavailable. Please try again shortly.") {
+          throw new Error(message)
+        }
+        throw new Error("Couldn’t place your order. Review your cart and try again.")
       }
 
       removeStoredCart()
@@ -148,6 +160,8 @@ export const useCompleteCartOrder = () => {
       queryClient.setQueriesData({
         predicate: queryKeys.cart.predicate,
       }, null)
+
+      await queryClient.invalidateQueries({ queryKey: queryKeys.customer.orders() })
 
       // Clear payment methods cache
       queryClient.removeQueries({ predicate: queryKeys.payments.predicate })

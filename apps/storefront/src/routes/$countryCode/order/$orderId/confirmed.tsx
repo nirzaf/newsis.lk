@@ -14,7 +14,7 @@ export const Route = createFileRoute("/$countryCode/order/$orderId/confirmed")({
       queryKey: queryKeys.orders.detail(orderId),
       queryFn: () => retrieveOrder({
         order_id: orderId,
-        fields: "id, display_id, created_at, currency_code, status, email, *items, *shipping_address, *billing_address, *shipping_methods, *payment_collections.payment_sessions, subtotal, shipping_total, discount_total, tax_total, total"
+        fields: "id, display_id, created_at, currency_code, status, payment_status, fulfillment_status, email, *items, *shipping_address, *billing_address, *shipping_methods, *payment_collections.payment_sessions, subtotal, shipping_total, discount_total, tax_total, total"
       }),
     })
 

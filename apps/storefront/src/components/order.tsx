@@ -3,7 +3,7 @@ import PaymentMethodInfo from "@/components/payment-method-info"
 import { Price } from "@/components/ui/price"
 import { Thumbnail } from "@/components/ui/thumbnail"
 import { isPaidWithGiftCard } from "@/lib/utils/checkout"
-import { formatOrderId } from "@/lib/utils/order"
+import { deliveryStatus, formatOrderId, paymentStatus } from "@/lib/utils/order"
 import { HttpTypes } from "@medusajs/types"
 
 type OrderInfoProps = {
@@ -25,14 +25,19 @@ export const OrderInfo = ({ order }: OrderInfoProps) => {
         <span className="text-sm text-zinc-600">
           {new Date(order.created_at!).toLocaleDateString("en-US", {
             month: "short",
+            timeZone: "Asia/Colombo",
             day: "numeric",
             year: "numeric",
           })}
         </span>
       </div>
       <div className="flex gap-2 items-center">
-        <span className="text-base font-semibold text-zinc-900">Order Status:</span>
-        <span className="text-sm text-zinc-600">{order.status}</span>
+        <span className="text-base font-semibold text-zinc-900">Delivery:</span>
+        <span className="text-sm text-zinc-600">{deliveryStatus(order)}</span>
+      </div>
+      <div className="flex gap-2 items-center">
+        <span className="text-base font-semibold text-zinc-900">Payment:</span>
+        <span className="text-sm text-zinc-600">{paymentStatus(order)}</span>
       </div>
       <div className="flex gap-2 items-center">
         <span className="text-base font-semibold text-zinc-900">Order Email:</span>

@@ -182,10 +182,58 @@ def check(stage):
     print("Verified", stage)
 
 
+def check_delivery(stage):
+    """Continue a single fully packed preview order without creating another delivery."""
+    oid = Path("/tmp/order-id").read_text()
+    path = "admin/orders/" + oid
+    order = call(path + "?fields=" + requests.utils.quote(FIELDS), session=admin)["order"]
+    assert len(order["fulfillments"]) == 1 and order["payment_status"] == "captured"
+    fid = order["fulfillments"][0]["id"]
+    shipment = path + "/fulfillments/" + fid
+    sync()
+    delivery = lookup("delivery-" + fid).target
+    before = frappe.db.count("Delivery Note")
+    stock_filter = dict(warehouse=WAREHOUSE, item_code="N045")
+    units = frappe.db.get_value("Bin", stock_filter, "actual_qty")
+    if stage == "shipped":
+        assert order["fulfillment_status"] == "fulfilled"
+        call(
+            shipment + "/shipments",
+            dict(
+                items=[dict(id=i["id"], quantity=i["quantity"]) for i in order["items"]],
+                labels=[dict(tracking_number="TEST-100", tracking_url="https://postal.example.invalid/track",
+                             label_url="https://postal.example.invalid/label")],
+            ),
+            admin,
+        )
+    elif stage == "delivered":
+        assert order["fulfillment_status"] == "shipped"
+        call(shipment + "/mark-as-delivered", {}, admin)
+    else:
+        assert stage == "completed" and order["fulfillment_status"] == "delivered"
+        call(path + "/complete", {}, admin)
+    sync()
+    sync()
+    view = call("store/orders/" + oid)["order"]
+    assert view["payment_status"] == "captured"
+    assert view["fulfillment_status"] == ("shipped" if stage == "shipped" else "delivered")
+    if stage == "completed":
+        assert view["status"] == "completed"
+    assert lookup("delivery-" + fid).target == delivery
+    assert frappe.db.get_value("Delivery Note", delivery, "docstatus") == 1
+    assert frappe.db.count("Delivery Note") == before
+    assert frappe.db.get_value("Bin", stock_filter, "actual_qty") == units
+    finance = lookup("finance-" + oid)
+    assert finance.state == ("Paid" if os.getenv("QTS_AUTO_POST") == "1" else "Pending review")
+    print("Store status and ERP replay verified", stage)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "checkout":
         checkout()
-    if sys.argv[1] == "discrepancies":
+    if sys.argv[1] in ("shipped", "delivered", "completed"):
+        check_delivery(sys.argv[1])
+    elif sys.argv[1] == "discrepancies":
         discrepancies()
     else:
         check(sys.argv[1])
