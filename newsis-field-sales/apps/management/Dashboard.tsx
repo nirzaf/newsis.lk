@@ -1,3 +1,4 @@
+import { navigation, pages, Workspace, type Page } from './Workspace'
 import { BusinessSettings, ApprovalCentre, VehicleTransfer } from './Business'
 import { CollectionsDesk } from './CollectionsDesk'
 import { SalesExposure } from './SalesExposure'
@@ -10,13 +11,22 @@ import { DeviceActions } from './DeviceActions'
 import { Transfer } from './StockActions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   Printer,
-  Power,
+  CalendarDays,
+  Banknote,
+  ReceiptText,
+  Users,
+  Target,
+  Sheet,
+  ArrowDown,
+  ArrowUp,
+  Inbox,
+  SearchX,
   RefreshCw,
   Search,
   MapPinned,
@@ -24,17 +34,24 @@ import {
 import { rpc, type Session } from '../../packages/client'
 type RecordRow = Record<string, unknown>
 type DashboardData = { asOf: string; postingEnabled?: boolean } & Record<string, RecordRow[]>
-const sections = {
-  transactions: 'Sales activity',
-  routes: 'Routes',
-  sessions: 'Attendance',
-  visits: 'Visits',
-  stock: 'Van stock',
-  collections: 'Collections',
-  receivables: 'Receivables',
-  settlements: 'Settlements',
-  devices: 'Devices',
-  incidents: 'Sync issues',
+const metrics = [Banknote, ReceiptText, Users, Target]
+const panelPages: Page[] = ['approvals', 'reports', 'exposure', 'setup', 'business']
+// Keep technical IDs searchable and exportable. Review always shows the full row.
+const registerColumns: Partial<Record<Page, string[]>> = {
+  transactions: ['reference', 'customerId', 'user', 'type', 'amount', 'createdAt', 'status'],
+  collections: ['reference', 'user', 'method', 'amount', 'status'],
+  settlements: ['user', 'createdAt', 'cash', 'expected', 'difference', 'status'],
+  visits: ['customerId', 'user', 'arrival', 'outcome', 'distance', 'exception'],
+}
+const columnLabels: Record<string, string> = {
+  id: 'ID',
+  user: 'Representative',
+  deviceId: 'Device ID',
+  sessionId: 'Session ID',
+  createdAt: 'Recorded',
+  customerId: 'Customer',
+  sku: 'SKU',
+  hrSync: 'HR sync',
 }
 const finance = ['total', 'amount', 'outstanding', 'difference', 'cash', 'expected', 'target']
 function format(k: string, v: unknown) {
@@ -66,7 +83,8 @@ function save(blob: Blob, extension: string) {
 }
 const features = tableFeatures({})
 const helper = createColumnHelper<typeof features, RecordRow>()
-const fmt = (k: string) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (x) => x.toUpperCase())
+const fmt = (k: string) =>
+  columnLabels[k] ?? k.replace(/([A-Z])/g, ' $1').replace(/^./, (x) => x.toUpperCase())
 const nextAction = (row: RecordRow) =>
   row.method === 'Card'
     ? []
@@ -83,24 +101,12 @@ const nextAction = (row: RecordRow) =>
             : ['Cleared', 'Bounced']
 export default function Dashboard({ session, logout }: { session: Session; logout: () => Promise<void> }) {
   const client = useQueryClient()
-  const setupPanel = useRef<HTMLDetailsElement>(null)
-  function openSalesSetup() {
-    const panel = setupPanel.current
-    if (!panel) return
-    panel.open = true
-    panel.querySelector('summary')?.focus()
-    panel.scrollIntoView({ block: 'start' })
-  }
   const allows = (role: string) => session.roles.includes(role) || session.roles.includes('System Manager')
   const manager = allows('Field Sales Manager')
   const accounts = allows('Field Accounts Officer')
   const warehouse = allows('Field Warehouse Officer')
   const admin = production && session.user === 'Administrator'
-  const permitted = (section: string) =>
-    manager ||
-    (section === 'stock'
-      ? warehouse
-      : accounts && ['transactions', 'receivables', 'collections', 'settlements'].includes(section))
+  const groups = navigation(manager, accounts, warehouse)
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['dashboard', session.user],
     queryFn: () => rpc<DashboardData>('dashboard', session),
@@ -108,13 +114,31 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     retry: 1,
   })
   const locked = production && data?.postingEnabled !== true
-  const [key, tab] = useState<keyof typeof sections>(permitted('transactions') ? 'transactions' : 'stock'),
+  const [key, tab] = useState<Page>(groups[0].items[0]),
     [q, filter] = useState(''),
-    [page, go] = useState(0),
+    [requestedPage, go] = useState(0),
     [sort, order] = useState(''),
     [desc, reverse] = useState(false),
     [days, period] = useState(1)
   const [notice, notify] = useState('')
+  const fromDevice = useRef(false)
+  useEffect(() => {
+    if (key === 'setup' && fromDevice.current) {
+      fromDevice.current = false
+      document.getElementById('tab-setup')?.focus()
+    }
+  }, [key])
+  const isRegister = !panelPages.includes(key)
+  const overview = groups[0].items.includes(key)
+  function select(next: Page) {
+    if (next === key) return
+    notify('')
+    tab(next)
+    go(0)
+    filter('')
+    order('')
+    reverse(false)
+  }
   const action = useMutation({
     mutationFn: ({ method, body }: { method: string; body: RecordRow }) => rpc(method, session, body),
     onSuccess: () => client.invalidateQueries({ queryKey: ['dashboard'] }),
@@ -124,7 +148,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
   }
   const from = Math.floor((Date.now() + 19800000) / 86400000) * 86400000 - 19800000 - (days - 1) * 86400000
   const rows = useMemo(() => {
-    let raw = data?.[key] || []
+    let raw = isRegister ? data?.[key] || [] : []
     if (key === 'routes' && data)
       raw = raw.map((r) => {
         const visits = data.visits.filter((v) => v.user === r.user && Date.parse(String(v.arrival)) >= from)
@@ -150,7 +174,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
         (a, b) =>
           String(a[sort]).localeCompare(String(b[sort]), undefined, { numeric: true }) * (desc ? -1 : 1),
       )
-  }, [data, key, q, sort, desc, from])
+  }, [data, key, q, sort, desc, from, isRegister])
   const fields = useMemo(
     () =>
       Object.keys(rows[0] || {}).filter(
@@ -158,11 +182,18 @@ export default function Dashboard({ session, logout }: { session: Session; logou
       ),
     [rows, key],
   )
+  const visibleFields = useMemo(() => {
+    const display = registerColumns[key]?.filter((field) => fields.includes(field))
+    return display?.length ? display : fields
+  }, [fields, key])
   const columns = useMemo(
     () =>
-      helper.columns(fields.map((k) => helper.accessor((r) => format(k, r[k]), { id: k, header: fmt(k) }))),
-    [fields],
+      helper.columns(
+        visibleFields.map((k) => helper.accessor((r) => format(k, r[k]), { id: k, header: fmt(k) })),
+      ),
+    [visibleFields],
   )
+  const page = Math.max(0, Math.min(requestedPage, Math.ceil(rows.length / 15) - 1))
   const part = useMemo(() => rows.slice(page * 15, page * 15 + 15), [page, rows])
   const t = useTable({ data: part, features, columns })
   const visits = data?.visits.filter((v) => Date.parse(String(v.arrival)) >= from) ?? []
@@ -175,321 +206,386 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     ['Invoices', sales.length],
     ['Active shifts', data?.sessions.filter((s) => !s.endedAt).length ?? 0],
     [
-      'Reported sale outcomes',
+      'Visits with a sale',
       visits.length
         ? Math.round((100 * visits.filter((v) => v.outcome === 'sale').length) / visits.length) + '%'
         : '—',
     ],
   ]
-  return (
-    <main className="office">
-      <header>
-        <img src="/wordmark.png" alt="NEWSIS" />
-        <strong>Sales management</strong>
+  if (!data)
+    return (
+      <main className="office desk-loading">
+        {error ? <p role="alert">{error.message}</p> : <p role="status">Loading reports…</p>}
+        {error && (
+          <button type="button" onClick={() => refetch()}>
+            Retry
+          </button>
+        )}
         <button type="button" onClick={() => logout()}>
-          <Power />
           Sign out
         </button>
-      </header>
-      {error && <p role="alert">{error.message}</p>}
-      {!data && !error && <p role="status">Loading reports…</p>}
-      {data && (
-        <>
-          <div className="tools">
-            <h1>Field overview</h1>
+      </main>
+    )
+  const title = overview ? 'Field overview' : pages[key][0]
+  function sortBy(field: string) {
+    order(field)
+    reverse(sort === field ? !desc : false)
+    go(0)
+  }
+  const heading = (
+    <>
+      <div className="desk-title">
+        <div>
+          <h1>{title}</h1>
+          {isRegister && (
+            <p>
+              Updated{' '}
+              {new Date(data.asOf).toLocaleString('en-GB', {
+                timeZone: 'Asia/Colombo',
+                day: 'numeric',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}{' '}
+              · Colombo time
+            </p>
+          )}
+        </div>
+        {overview && (manager || accounts) && (
+          <label className="desk-period">
+            <CalendarDays aria-hidden />
             <select aria-label="Sales period" value={days} onChange={(e) => period(Number(e.target.value))}>
               <option value={1}>Today</option>
               <option value={7}>Last 7 days</option>
               <option value={30}>Last 30 days</option>
             </select>
-            <button type="button" disabled={isFetching} onClick={() => refetch()}>
-              <RefreshCw />
-              Refresh
+          </label>
+        )}
+        {isRegister && (
+          <button className="desk-refresh" type="button" disabled={isFetching} onClick={() => refetch()}>
+            <RefreshCw aria-hidden />
+            {isFetching ? 'Refreshing…' : 'Refresh'}
+          </button>
+        )}
+      </div>
+      {error && <p role="alert">{error.message}</p>}
+      {locked && (
+        <p className="desk-lock">
+          Posting is disabled. Stock movements, corrections and collection changes are locked.
+        </p>
+      )}
+      {overview && (manager || accounts) && (
+        <section className="stats" aria-label="Field performance">
+          {summary.slice(0, manager ? 4 : 2).map(([label, value], i) => {
+            const Icon = metrics[i]
+            return (
+              <article key={label}>
+                <div>
+                  <span>
+                    <Icon aria-hidden />
+                  </span>
+                  {label}
+                </div>
+                <strong>{value}</strong>
+              </article>
+            )
+          })}
+        </section>
+      )}
+    </>
+  )
+  return (
+    <Workspace
+      user={session.user}
+      logout={logout}
+      heading={heading}
+      current={key}
+      select={select}
+      groups={groups}
+      counts={{
+        devices: data.devices?.filter((item) => item.status === 'Pending').length,
+        incidents: data.incidents?.length,
+      }}
+    >
+      {manager && production && <SalesSetup session={session} active={key === 'setup'} />}
+      {manager && <BusinessSettings session={session} active={key === 'business'} />}
+      <ApprovalCentre session={session} active={key === 'approvals'} />
+      {manager && key === 'reports' && <ManagementReports session={session} />}
+      {manager && key === 'exposure' && <SalesExposure session={session} />}
+      {(accounts || manager) && key === 'collections' && (
+        <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />
+      )}
+      {warehouse && key === 'stock' && !locked && <VehicleTransfer session={session} stock={data.stock} />}
+      {isRegister && (
+        <section className="report desk-register">
+          <div className="desk-tools">
+            <h2>
+              {overview ? pages[key][0] : 'Records'} <small>{rows.length}</small>
+            </h2>
+            <label>
+              <Search />
+              <input
+                type="search"
+                aria-label="Filter records"
+                placeholder="Search records"
+                value={q}
+                onChange={(e) => {
+                  filter(e.target.value)
+                  go(0)
+                }}
+              />
+            </label>
+            <button type="button" onClick={() => exportRows(rows, fields)} disabled={!rows.length}>
+              <Download />
+              CSV
+            </button>
+            <button
+              type="button"
+              disabled={!rows.length}
+              onClick={() => {
+                const values = rows.map((row) =>
+                  fields.map((k) => {
+                    const v = row[k]
+                    return typeof v === 'number' ? (finance.includes(k) ? v / 100 : v) : format(k, v)
+                  }),
+                )
+                save(
+                  spreadsheet([
+                    fields.map((k) => (finance.includes(k) ? fmt(k) + ' (LKR)' : fmt(k))),
+                    ...values,
+                  ]),
+                  'ods',
+                )
+              }}
+            >
+              <Sheet /> Spreadsheet
+            </button>
+            <button type="button" onClick={() => window.print()}>
+              <Printer />
+              Print
             </button>
           </div>
-          <p>
-            Updated {new Date(data.asOf).toLocaleString('en-GB', { timeZone: 'Asia/Colombo' })} · Colombo time
-            · {production ? 'Live ERPNext' : 'Training'}
-          </p>
-          {production && (
+          {key === 'visits' && <VisitMap rows={rows} />}
+          {key === 'incidents' && (
             <p className="device-notice">
-              Live ERPNext · {admin ? 'Administrator · All management roles' : 'Sales management'}
-              {admin &&
-                locked &&
-                ' · Posting is disabled. Stock movements, corrections and collection changes are locked.'}
+              Latest validation failure per device in the last seven days. Check the assignment, price and
+              stock with the salesperson. Correct the cause and retry the original record on that device.
+              Offline failures appear only on the device.
             </p>
           )}
-          {manager && production && <SalesSetup session={session} panelRef={setupPanel} />}
-          {manager && <BusinessSettings session={session} />}
-          <ApprovalCentre session={session} />
-          {manager && <ManagementReports session={session} />}
-          {manager && <SalesExposure session={session} />}
-          {(accounts || manager) && key === 'collections' && (
-            <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />
+          {key === 'devices' && notice && (
+            <p className="device-notice" role="status">
+              {notice}
+            </p>
           )}
-          {warehouse && key === 'stock' && !locked && (
-            <VehicleTransfer session={session} stock={data.stock} />
-          )}
-          <section className="stats">
-            {summary
-              .filter((_, i) => manager || (accounts && i < 2))
-              .map(([k, v]) => (
-                <article key={k}>
-                  {k}
-                  <strong>{v}</strong>
-                </article>
-              ))}
-          </section>
-          <nav>
-            {(Object.keys(sections) as (keyof typeof sections)[]).filter(permitted).map((k) => (
-              <button
-                type="button"
-                key={k}
-                aria-pressed={key === k}
-                onClick={() => {
-                  notify('')
-                  tab(k)
-                  go(0)
-                  filter('')
-                  order('')
-                }}
-              >
-                {sections[k]}
-              </button>
-            ))}
-          </nav>
-          <section className="report">
-            <div className="tools">
-              <h2>{sections[key]}</h2>
-              <label>
-                <Search />
-                <input
-                  type="search"
-                  aria-label="Filter records"
-                  placeholder="Search records"
-                  value={q}
-                  onChange={(e) => {
-                    filter(e.target.value)
-                    go(0)
-                  }}
-                />
-              </label>
-              <button type="button" onClick={() => exportRows(rows, fields)} disabled={!rows.length}>
-                <Download />
-                CSV
-              </button>
-              <button
-                type="button"
-                disabled={!rows.length}
-                onClick={() => {
-                  const values = rows.map((row) =>
-                    fields.map((k) => {
-                      const v = row[k]
-                      return typeof v === 'number' ? (finance.includes(k) ? v / 100 : v) : format(k, v)
-                    }),
-                  )
-                  save(
-                    spreadsheet([
-                      fields.map((k) => (finance.includes(k) ? fmt(k) + ' (LKR)' : fmt(k))),
-                      ...values,
-                    ]),
-                    'ods',
-                  )
-                }}
-              >
-                Spreadsheet
-              </button>
-              <button type="button" onClick={() => window.print()}>
-                <Printer />
-                Print
-              </button>
+          {key !== 'devices' && action.error && <p role="alert">{action.error.message}</p>}
+          {!rows.length ? (
+            <div className="desk-empty" role="status">
+              {q ? <SearchX /> : <Inbox />}
+              <strong>{q ? 'No matching records.' : 'No records yet'}</strong>
+              {q && (
+                <button type="button" onClick={() => filter('')}>
+                  Clear search
+                </button>
+              )}
             </div>
-            {key === 'visits' && <VisitMap rows={rows} />}
-            {key === 'incidents' && (
-              <p className="device-notice">
-                Latest validation failure per device in the last seven days. Check the assignment, price and
-                stock with the salesperson. Correct the cause and retry the original record on that device.
-                Offline failures appear only on the device.
-              </p>
-            )}
-            {key === 'devices' && notice && (
-              <p className="device-notice" role="status">
-                {notice}
-              </p>
-            )}
-            {key !== 'devices' && action.error && <p role="alert">{action.error.message}</p>}
-            {!rows.length ? (
-              <p>No matching records.</p>
-            ) : (
-              <>
-                <div className="roll">
-                  <table className={key === 'devices' || key === 'sessions' ? 'devices' : undefined}>
-                    <thead>
-                      {t.getHeaderGroups().map((g) => (
-                        <tr key={g.id}>
-                          {g.headers.map((h) => (
-                            <th key={h.id}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  order(h.id)
-                                  reverse(sort === h.id ? !desc : false)
-                                  go(0)
-                                }}
-                              >
-                                <t.FlexRender header={h} />
-                                {sort === h.id ? (desc ? ' ↓' : ' ↑') : ''}
-                              </button>
-                            </th>
-                          ))}
-                          <th>{key === 'devices' ? 'Action' : 'Details'}</th>
-                        </tr>
-                      ))}
-                    </thead>
-                    <tbody>
-                      {t.getRowModel().rows.map((r) => {
-                        const item = r.original
-                        return (
-                          <tr key={key + (key === 'sessions' ? String(item.id) : JSON.stringify(item))}>
-                            {r.getAllCells().map((c) => (
-                              <td key={c.id}>
-                                {key === 'devices' && c.column.id === 'status' ? (
-                                  <span className="device-state" data-state={item.status}>
-                                    {String(item.status)}
-                                  </span>
-                                ) : key === 'sessions' && ['startedAt', 'endedAt'].includes(c.column.id) ? (
-                                  localTime(item[c.column.id])
-                                ) : (
-                                  String(c.getValue())
-                                )}
-                              </td>
-                            ))}
-                            <td>
-                              {key === 'sessions' && manager ? (
-                                <Attendance row={item} session={session} />
-                              ) : key === 'devices' && manager ? (
-                                <DeviceActions
-                                  item={item}
-                                  devices={data.devices}
-                                  routes={data.routes}
-                                  openSetup={production ? openSalesSetup : undefined}
-                                  session={session}
-                                  notify={notify}
-                                  review={(id) => {
-                                    filter(id)
-                                    go(0)
-                                  }}
-                                />
+          ) : (
+            <>
+              <div className="desk-sort">
+                <select value={sort} aria-label="Sort records by" onChange={(e) => sortBy(e.target.value)}>
+                  <option value="">Default order</option>
+                  {visibleFields.map((field) => (
+                    <option key={field} value={field}>
+                      {fmt(field)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!sort}
+                  onClick={() => sortBy(sort)}
+                  aria-label={desc ? 'Sort ascending' : 'Sort descending'}
+                >
+                  {desc ? <ArrowDown /> : <ArrowUp />}
+                </button>
+              </div>
+              <div className="roll">
+                <table className={key === 'devices' || key === 'sessions' ? 'devices' : undefined}>
+                  <thead>
+                    {t.getHeaderGroups().map((g) => (
+                      <tr key={g.id}>
+                        {g.headers.map((h) => (
+                          <th
+                            key={h.id}
+                            aria-sort={sort === h.id ? (desc ? 'descending' : 'ascending') : undefined}
+                          >
+                            <button type="button" onClick={() => sortBy(h.id)}>
+                              <t.FlexRender header={h} />
+                              {sort === h.id && (desc ? <ArrowDown /> : <ArrowUp />)}
+                            </button>
+                          </th>
+                        ))}
+                        <th>{key === 'devices' ? 'Action' : 'Details'}</th>
+                      </tr>
+                    ))}
+                  </thead>
+                  <tbody>
+                    {t.getRowModel().rows.map((r) => {
+                      const item = r.original
+                      return (
+                        <tr key={key + (key === 'sessions' ? String(item.id) : JSON.stringify(item))}>
+                          {r.getAllCells().map((c) => (
+                            <td
+                              key={c.id}
+                              data-field={c.column.id}
+                              data-label={fmt(c.column.id)}
+                              data-money={finance.includes(c.column.id)}
+                            >
+                              {c.column.id === 'status' ? (
+                                <span className="device-state" data-state={item.status}>
+                                  {String(item.status)}
+                                </span>
+                              ) : ['createdAt', 'arrival'].includes(c.column.id) && item[c.column.id] ? (
+                                localTime(item[c.column.id])
+                              ) : key === 'sessions' && ['startedAt', 'endedAt'].includes(c.column.id) ? (
+                                localTime(item[c.column.id])
                               ) : (
-                                <details>
-                                  <summary>Review</summary>
-                                  {fields.map((k) => (
-                                    <p key={k}>
-                                      {fmt(k)} · {format(k, item[k])}
-                                    </p>
-                                  ))}
-                                  {key === 'visits' && (
-                                    <a
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      href={
-                                        'https://maps.google.com/?q=' +
-                                        Number(item.latitude) +
-                                        ',' +
-                                        Number(item.longitude)
-                                      }
-                                    >
-                                      <MapPinned />
-                                      View location
-                                    </a>
-                                  )}
-                                  {key === 'stock' && warehouse && (
-                                    <Transfer
-                                      locked={locked}
-                                      key={String(item.warehouse) + String(item.sku)}
-                                      warehouse={String(item.warehouse)}
-                                      sku={String(item.sku)}
-                                      session={session}
-                                    />
-                                  )}
-                                  {key === 'settlements' &&
-                                    (!production || admin) &&
-                                    manager &&
-                                    item.status === 'Review' &&
-                                    !item.adjustment &&
-                                    Object.keys(item.variance ?? {}).length > 0 && (
-                                      <button
-                                        type="button"
-                                        disabled={locked || action.isPending}
-                                        onClick={() => {
-                                          const reason = prompt(
-                                            'Explain the confirmed stock discrepancy after recounting the vehicle.',
-                                          )?.trim()
-                                          if (
-                                            reason &&
-                                            confirm('Submit the stock reconciliation for this settlement?')
-                                          )
-                                            action.mutate({
-                                              method: 'approve_adjustment',
-                                              body: { sessionId: item.sessionId, reason },
-                                            })
-                                        }}
-                                      >
-                                        Approve correction
-                                      </button>
-                                    )}
-                                  {key === 'collections' &&
-                                    accounts &&
-                                    item.method !== 'Cash' &&
-                                    ['Received', 'Pending deposit', 'Deposited', 'Cleared'].includes(
-                                      String(item.status),
-                                    ) &&
-                                    nextAction(item).map((status) => (
-                                      <button
-                                        type="button"
-                                        key={status}
-                                        disabled={locked || action.isPending}
-                                        onClick={() => submit('verify_collection', { id: item.id, status })}
-                                      >
-                                        {status}
-                                      </button>
-                                    ))}
-                                </details>
+                                String(c.getValue())
                               )}
                             </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="tools">
-                  <span>
-                    {page * 15 + 1}–{Math.min(page * 15 + 15, rows.length)} of {rows.length}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Previous page"
-                    disabled={page === 0}
-                    onClick={() => go(page - 1)}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next page"
-                    disabled={(page + 1) * 15 >= rows.length}
-                    onClick={() => go(page + 1)}
-                  >
-                    <ChevronRight />
-                  </button>
-                </div>
-              </>
-            )}
-          </section>
-        </>
+                          ))}
+                          <td>
+                            {key === 'sessions' && manager ? (
+                              <Attendance row={item} session={session} />
+                            ) : key === 'devices' && manager ? (
+                              <DeviceActions
+                                item={item}
+                                devices={data.devices}
+                                routes={data.routes}
+                                openSetup={
+                                  production
+                                    ? () => {
+                                        fromDevice.current = true
+                                        select('setup')
+                                      }
+                                    : undefined
+                                }
+                                session={session}
+                                notify={notify}
+                                review={(id) => {
+                                  filter(id)
+                                  go(0)
+                                }}
+                              />
+                            ) : (
+                              <details className="desk-review">
+                                <summary>Review</summary>
+                                {fields.map((k) => (
+                                  <p key={k}>
+                                    {fmt(k)} · {format(k, item[k])}
+                                  </p>
+                                ))}
+                                {key === 'visits' && (
+                                  <a
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    href={
+                                      'https://maps.google.com/?q=' +
+                                      Number(item.latitude) +
+                                      ',' +
+                                      Number(item.longitude)
+                                    }
+                                  >
+                                    <MapPinned />
+                                    View location
+                                  </a>
+                                )}
+                                {key === 'stock' && warehouse && (
+                                  <Transfer
+                                    locked={locked}
+                                    key={String(item.warehouse) + String(item.sku)}
+                                    warehouse={String(item.warehouse)}
+                                    sku={String(item.sku)}
+                                    session={session}
+                                  />
+                                )}
+                                {key === 'settlements' &&
+                                  (!production || admin) &&
+                                  manager &&
+                                  item.status === 'Review' &&
+                                  !item.adjustment &&
+                                  Object.keys(item.variance ?? {}).length > 0 && (
+                                    <button
+                                      type="button"
+                                      disabled={locked || action.isPending}
+                                      onClick={() => {
+                                        const reason = prompt(
+                                          'Explain the confirmed stock discrepancy after recounting the vehicle.',
+                                        )?.trim()
+                                        if (
+                                          reason &&
+                                          confirm('Submit the stock reconciliation for this settlement?')
+                                        )
+                                          action.mutate({
+                                            method: 'approve_adjustment',
+                                            body: { sessionId: item.sessionId, reason },
+                                          })
+                                      }}
+                                    >
+                                      Approve correction
+                                    </button>
+                                  )}
+                                {key === 'collections' &&
+                                  accounts &&
+                                  item.method !== 'Cash' &&
+                                  ['Received', 'Pending deposit', 'Deposited', 'Cleared'].includes(
+                                    String(item.status),
+                                  ) &&
+                                  nextAction(item).map((status) => (
+                                    <button
+                                      type="button"
+                                      key={status}
+                                      disabled={locked || action.isPending}
+                                      onClick={() => submit('verify_collection', { id: item.id, status })}
+                                    >
+                                      {status}
+                                    </button>
+                                  ))}
+                              </details>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="desk-pager">
+                <span>
+                  {page * 15 + 1}–{Math.min(page * 15 + 15, rows.length)} of {rows.length}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Previous page"
+                  disabled={page === 0}
+                  onClick={() => go(page - 1)}
+                >
+                  <ChevronLeft />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next page"
+                  disabled={(page + 1) * 15 >= rows.length}
+                  onClick={() => go(page + 1)}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            </>
+          )}
+        </section>
       )}
-    </main>
+    </Workspace>
   )
 }
 

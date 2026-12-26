@@ -153,7 +153,7 @@ it('Q39 Q52 shows the manager only the returned exposure records', async () => {
     ])
   render(<SalesExposure session={session} />)
   expect(call).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText(/Negative vehicle stock/))
+  expect(screen.getByRole('heading', { name: /Negative vehicle stock/ })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Check exceptions' }))
   expect(await screen.findByText(/10 available − 15 sold = -5/)).toBeTruthy()
   expect(screen.getByText(/Over by LKR 50.00/)).toBeTruthy()

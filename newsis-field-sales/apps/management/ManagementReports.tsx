@@ -163,12 +163,11 @@ function ReportView({ session }: { session: Session }) {
 }
 
 export function ManagementReports({ session }: { session: Session }) {
-  const [open, setOpen] = useState(false)
   if (!session.roles.some((r) => r === 'Field Sales Manager' || r === 'System Manager')) return null
   return (
-    <details className="report" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Management reports and targets</summary>
-      {open && <ReportView session={session} />}
-    </details>
+    <section className="report">
+      <h2>Management reports and targets</h2>
+      <ReportView session={session} />
+    </section>
   )
 }

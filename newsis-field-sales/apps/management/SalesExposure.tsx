@@ -28,8 +28,8 @@ export function SalesExposure({ session }: { session: Session }) {
     }
   }
   return (
-    <details>
-      <summary>Negative vehicle stock and credit exposure</summary>
+    <section className="report">
+      <h2>Negative vehicle stock and credit exposure</h2>
       <p>Balances at posting for the latest 100 submitted invoices with exceptions.</p>
       <button type="button" disabled={busy} onClick={refresh}>
         {busy ? 'Checking…' : rows ? 'Refresh exceptions' : 'Check exceptions'}
@@ -57,6 +57,6 @@ export function SalesExposure({ session }: { session: Session }) {
           )}
         </article>
       ))}
-    </details>
+    </section>
   )
 }

@@ -1,4 +1,4 @@
-import { type Ref, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { rpc, type Session } from '../../packages/client'
 
@@ -26,8 +26,7 @@ type Options = {
   routes: string[]
   customers: { name: string; customer_name: string }[]
 }
-export function SalesSetup({ session, panelRef }: { session: Session; panelRef?: Ref<HTMLDetailsElement> }) {
-  const [open, toggle] = useState(false)
+export function SalesSetup({ session, active }: { session: Session; active: boolean }) {
   const [create, newRoute] = useState(false)
   const [seller, setSeller] = useState('')
   const [primary, setPrimary] = useState('')
@@ -35,7 +34,7 @@ export function SalesSetup({ session, panelRef }: { session: Session; panelRef?:
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ['field-setup', session.user],
-    enabled: open,
+    enabled: active,
     queryFn: () => rpc<Options>('setup_options', session),
     refetchOnWindowFocus: false,
   })
@@ -60,8 +59,8 @@ export function SalesSetup({ session, panelRef }: { session: Session; panelRef?:
     newRoute(false)
   }
   return (
-    <details ref={panelRef} className="sales-setup" onToggle={(e) => toggle(e.currentTarget.open)}>
-      <summary>Sales settings and route assignments</summary>
+    <section hidden={!active} className="sales-setup">
+      <h2>Sales settings and route assignments</h2>
       {query.isFetching && <p role="status">Loading ERPNext options…</p>}
       {query.error && <p role="alert">{query.error.message}</p>}
       {data && (
@@ -277,6 +276,6 @@ export function SalesSetup({ session, panelRef }: { session: Session; panelRef?:
       <button type="button" disabled={query.isFetching || save.isPending} onClick={() => {selectSeller(''); void query.refetch()}}>
         Refresh options
       </button>
-    </details>
+    </section>
   )
 }
