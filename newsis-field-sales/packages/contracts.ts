@@ -232,6 +232,7 @@ export interface State extends Bootstrap {
     lastEvent: string
   }
   events: FieldEvent[]
+  cancelledSales?: string[]
   sessionId: string | null
   deviceId: string
   draft?: {

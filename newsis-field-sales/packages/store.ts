@@ -12,6 +12,16 @@ import {
 import { currentFix } from './location'
 import { ApiError, download, push, rpc, sample, type Session } from './client'
 export type Snapshot = { state: RecoveryState; version: number; queue: QueueRow[]; lastSync?: number }
+// Keep cancellation history with the local events, independent of the open shift's stock delta.
+function withHistory(fresh: State, previous: State) {
+  const cancelled = new Set([
+    ...(previous.cancelledSales ?? []),
+    ...(previous.policy?.returnStock?.cancelledSales ?? []),
+    ...(fresh.policy?.returnStock?.cancelledSales ?? []),
+  ])
+  return { ...fresh, events: previous.events, cancelledSales: [...cancelled] }
+}
+
 export class FieldStore {
   private data!: Snapshot
   private owner: string
@@ -217,8 +227,7 @@ export class FieldStore {
         ...this.data,
         lastSync: Date.now(),
         state: {
-          ...fresh,
-          events: this.data.state.events,
+          ...withHistory(fresh, this.data.state),
           sessionId: access.openSession ?? null,
         },
       }),
@@ -302,7 +311,7 @@ export class FieldStore {
           fresh.salesperson === state.salesperson,
         'Assignment changed. Refresh and try again.',
       )
-      await this.write({ ...this.data, state: { ...fresh, events: state.events }, lastSync: Date.now() })
+      await this.write({ ...this.data, state: withHistory(fresh, state), lastSync: Date.now() })
       this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
@@ -509,8 +518,8 @@ export class FieldStore {
         'Assignment changed. Contact your manager before continuing.',
       )
       const vehicle = new Map(current.products.map((item) => [item.sku, item.stock]))
-      // ERP reports cumulative, inspected return movements. Apply only the difference
-      // from the last accepted snapshot, including replacement issues and reversals.
+      // ERP reports cumulative inspected returns, replacements and cancelled sales.
+      // Apply only the difference from the last accepted snapshot.
       const before = current.policy?.returnStock
       const after = updated.policy?.returnStock
       const prior = before?.sessionId === current.sessionId ? before : undefined
@@ -528,7 +537,7 @@ export class FieldStore {
       for (const product of updated.products) {
         requireRule(
           product.stock === (vehicle.get(product.sku) ?? 0),
-          'Vehicle stock changed. Review the count before refreshing.',
+          `Vehicle stock changed for ${product.sku}. Expected ${vehicle.get(product.sku) ?? 0}, ERPNext has ${product.stock}. Review the count before refreshing.`,
         )
         vehicle.delete(product.sku)
       }
@@ -543,8 +552,7 @@ export class FieldStore {
     await this.serial(async () => {
       if (snapshot.version !== this.data.version || !this.data.queue.every((q) => q.status === 'Synced'))
         return
-      const events = snapshot.state.events
-      await this.write({ ...this.data, state: { ...updated, events }, lastSync: Date.now() })
+      await this.write({ ...this.data, state: withHistory(updated, snapshot.state), lastSync: Date.now() })
       this.lastDownload = Date.now()
     })
   }

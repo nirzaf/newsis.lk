@@ -53,6 +53,7 @@ export const policySchema = z.object({
     .object({
       sessionId: z.string().min(1),
       changes: z.array(z.object({ sku: z.string().min(1), qty: z.number().int() })),
+      cancelledSales: z.array(z.uuid()).optional(),
     })
     .optional(),
   returnCredits: z
