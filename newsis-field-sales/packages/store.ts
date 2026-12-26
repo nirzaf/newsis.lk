@@ -12,6 +12,16 @@ import {
 import { currentFix } from './location'
 import { ApiError, download, push, rpc, sample, type Session } from './client'
 export type Snapshot = { state: RecoveryState; version: number; queue: QueueRow[]; lastSync?: number }
+// Keep cancellation history with the local events, independent of the open shift's stock delta.
+function withHistory(fresh: State, previous: State) {
+  const cancelled = new Set([
+    ...(previous.cancelledSales ?? []),
+    ...(previous.policy?.returnStock?.cancelledSales ?? []),
+    ...(fresh.policy?.returnStock?.cancelledSales ?? []),
+  ])
+  return { ...fresh, events: previous.events, cancelledSales: [...cancelled] }
+}
+
 export class FieldStore {
   private data!: Snapshot
   private owner: string
@@ -217,8 +227,7 @@ export class FieldStore {
         ...this.data,
         lastSync: Date.now(),
         state: {
-          ...fresh,
-          events: this.data.state.events,
+          ...withHistory(fresh, this.data.state),
           sessionId: access.openSession ?? null,
         },
       }),
@@ -302,7 +311,7 @@ export class FieldStore {
           fresh.salesperson === state.salesperson,
         'Assignment changed. Refresh and try again.',
       )
-      await this.write({ ...this.data, state: { ...fresh, events: state.events }, lastSync: Date.now() })
+      await this.write({ ...this.data, state: withHistory(fresh, state), lastSync: Date.now() })
       this.lastDownload = Date.now()
     })
   saveDraft = (draft?: State['draft']) =>
@@ -543,8 +552,7 @@ export class FieldStore {
     await this.serial(async () => {
       if (snapshot.version !== this.data.version || !this.data.queue.every((q) => q.status === 'Synced'))
         return
-      const events = snapshot.state.events
-      await this.write({ ...this.data, state: { ...updated, events }, lastSync: Date.now() })
+      await this.write({ ...this.data, state: withHistory(updated, snapshot.state), lastSync: Date.now() })
       this.lastDownload = Date.now()
     })
   }

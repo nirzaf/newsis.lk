@@ -238,7 +238,7 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
       visits++
       continue
     }
-    if (e.type === 'sale' && state.policy?.returnStock?.cancelledSales?.includes(e.id)) continue
+    if (e.type === 'sale' && state.cancelledSales?.includes(e.id)) continue
     if (sync !== 'Synced') pending++
     const payments = paymentTotals(e.payload)
     cash += payments.cash

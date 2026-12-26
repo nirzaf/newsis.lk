@@ -3,6 +3,7 @@ import { FieldStore, type Snapshot } from '../packages/store'
 import { sample, download, push, rpc, ApiError } from '../packages/client'
 import * as location from '../packages/location'
 import { expireEvidence, requireWindow } from '../packages/recovery'
+import { deviceTotals, salesDay } from '../packages/reporting'
 import { receipt } from '../packages/receipt'
 import { sessionTotals } from '../apps/mobile/src/desk'
 import { saveBrowser, loadBrowser } from '../packages/browser-store'
@@ -490,6 +491,23 @@ it('refreshes a cancelled sale once, retains the original event and flags unrela
   expect(push).toHaveBeenCalledTimes(2)
   data.products[0].stock = 19
   await expect(restored.sync(true)).rejects.toThrow('Vehicle stock changed for N045')
+  await restored.dispatch('checkout', {
+    photo: 'data:image/jpeg;base64,YQ==', latitude: 7, longitude: 80, accuracy: 5, stock: {}, cash: 0, remark: '',
+  })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'CLOSED' })
+  vi.mocked(download).mockResolvedValue(sample())
+  await restored.sync(true)
+  expect(latest().state.policy?.returnStock).toBeUndefined()
+  restored.stop()
+  const reopened = start()
+  await reopened.initialize()
+  await reopened.sync(true)
+  const day = salesDay(sale.createdAt)
+  expect(latest().state.events[1]).toEqual(sale)
+  expect(latest().state.cancelledSales).toEqual([sale.id])
+  expect(deviceTotals(latest().state, latest().queue, { start: day, end: day })).toMatchObject({
+    cash: 0, sales: 0, other: 0,
+  })
 })
 
 it('Q82 refreshes only verified stock changes once across retries and restart', async () => {
