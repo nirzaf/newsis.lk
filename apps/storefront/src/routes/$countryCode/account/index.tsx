@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useCustomer } from "@/lib/hooks/use-customer"
 import { useCustomerOrders } from "@/lib/hooks/use-customer-orders"
@@ -6,10 +7,14 @@ import { Auth, Recovery, useRecoveryToken } from "@/pages/auth"
 import { HttpTypes } from "@medusajs/types"
 
 export const Route = createFileRoute("/$countryCode/account/")({
+  validateSearch: (search): { mode?: "register" } =>
+    search.mode === "register" ? { mode: "register" } : {},
   component: AccountPage,
 })
 
 function AccountPage() {
+  const { mode } = Route.useSearch()
+  const [recover, setRecover] = useState(false)
   const token = useRecoveryToken()
   const { data: customer, isLoading: customerLoading } = useCustomer()
   const { countryCode } = Route.useParams()
@@ -27,7 +32,11 @@ function AccountPage() {
   }
 
   if (!customer) {
-    return <Auth />
+    return <Auth register={mode === "register"} />
+  }
+
+  if (recover) {
+    return <Recovery initialEmail={customer.email} onBack={() => setRecover(false)} />
   }
 
   const formatDate = (date: string) => {
@@ -55,6 +64,9 @@ function AccountPage() {
             <p>
               <span className="font-medium">Email:</span> {customer.email}
             </p>
+            <button type="button" className="underline" onClick={() => setRecover(true)}>
+              Reset password
+            </button>
           </div>
         </div>
 

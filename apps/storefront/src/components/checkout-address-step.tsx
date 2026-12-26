@@ -130,7 +130,7 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
             className="w-full"
           />
           <p className="text-xs text-zinc-600">
-            You'll receive order updates to this email.
+            We’ll email your order updates here. Guest checkout does not create a login.
           </p>
         </div>
 

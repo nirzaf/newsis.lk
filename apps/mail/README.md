@@ -8,6 +8,14 @@ ERPNext uses the outgoing account Newsis at newsis-mail port 2525 with login mai
 
 QTS Commerce uses NEWSIS_MAIL_TOKEN matching commerce-pass in /opt/medusa/.env. Recreate the app when rotating this token. Transactional subscribers live in apps/backend/src/subscribers. The admin feed stays separate. Password reset, verification and invite payloads bypass notification history. No promotional or abandoned-cart schedule is installed.
 
+### Customer password recovery
+
+Guest checkout sends order updates without setting a password. A guest must choose **Create an account** and finish registration before requesting a reset. Registered customers can use **Forgot password?** on the login page or **Reset password** in My Account. Only the latest link works. Never request a reset on someone's behalf during diagnosis.
+
+The storefront uses lowercase email for new accounts. The customer emailpass middleware preserves the spelling of an existing, unambiguous customer login. If two accounts differ only in email capitalization, enter the original address exactly. Medusa returns HTTP 201 for valid reset requests even when there is no login. That response alone cannot confirm email delivery.
+
+To verify the browser flow, run `node tests/seo/serve.mjs 5194` from a built storefront configured for the local test catalogue, then `python3 scripts/verify-account.py` from the repository root with Playwright installed. The test uses synthetic customer and mail-link responses.
+
 Run the backend test from the repository root on a Docker host with the built backend image.
 
     docker run --rm -i --network none -e NEWSIS_MAIL_TOKEN=test newsis-medusa:2.25.0 node - < apps/backend/tests/transactional-mail.cjs

@@ -35,7 +35,7 @@ export function useLogin() {
       password: string
     }) => {
       const token = await sdk.auth.login("customer", "emailpass", {
-        email,
+        email: email.trim(),
         password,
       })
 
@@ -72,6 +72,8 @@ export function useRegister() {
       first_name?: string
       last_name?: string
     }) => {
+      // Keep the emailpass identity and the new customer record identical.
+      email = email.trim().toLowerCase()
       let token: string
       try {
         token = await sdk.auth.register("customer", "emailpass", {

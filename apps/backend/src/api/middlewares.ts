@@ -1,0 +1,34 @@
+import { defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
+import { Modules } from "@medusajs/framework/utils"
+
+// Emailpass looks up its identifier exactly. Resolve the original spelling for
+// registered customers only. Guest orders never establish a login.
+function customerEmail(field: "email" | "identifier") {
+  return async (req: MedusaRequest, _res: MedusaResponse, next: MedusaNextFunction) => {
+    const body = req.body as Record<string, unknown> | undefined
+    const raw = body?.[field]
+    if (!body || typeof raw !== "string" || !raw.trim() || raw.length > 320) return next()
+
+    const email = raw.trim()
+    // Match literally, including addresses containing SQL pattern characters.
+    const customers = await req.scope.resolve(Modules.CUSTOMER).listCustomers(
+      { has_account: true, email: { $ilike: email.replace(/[\\%_]/g, "\\$&") } },
+      { select: ["email"], take: 2 },
+    )
+    // Never guess between two accounts whose addresses differ only in case.
+    const stored = customers.length === 1 ? customers[0].email : undefined
+    const identifier = stored && stored.toLowerCase() === email.toLowerCase() ? stored : email
+    body[field] = identifier
+    const validated = req.validatedBody as Record<string, unknown> | undefined
+    if (validated) validated[field] = identifier
+    return next()
+  }
+}
+
+export default defineMiddlewares({
+  routes: [
+    { matcher: "/auth/customer/emailpass", method: "POST", middlewares: [customerEmail("email")] },
+    { matcher: "/auth/customer/emailpass/register", method: "POST", middlewares: [customerEmail("email")] },
+    { matcher: "/auth/customer/emailpass/reset-password", method: "POST", middlewares: [customerEmail("identifier")] },
+  ],
+})
