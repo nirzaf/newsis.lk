@@ -34,6 +34,9 @@ importers:
       '@medusajs/icons':
         specifier: 2.25.1
         version: 2.25.1(react@19.3.1)
+      '@medusajs/js-sdk':
+        specifier: 2.25.1
+        version: 2.25.1
       '@medusajs/medusa':
         specifier: 2.25.1
         version: 2.25.1(82efc2055335232a0e23c328286adaa6)

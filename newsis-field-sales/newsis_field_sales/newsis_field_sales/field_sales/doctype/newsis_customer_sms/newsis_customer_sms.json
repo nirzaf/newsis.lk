@@ -10,7 +10,7 @@
  ],
  "autoname": "field:event_id",
  "engine": "InnoDB",
- "modified": "2026-12-26 10:00:00.000000",
+ "modified": "2026-12-26 19:10:00.000000",
  "field_order": [
   "event_id",
   "kind",
@@ -26,7 +26,12 @@
   "token_digest",
   "expires_at",
   "invoice_pdf",
-  "order_number"
+  "order_number",
+  "attempts",
+  "last_attempt",
+  "provider_uid",
+  "delivery_checked_at",
+  "admin_history"
  ],
  "fields": [
   {
@@ -48,7 +53,7 @@
    "fieldname": "state",
    "label": "State",
    "fieldtype": "Select",
-   "options": "Pending\nSending\nAccepted\nReview",
+   "options": "Pending\nSending\nAccepted\nDelivered\nFailed\nReview",
    "reqd": 1,
    "in_list_view": 1,
    "search_index": 1
@@ -126,6 +131,41 @@
    "fieldname": "order_number",
    "label": "Order Number",
    "fieldtype": "Data"
+  },
+  {
+   "fieldname": "attempts",
+   "label": "Attempts",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_attempt",
+   "label": "Last attempt",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "provider_uid",
+   "label": "Provider ID",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "delivery_checked_at",
+   "label": "Last delivery check",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "admin_history",
+   "label": "Admin requests",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "no_copy": 1
   }
  ]
 }

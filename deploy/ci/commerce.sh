@@ -22,6 +22,7 @@ docker run --rm --network none -w /app newsis-backend:ci node -e '
 '
 docker run --rm --network none -e NEWSIS_MAIL_TOKEN=fixture \
   -v "$PWD/apps/backend/tests/transactional-mail.cjs:/app/.medusa/server/test.cjs:ro" newsis-backend:ci node test.cjs
+docker run --rm --network none -i newsis-backend:ci node - <apps/backend/tests/order-sms.cjs
 dir=$(mktemp -d)
 cid=$(docker create newsis-backend:ci)
 trap 'docker rm "$cid" >/dev/null; rm -rf "$dir"' EXIT

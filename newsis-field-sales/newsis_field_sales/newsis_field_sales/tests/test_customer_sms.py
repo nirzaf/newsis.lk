@@ -227,3 +227,182 @@ class TestCustomerSMS(IntegrationTestCase):
         prepayment = frappe.get_doc(sms.TABLE, {"reference": advance})
         self.assertNotIn("https://", sms.prepare(prepayment))
         self.assertFalse(prepayment.invoice_pdf)
+
+    def setup_confirmation(self):
+        from newsis_field_sales import order_sms, pilot
+
+        sale = self.sale(1)
+        _, ref = self.send(
+            "order",
+            dict(
+                customerId=self.customer,
+                lines=sale["lines"],
+                total=sale["total"],
+                delivery=frappe.utils.today(),
+                special=False,
+                reason="",
+            ),
+        )
+        frappe.set_user("Administrator")
+        address = frappe.get_doc(
+            doctype="Address",
+            address_title="Test shipping",
+            address_type="Shipping",
+            address_line1="Sample",
+            city="Kandy",
+            country="Sri Lanka",
+            phone="0770000002",
+            links=[dict(link_doctype="Customer", link_name=self.customer)],
+        ).insert()
+        frappe.db.set_value(
+            "Sales Order",
+            ref,
+            dict(po_no="order_test", shipping_address_name=address.name),
+        )
+        order = frappe.get_doc("Sales Order", ref)
+        frappe.conf.newsis_sms.update(
+            commerce_user=pilot.MANAGER_USER, resend_users=["user_staff"]
+        )
+        args = dict(
+            order_id="order_test",
+            actor="user_staff",
+            display_id="33",
+            status="pending",
+            total=f"{order.grand_total:.2f}" + "0" * 15,
+            phone="+94770000002",
+        )
+        self.assertRaises(frappe.PermissionError, order_sms.confirmation, **args)
+        frappe.set_user(pilot.MANAGER_USER)
+        link = patch.object(
+            order_sms,
+            "_order_link",
+            return_value=frappe._dict(target=ref, state="pending"),
+        )
+        link.start()
+        self.addCleanup(link.stop)
+        return order, args
+
+    def test_confirmation_request(self):
+        from newsis_field_sales import order_sms as api
+
+        order, args = self.setup_confirmation()
+        status = api.confirmation(**args)
+        self.assertEqual(status["state"], "Not sent")
+        self.assertEqual(status["suffix"], "0002")
+        self.assertNotIn("94770", str(status))
+        rev = status["revision"]
+        self.assertTrue(rev)
+        self.assertRaises(
+            frappe.ValidationError, api.confirmation, **(args | dict(total="575.001"))
+        )
+        with patch.object(api, "_order_link", side_effect=frappe.QueryDeadlockError):
+            self.assertRaises(api.FieldConflict, api.confirmation, revision=rev, **args)
+        for key, value in [
+            ("status", "canceled"),
+            ("phone", "0770000003"),
+            ("total", "9999999"),
+        ]:
+            changed = args | {key: value}
+            self.assertFalse(api.confirmation(**changed)["revision"])
+            self.assertRaises(
+                api.FieldConflict, api.confirmation, revision=rev, **changed
+            )
+        denied = args | dict(actor="user_readonly")
+        self.assertFalse(api.confirmation(**denied)["revision"])
+        self.assertRaises(
+            frappe.PermissionError, api.confirmation, revision=rev, **denied
+        )
+        self.assertEqual(api.confirmation(**args, revision=rev)["state"], "Pending")
+        self.assertRaises(api.FieldConflict, api.confirmation, revision=rev, **args)
+        sms.website_order(order, args["phone"], 33)
+        self.assertEqual(frappe.db.count(sms.TABLE), 1)
+        with (
+            patch.object(frappe.db, "commit"),
+            patch.object(sms.requests, "post") as post,
+            patch.object(sms.requests, "get") as lookup,
+        ):
+            frappe.set_user("Administrator")
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {
+                "status": True,
+                "data": {"sms_id": "first"},
+            }
+            lookup.return_value.status_code = 200
+            lookup.return_value.json.return_value = {
+                "status": "success",
+                "data": {"uid": "first", "status": "Undelivered"},
+            }
+            sms.dispatch()
+            sms.dispatch()
+            post.assert_called_once()
+            lookup.assert_called_once()
+            self.assertIn("#33 confirmed", post.call_args.kwargs["json"]["message"])
+            frappe.set_user(frappe.conf.newsis_sms["commerce_user"])
+            failed = api.confirmation(**args)
+            self.assertEqual(failed["state"], "Failed")
+            self.assertNotEqual(rev, failed["revision"])
+            self.assertRaises(api.FieldConflict, api.confirmation, revision=rev, **args)
+            api.confirmation(**args, revision=failed["revision"])
+            self.assertRaises(
+                api.FieldConflict, api.confirmation, revision=failed["revision"], **args
+            )
+            frappe.set_user("Administrator")
+            post.return_value.json.return_value = {
+                "status": "success",
+                "data": {"uid": "second", "status": "Sent"},
+            }
+            lookup.return_value.json.return_value = {
+                "status": True,
+                "data": {"sms_id": "second", "status": "Delivered"},
+            }
+            sms.dispatch()
+            sms.dispatch()
+            self.assertEqual(post.call_count, 2)
+            self.assertEqual(lookup.call_count, 2)
+        row = frappe.get_doc(sms.TABLE, dict(kind="Order"))
+        self.assertIn("user_staff", row.admin_history)
+        self.assertIn("first", row.admin_history)
+        frappe.set_user(frappe.conf.newsis_sms["commerce_user"])
+        delivered = api.confirmation(**args)
+        self.assertEqual(delivered["attempts"], 2)
+        self.assertEqual(delivered["state"], "Delivered")
+        self.assertFalse(delivered["revision"])
+        self.assertRaises(
+            api.FieldConflict, api.confirmation, revision=failed["revision"], **args
+        )
+
+    def test_confirmation_uncertain_send(self):
+        from newsis_field_sales import order_sms as api
+
+        order, args = self.setup_confirmation()
+        sms.website_order(order, args["phone"], 33)
+        with (
+            patch.object(frappe.db, "commit"),
+            patch.object(sms.requests, "post") as post,
+        ):
+            frappe.set_user("Administrator")
+            post.return_value.status_code = 422
+            post.return_value.json.return_value = {"status": "error"}
+            sms.dispatch()
+            frappe.set_user(frappe.conf.newsis_sms["commerce_user"])
+            failed = api.confirmation(**args)
+            self.assertEqual(failed["state"], "Failed")
+            api.confirmation(**args, revision=failed["revision"])
+            frappe.set_user("Administrator")
+            post.side_effect = sms.requests.Timeout()
+            sms.dispatch()
+            sms.dispatch()
+            self.assertEqual(post.call_count, 2)
+            frappe.set_user(frappe.conf.newsis_sms["commerce_user"])
+            review = api.confirmation(**args)
+            self.assertEqual(review["state"], "Review")
+            self.assertFalse(review["revision"])
+            self.assertRaises(
+                api.FieldConflict, api.confirmation, revision=failed["revision"], **args
+            )
+        for data in [
+            {"uid": "other", "status": "Failed"},
+            {"uid": "test", "status": "Failed", "recipient": "0770000001"},
+            {"uid": "test", "status": "Queued"},
+        ]:
+            self.assertEqual(sms.delivery_result(data, "test", "94770000002"), {})

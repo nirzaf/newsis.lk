@@ -64,9 +64,13 @@ def amount_text(amount):
     return f"LKR {Decimal(amount) / 100:,.2f}"
 
 
-def queue(kind, company, customer, ref, amount, phone, *, label=None):
+def event_key(kind, company, customer, ref):
+    return digest(json.dumps([kind, company, customer, ref]))
+
+
+def queue(kind, company, customer, ref, amount, phone, *, label=None, history=None):
     # The unique primary key survives webhook retries and repeated report clicks.
-    key = digest(json.dumps([kind, company, customer, ref]))
+    key = event_key(kind, company, customer, ref)
     existing = frappe.db.get_value(TABLE, key, ["state", "mobile"], as_dict=True)
     if existing:
         require(
@@ -85,6 +89,7 @@ def queue(kind, company, customer, ref, amount, phone, *, label=None):
         mobile=phone,
         requested_by=frappe.session.user,
         order_number=label,
+        admin_history=history,
         state="Pending" if phone else "Review",
         reason=None if phone else "Missing or invalid customer mobile",
     )
@@ -249,6 +254,9 @@ def prepare(row):
             and order.currency == "LKR"
             and cents(order.grand_total) == amount
         )
+        if order.shipping_address_name:
+            phone = frappe.db.get_value("Address", order.shipping_address_name, "phone")
+            require((mobile(phone) if phone else contact(row.customer)) == row.mobile)
         return f"NEWSIS: Website order #{row.order_number} confirmed. Total {price}. Thank you."
     require(row.kind == "Payment" and contact(row.customer) == row.mobile)
     names = invoices(row)
@@ -322,10 +330,12 @@ def send_one(key):
         )
         return
     row.state = "Sending"
+    row.attempts = (row.attempts or 0) + 1
+    row.last_attempt = now_datetime()
     row.save()
     # Text.lk does not promise idempotent retries. Never replay an uncertain send.
     frappe.db.commit()
-    accepted = False
+    values = dict(state="Review", reason="Check Text.lk delivery log", **clear_pdf())
     try:
         response = requests.post(
             ENDPOINT,
@@ -339,18 +349,103 @@ def send_one(key):
             timeout=8,
             allow_redirects=False,
         )
-        accepted = (
-            200 <= response.status_code < 300
-            and response.json().get("status") == "success"
-        )
+        payload = response.json()
+        data = payload.get("data")
+        data = data if isinstance(data, dict) else {}
+        uid = provider_id(data)
+        status = payload.get("status")
+        if 200 <= response.status_code < 300 and (
+            status is True or status == "success"
+        ):
+            values = dict(state="Accepted", reason=None, provider_uid=uid)
+            if row.kind == "Order" and uid:
+                values.update(delivery_result(data, uid, row.mobile))
+        elif (
+            row.kind == "Order"
+            and (status is False or status == "error")
+            and (
+                200 <= response.status_code < 300
+                or response.status_code in (400, 401, 403, 422)
+            )
+            and not payload.get("data")
+            and not provider_id(payload)
+        ):
+            values = dict(state="Failed", reason="Text.lk rejected the request")
     except (requests.RequestException, ValueError, AttributeError):
         pass
-    values = (
-        dict(state="Accepted")
-        if accepted
-        else dict(state="Review", reason="Check Text.lk delivery log", **clear_pdf())
-    )
     frappe.db.set_value(TABLE, key, values)
+
+
+def provider_id(data):
+    uid = str(data.get("uid") or data.get("sms_id") or "")
+    return uid if re.fullmatch(r"[A-Za-z0-9_-]{1,120}", uid) else None
+
+
+def delivery_result(data, uid, recipient):
+    if provider_id(data) != uid or (
+        data.get("recipient") and mobile(str(data["recipient"])) != recipient
+    ):
+        return {}
+    status = str(data.get("delivery_status") or data.get("status")).strip().lower()
+    if status == "delivered":
+        return dict(state="Delivered")
+    if status in ("failed", "undelivered", "rejected", "expired"):
+        return dict(state="Failed", reason="Text.lk reported unsuccessful delivery")
+    return {}
+
+
+def _lookup_delivery(row):
+    try:
+        response = requests.get(
+            ENDPOINT.rsplit("/", 1)[0] + "/" + row.provider_uid,
+            headers={
+                "Authorization": "Bearer " + frappe.conf.newsis_sms["token"],
+                "Accept": "application/json",
+            },
+            timeout=5,
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return {}
+        result = response.json()
+        if result.get("status") is not True and result.get("status") != "success":
+            return {}
+        return delivery_result(result.get("data"), row.provider_uid, row.mobile)
+    except (requests.RequestException, ValueError, AttributeError):
+        return {}
+
+
+def check_delivery(key):
+    # A lookup is read-only. Lock only to apply the result, never during HTTP.
+    row = frappe.get_doc(TABLE, key)
+    now = now_datetime()
+    if (
+        row.kind != "Order"
+        or row.state != "Accepted"
+        or not configured_for(row.company)
+        or not row.provider_uid
+        or provider_id({"uid": row.provider_uid}) != row.provider_uid
+        or (
+            row.delivery_checked_at
+            and get_datetime(row.delivery_checked_at) > now - timedelta(minutes=5)
+        )
+    ):
+        return
+    values = _lookup_delivery(row)
+    current = frappe.db.get_value(
+        TABLE,
+        key,
+        ["state", "provider_uid", "attempts"],
+        as_dict=True,
+        for_update=True,
+    )
+    if (
+        current
+        and current.state == "Accepted"
+        and current.provider_uid == row.provider_uid
+        and current.attempts == row.attempts
+    ):
+        frappe.db.set_value(TABLE, key, dict(delivery_checked_at=now, **values))
 
 
 def dispatch():
@@ -380,15 +475,36 @@ def dispatch():
             )
     if not enabled():
         return
-    for key in frappe.get_all(
+    pending = frappe.get_all(
         TABLE,
         filters={"state": "Pending", "company": frappe.conf.newsis_sms["company"]},
         order_by="creation asc",
         pluck="name",
         limit=20,
-    ):
-        send_one(key)
-        frappe.db.commit()
+    )
+    now = now_datetime()
+    reports = frappe.get_all(
+        TABLE,
+        filters={
+            "kind": "Order",
+            "state": "Accepted",
+            "company": frappe.conf.newsis_sms["company"],
+            "provider_uid": ["is", "set"],
+            "last_attempt": [">", now - timedelta(days=2)],
+        },
+        or_filters=[
+            [TABLE, "delivery_checked_at", "is", "not set"],
+            [TABLE, "delivery_checked_at", "<", now - timedelta(minutes=5)],
+        ],
+        order_by="delivery_checked_at asc",
+        pluck="name",
+        limit=10,
+    )
+    # Give each outbox item its own transaction, including any status lock.
+    for action, keys in ((send_one, pending), (check_delivery, reports)):
+        for key in keys:
+            action(key)
+            frappe.db.commit()
 
 
 def boot(bootinfo):
