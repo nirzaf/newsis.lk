@@ -23,7 +23,10 @@ with sync_playwright() as pw:
         if path.endswith("/regions"):
             return route.fulfill(json={"regions":[region]})
         if "/shipping-options" in path:
-            return route.fulfill(json={"shipping_options":[dict(id="opt_1",name="Standard delivery",amount=300,calculated_price=dict(calculated_amount=300,currency_code="lkr"))]})
+            return route.fulfill(json={"shipping_options":[
+                dict(id="opt_1", name="Standard delivery", price_type="flat", amount=300),
+                dict(id="postal", name="Postal", price_type="flat", type={"code":"postal"}, amount=0),
+            ]})
         if "/payment-providers" in path:
             return route.fulfill(json={"payment_providers":[dict(id="pp_system_default")]})
         if path.endswith("/payment-sessions"):
@@ -34,7 +37,8 @@ with sync_playwright() as pw:
         if path.endswith("/promotions"):
             cart["promotions"]=[dict(id="promo",code="TEST")] if r.method=="POST" else []
         elif path.endswith("/shipping-methods"):
-            cart.update(shipping_total=300,total=885,shipping_methods=[dict(name="Standard delivery",amount=300,shipping_option_id="opt_1")])
+            assert data["option_id"] == "postal"
+            cart.update(shipping_total=0, total=585, shipping_methods=[dict(name="Postal", amount=0, shipping_option_id="postal")])
         elif path.endswith("/line-items/line_1") and r.method=="DELETE":
             cart.update(items=[],total=0,item_subtotal=0)
         elif path.endswith("/carts/cart_preview"):
@@ -66,13 +70,34 @@ with sync_playwright() as pw:
         for width in (320,390,1366):
             p.set_viewport_size({"width":width,"height":850})
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        for key,value in dict(email="test@example.invalid",first_name="Demo",last_name="Test",address_1="Test Street",city="Colombo",postal_code="00100",phone="0770000000").items():
-            p.locator("#"+key).fill(value)
+        p.locator("#same_as_billing").uncheck()
+        p.locator("#billing-first_name").wait_for()
+        expect(p.locator('input[name="company"], input[autocomplete="organization"]')).to_have_count(0)
+        p.locator("#email").fill("test@example.invalid")
+        for prefix, district, postcode in (("", "Colombo", "00100"), ("billing-", "Kandy", "20400")):
+            for key, value in dict(first_name="Demo", last_name="Test", address_1="Test Street", phone="0770000000").items():
+                p.locator("#" + prefix + key).fill(value)
+            p.locator("#" + prefix + "district").select_option(district)
+            p.locator("#" + prefix + "city").fill(postcode)
+            p.get_by_role("option").filter(has_text=postcode).first.click()
+            expect(p.locator("#" + prefix + "postal_code")).to_have_value(postcode)
         p.locator("textarea").fill("Test instructions")
         p.get_by_text("Continue to delivery").click()
+        postal = p.get_by_role("radio", name="Postal Free")
+        expect(postal).to_be_checked()
+        p.get_by_text("Standard delivery", exact=True).click()
+        expect(postal).not_to_be_checked()
+        p.get_by_text("Postal", exact=True).click()
+        expect(postal).to_be_checked()
         p.get_by_text("Continue to payment").click()
         p.get_by_text("Review order",exact=True).click()
         p.get_by_test_id("place-order-button").wait_for()
+        assert cart["shipping_total"] == 0 and cart["total"] == 585
+        assert cart["shipping_methods"][0]["name"] == "Postal"
+        assert cart["payment_collection"]["payment_sessions"][0]["provider_id"] == "pp_system_default"
+        assert "company" not in cart["shipping_address"] and "company" not in cart["billing_address"]
+        assert cart["shipping_address"]["postal_code"] == "00100"
+        assert cart["billing_address"]["postal_code"] == "20400"
         assert cart["metadata"]["notes"]=="Test instructions"
         for width in (1366,390,320):
             p.set_viewport_size({"width":width,"height":850})
