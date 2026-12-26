@@ -1,11 +1,12 @@
 """Client-decision regressions on the same disposable, rollback-only route fixture."""
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from newsis_field_sales import approvals, field_requests, pilot
+from newsis_field_sales import approvals, field_requests, locations, pilot
 from newsis_field_sales.access import insert
 from newsis_field_sales.api import v1
 from . import test_route as fixture
@@ -111,6 +112,41 @@ class TestFieldRequests(IntegrationTestCase):
             frappe.set_user(pilot.REP_USER)
             self.assertEqual(self.review(approval), pending)
             self.assertFalse(frappe.db.get_value("Customer", pending, "disabled"))
+
+    def test_desk_directory_requires_address_editor(self):
+        with patch.object(frappe, "has_permission", return_value=False):
+            self.assertRaises(frappe.PermissionError, locations.address_options)
+        try:
+            frappe.set_user("Guest")
+            self.assertRaises(frappe.PermissionError, locations.address_options)
+            frappe.set_user("Administrator")
+            self.assertEqual(len(locations.address_options()), 25)
+            self.assertIn("public/js/address.js", frappe.get_hooks("doctype_js")["Address"])
+        finally:
+            frappe.set_user(pilot.REP_USER)
+
+    def test_district_and_city_are_reviewed_and_persisted_together(self):
+        self.start()
+        registration = dict(
+            name="Location test outlet", contactName="Owner", phone="0810000289",
+            address="First road", category="Retailer", district="Kandy", town="Kandy",
+            **fixture.evidence(),
+        )
+        self.rejected(self.event("customer", registration | dict(district="Colombo")))
+        _, shop = self.send("customer", registration)
+        address = frappe.db.get_value("Customer", shop, "customer_primary_address")
+        def saved():
+            return frappe.db.get_value("Address", address, ["city", "county", "state"])
+        self.assertEqual(tuple(saved()), ("Kandy", "Kandy", "Central"))
+        payload = dict(
+            request="customer_change", target=shop, reason="Moved",
+            changes=dict(address="New street", district="Jaffna", town="Nallur"),
+        )
+        self.rejected(self.event("customer", payload | dict(changes=dict(town="Kandy"))))
+        key, _ = self.send("customer", payload)
+        self.assertEqual(tuple(saved()), ("Kandy", "Kandy", "Central"))
+        self.assertEqual(self.review(key), shop)
+        self.assertEqual(tuple(saved()), ("Nallur", "Jaffna", "Northern"))
 
     def test_updates_are_approved_rejectable_and_replay_safe(self):
         self.start()

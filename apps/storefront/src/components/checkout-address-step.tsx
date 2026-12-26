@@ -4,6 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { useSetCartAddresses } from "@/lib/hooks/use-checkout"
 import { AddressFormData } from "@/lib/types/global"
+import { cartAddress, savedDistrict } from "@/lib/utils/checkout-location"
 import { getStoredCountryCode } from "@/lib/utils/region"
 import { HttpTypes } from "@medusajs/types"
 import { useState } from "react"
@@ -20,9 +21,13 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   const [sameAsBilling, setSameAsBilling] = useState(() => {
     const billing = cart.billing_address
     const shipping = cart.shipping_address
-    return !billing || !shipping || Object.keys(billing).filter(key =>
-      ["first_name","last_name","company","address_1","address_2","country_code","province","city","postal_code","phone"].includes(key)
-    ).every(key => (billing[key as keyof typeof billing] || "") === (shipping[key as keyof typeof shipping] || ""))
+    if (!billing || !shipping) return true
+    const fields = [
+      "first_name", "last_name", "company", "address_1", "address_2",
+      "country_code", "province", "city", "postal_code", "phone",
+    ] as const
+    return savedDistrict(billing) === savedDistrict(shipping) &&
+      fields.every(key => (billing[key] || "") === (shipping[key] || ""))
   })
   const [notes,setNotes] = useState(typeof cart.metadata?.notes==="string" ? cart.metadata.notes : "")
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -46,60 +51,50 @@ const AddressStep = ({ cart, onNext }: AddressStepProps) => {
   // Get the default country from the cart's region
   const defaultCountryCode = cart.region?.countries?.[0]?.iso_2 || storedCountryCode || ""
 
-  const [shippingAddress, setShippingAddress] = useState<AddressFormData>({
+  const [shippingAddress, setShippingAddress] = useState<AddressFormData>(() => ({
     first_name: cart.shipping_address?.first_name || "",
     last_name: cart.shipping_address?.last_name || "",
     company: cart.shipping_address?.company || "",
     address_1: cart.shipping_address?.address_1 || "",
     address_2: cart.shipping_address?.address_2 || "",
+    district: savedDistrict(cart.shipping_address),
     city: cart.shipping_address?.city || "",
     postal_code: cart.shipping_address?.postal_code || "",
     province: cart.shipping_address?.province || "",
     country_code:
       cart.shipping_address?.country_code || defaultCountryCode,
     phone: cart.shipping_address?.phone || "",
-  })
-  const [billingAddress, setBillingAddress] = useState<AddressFormData>({
+  }))
+  const [billingAddress, setBillingAddress] = useState<AddressFormData>(() => ({
     first_name: cart.billing_address?.first_name || "",
     last_name: cart.billing_address?.last_name || "",
     company: cart.billing_address?.company || "",
     address_1: cart.billing_address?.address_1 || "",
     address_2: cart.billing_address?.address_2 || "",
+    district: savedDistrict(cart.billing_address),
     city: cart.billing_address?.city || "",
     postal_code: cart.billing_address?.postal_code || "",
     province: cart.billing_address?.province || "",
     country_code: cart.billing_address?.country_code || defaultCountryCode,
     phone: cart.billing_address?.phone || "",
-  })
+  }))
 
 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (isSubmitting) return
+    if (isSubmitting || !isFormValid()) return
 
     setIsSubmitting(true)
 
     try {
-      const submitData = new FormData()
-
-      // Add email
-      submitData.append("email", email.trim())
-      submitData.append("notes",notes.trim())
-
-      // Add shipping address
-      Object.entries(shippingAddress).forEach(([key, value]) => {
-        submitData.append(`shipping_address.${key}`, value)
+      await setAddressesMutation.mutateAsync({
+        email: email.trim(),
+        metadata: { notes: notes.trim() },
+        shipping_address: cartAddress(shippingAddress, cart.shipping_address),
+        billing_address: cartAddress(sameAsBilling ? shippingAddress : billingAddress, cart.billing_address),
       })
-
-      // Add billing address (same as shipping if checkbox is checked)
-      const billingData = sameAsBilling ? shippingAddress : billingAddress
-      Object.entries(billingData).forEach(([key, value]) => {
-        submitData.append(`billing_address.${key}`, value)
-      })
-
-      await setAddressesMutation.mutateAsync(submitData)
       onNext()
     } catch {
       // Error handled by mutation

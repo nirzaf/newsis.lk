@@ -27,6 +27,37 @@ function active() {
   return apply(s, newEvent(s, 'checkin', { ...evidence, accuracy: 3, stock }))
 }
 describe('Outlet registration', () => {
+  it('enforces the selected district and configured towns even offline', () => {
+    const s = active()
+    const register = (district: string, town: string) =>
+      apply(s, newEvent(s, 'customer', { ...customer, district, town }))
+    expect(() => register('Colombo', 'Kandy')).toThrow(/district/)
+    expect(() => register('Kandy', 'Peradeniya')).toThrow(/district/)
+    expect(register('Kandy', 'Kandy').customers.at(-1)?.area).toBe('Kandy')
+    if (!s.policy) throw new Error('Missing sample policy')
+    s.policy.towns = []
+    expect(register('Jaffna', 'Nallur').customers.at(-1)?.area).toBe('Nallur')
+    expect(() => register('Kandy', 'Nallur')).toThrow(/district/)
+    expect(() => register('Unknown', 'Kandy')).toThrow(/district/)
+  })
+
+  it('validates locality changes before queuing the request for management', () => {
+    const s = active()
+    const request = (district: string) =>
+      apply(
+        s,
+        newEvent(s, 'customer', {
+          id: '',
+          request: 'customer_change',
+          target: s.customers[0].id,
+          reason: 'Moved',
+          changes: { address: 'New street', district, town: 'Kandy' },
+        }),
+      )
+    expect(() => request('Galle')).toThrow(/district/)
+    expect(request('Kandy').customers).toEqual(s.customers)
+  })
+
   it('holds the registration off the route while approval is required', () => {
     const state = active()
     if (!state.policy) throw new Error('Missing training policy')

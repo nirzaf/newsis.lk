@@ -30,3 +30,5 @@ has_permission = {
     "Customer": "newsis_field_sales.visibility.allowed",
     "Sales Invoice": "newsis_field_sales.visibility.allowed",
 }
+
+doctype_js = {"Address": "public/js/address.js"}

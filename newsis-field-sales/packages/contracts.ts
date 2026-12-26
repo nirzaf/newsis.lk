@@ -111,6 +111,7 @@ export interface Payloads {
         accuracy?: number
         photo: string
         address2?: string
+        district?: string
         town?: string
         category?: string
         channel?: string
@@ -120,7 +121,7 @@ export interface Payloads {
         request: 'shared_customer' | 'customer_change' | 'route_change' | 'out_of_route'
         target: string
         reason: string
-        changes?: Partial<Record<'name' | 'contactName' | 'phone' | 'address' | 'email' | 'mobile', string>>
+        changes?: Partial<Record<'name' | 'contactName' | 'phone' | 'address' | 'district' | 'town' | 'email' | 'mobile', string>>
       }
   visit: Omit<Evidence, 'photo'> & {
     photo?: string

@@ -234,7 +234,7 @@ def _duplicate_outlet(name, phone, mobile, email):
 def customer(ctx, p, record):
     from .access import consistent
     from .policy import choices, config
-    from . import field_requests
+    from . import field_requests, locations
 
     if "request" in p:
         return field_requests.submit(ctx, p, record)
@@ -249,6 +249,7 @@ def customer(ctx, p, record):
             "email",
             "address",
             "address2",
+            "district",
             "town",
             "category",
             "channel",
@@ -287,13 +288,17 @@ def customer(ctx, p, record):
     line1 = text(p.get("address"))
     line2 = text(p["address2"]) if "address2" in p else ""
     masters = {}
+    region = {}
     for field, source in (
         ("town", "towns"),
         ("category", "categories"),
         ("channel", "channels"),
     ):
         allowed = choices(source)
-        if allowed or field in p:
+        if field == "town" and "district" in p:
+            region = locations.validate(p["district"], p.get("town"), allowed)
+            masters.update(town=p["town"], district=p["district"])
+        elif allowed or field in p:
             consistent(
                 p.get(field) in allowed,
                 "Choose an outlet value from the current master list",
@@ -339,6 +344,7 @@ def customer(ctx, p, record):
             address_line1=line1,
             address_line2=line2,
             city=town,
+            **region,
             country="Sri Lanka",
             is_primary_address=1,
             is_shipping_address=1,

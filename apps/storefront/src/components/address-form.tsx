@@ -1,3 +1,5 @@
+import CheckoutCity from "@/components/checkout-city"
+import { districts, provinceFor } from "@/lib/utils/checkout-location"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -40,6 +42,7 @@ const AddressForm = ({
   idPrefix = "",
   className,
 }: AddressFormProps) => {
+  const sriLanka = addressFormData.country_code === "lk"
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>(
     {}
@@ -65,6 +68,8 @@ const AddressForm = ({
       newErrors.last_name = "Last name is required"
     if (!addressFormData.address_1?.trim())
       newErrors.address_1 = "Address is required"
+    if (sriLanka && !districts.includes(addressFormData.district || ""))
+      newErrors.district = "Select a district"
     if (!addressFormData.city?.trim()) newErrors.city = "City is required"
     if (!addressFormData.postal_code?.trim())
       newErrors.postal_code = "Postal code is required"
@@ -79,7 +84,7 @@ const AddressForm = ({
     const isValid = Object.keys(newErrors).length === 0
     setIsFormValid?.(isValid)
     return isValid
-  }, [addressFormData, countriesInput, setIsFormValid])
+  }, [addressFormData, countriesInput, setIsFormValid, sriLanka])
 
   const handleChange = (field: string, value: string) => {
     setAddressFormData((prev) => ({ ...prev, [field]: value }))
@@ -195,29 +200,50 @@ const AddressForm = ({
         />
       </div>
 
-      {/* City, Province, Postal Code */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {sriLanka ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor={idPrefix + "district"} className="text-sm font-medium">District</label>
+            <select
+              id={idPrefix + "district"}
+              className="checkout-district"
+              name="district"
+              required
+              value={addressFormData.district || ""}
+              onChange={event => {
+                const district = event.target.value
+                setAddressFormData(prev => ({ ...prev, district, province: provinceFor(district), city: "", postal_code: "" }))
+              }}
+            >
+              <option disabled value="">Select district</option>
+              {districts.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </div>
+          <CheckoutCity
+            key={addressFormData.district}
+            id={idPrefix + "city"}
+            district={addressFormData.district || ""}
+            city={addressFormData.city}
+            onSelect={(city, postal_code) => setAddressFormData(prev => ({ ...prev, city, postal_code }))}
+          />
+        </div>
+      ) : (
         <div className="flex flex-col gap-2">
-          <label htmlFor={idPrefix+"city"} className="block text-sm font-medium">
-            City
-          </label>
+          <label htmlFor={idPrefix + "city"} className="text-sm font-medium">City</label>
           <Input
-            list={addressFormData.country_code === "lk" ? idPrefix+"lk-cities" : undefined}
             name="city"
-            id={idPrefix+"city"}
-            type="text"
+            id={idPrefix + "city"}
             autoComplete="address-level2"
             value={addressFormData.city || ""}
-            onChange={(e) => handleChange("city", e.target.value)}
+            onChange={event => handleChange("city", event.target.value)}
             placeholder="City"
           />
-          <datalist id={idPrefix+"lk-cities"}>
-            {[...Array.from({length:15},(_,i)=> "Colombo "+(i+1)), "Colombo", "Dehiwala", "Nugegoda", "Mount Lavinia", "Gampaha", "Kandy", "Negombo", "Galle", "Matara", "Jaffna", "Kurunegala", "Ratnapura", "Batticaloa", "Anuradhapura", "Trincomalee", "Badulla", "Kalutara"].map(city=><option key={city} value={city}/>)}
-          </datalist>
           {errors.city && touchedFields.city && (
             <div className="text-rose-900 text-sm mt-1">{errors.city}</div>
           )}
         </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="flex flex-col gap-2">
           <label htmlFor={idPrefix+"province"} className="block text-sm font-medium">
             Province (optional)
@@ -264,7 +290,9 @@ const AddressForm = ({
         <Select
           name="country_code"
           value={addressFormData.country_code || ""}
-          onValueChange={(value) => handleChange("country_code", value)}
+          onValueChange={country_code => setAddressFormData(prev => ({
+            ...prev, country_code, district: "", city: "", postal_code: "", province: "",
+          }))}
         >
           <SelectTrigger id={idPrefix+"country_code"} className="!border-zinc-200 !rounded-none !text-base !font-medium !px-4 !py-2 !h-auto !shadow-none !ring-0 focus:!ring-0">
             <SelectValue placeholder="Select country" />
