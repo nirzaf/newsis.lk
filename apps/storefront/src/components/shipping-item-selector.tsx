@@ -27,7 +27,7 @@ const ShippingItemSelector = ({
   const price =
     shippingOption.price_type === "calculated"
       ? calculatedPrice
-      : shippingOption.amount
+      : shippingOption.amount ?? shippingOption.calculated_price?.calculated_amount
 
   useEffect(() => {
     if (shippingOption.price_type !== "calculated") {
@@ -56,6 +56,7 @@ const ShippingItemSelector = ({
       >
         <div className="flex items-center gap-4">
           <Radio
+            name="delivery-method"
             checked={isSelected}
             onChange={() => handleSelect(shippingOption.id)}
             disabled={isDisabled}
@@ -76,7 +77,9 @@ const ShippingItemSelector = ({
         </div>
 
         <div className="text-right">
-          {price ? (
+          {price === 0 ? (
+            <span className="font-medium">Free</span>
+          ) : typeof price === "number" ? (
             <Price
               price={price}
               currencyCode={cart.currency_code}
