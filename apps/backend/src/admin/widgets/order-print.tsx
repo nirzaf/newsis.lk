@@ -30,12 +30,12 @@ async function loadOrder(id: string, signal?: AbortSignal) {
   return order
 }
 
-function Picker({ title, value, choices, select }: {
-  title: string; value: string; choices: [string, string][]; select: (value: string) => void
+function Picker({ title, value, choices, select, disabled }: {
+  title: string; value: string; choices: [string, string][]; select: (value: string) => void; disabled: boolean
 }) {
   return <div className="ns-print-field">
     <Label size="small">{title}</Label>
-    <Select value={value} onValueChange={select}>
+    <Select value={value} onValueChange={select} disabled={disabled}>
       <Select.Trigger aria-label={title}><Select.Value placeholder="Select a shipment" /></Select.Trigger>
       <Select.Content>{choices.map(([id, label]) =>
         <Select.Item key={id} value={id}>{label}</Select.Item>)}</Select.Content>
@@ -61,6 +61,7 @@ function Preview({ order, kind }: { order: Order; kind: Kind }) {
   }, [order, label])
   const collect = paymentInfo?.manual && selected && selected === groups[0]
   const change = (next: Partial<Options>) => {
+    if (busy) return
     setPreview(undefined)
     setError("")
     setOptions(previous => ({ ...previous, ...next }))
@@ -110,24 +111,24 @@ function Preview({ order, kind }: { order: Order; kind: Kind }) {
       <aside className="ns-print-controls">
         <Heading level="h2">Order #{order.display_id}</Heading>
         {kind !== "invoice" && <>
-          {groups.length > 1 && <Picker title="Shipment" value={options.shipment}
+          {groups.length > 1 && <Picker title="Shipment" value={options.shipment} disabled={busy}
             choices={groups.map(s => [s.id, s.title])}
             select={shipment => change({ shipment, cod: false })} />}
           <div className="ns-print-field">
             <Label size="small" htmlFor="ns-dispatch">Dispatch date</Label>
             <Input type="date" id="ns-dispatch" value={selected?.date || options.dispatch}
-              disabled={!!selected?.date} onChange={e => change({ dispatch: e.target.value })} />
+              disabled={busy || !!selected?.date} onChange={e => change({ dispatch: e.target.value })} />
           </div>
         </>}
         {label ? <>
-          <Picker title="Paper" value={options.sheet ? "sheet" : "thermal"}
+          <Picker title="Paper" value={options.sheet ? "sheet" : "thermal"} disabled={busy}
             choices={[["thermal", "Thermal · 100 × 150 mm"], ["sheet", "A4 · up to 4 labels"]]}
             select={value => change({ sheet: value === "sheet" })} />
-          <Picker title="Parcels in shipment" value={String(options.parcels)}
+          <Picker title="Parcels in shipment" value={String(options.parcels)} disabled={busy}
             choices={[1, 2, 3, 4].map(n => [String(n), n + (n === 1 ? " parcel" : " parcels")])}
             select={value => change({ parcels: Number(value) })} />
           {collect && <div className="ns-print-check">
-            <Checkbox id="ns-cod" checked={options.cod} onCheckedChange={cod => change({ cod: cod === true })} />
+            <Checkbox id="ns-cod" checked={options.cod} disabled={busy} onCheckedChange={cod => change({ cod: cod === true })} />
             <Label htmlFor="ns-cod" size="small">Confirm COD of LKR {money(paymentInfo.total)} on parcel 1 only</Label>
           </div>}
           {paymentInfo?.manual && <Text size="small">Manual payment is pending. Collect once on the first shipment only. Check prior dispatches before reprinting.</Text>}
