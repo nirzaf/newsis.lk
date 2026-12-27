@@ -409,7 +409,7 @@
                     if (key === "start" || key === "end") chip.classList.add("nr-date-only");
                 }
             }
-            const hint = add(form, "small", view === "customers" ? __("Dates refer to customer creation or identity sync.") :
+            const hint = add(form, "small", view === "customers" ? __("Historical profiles only. Find new buyers and delivery addresses in Medusa Admin.") :
                 __("Dates use the first order sync or ERP creation. Totals count each matching order once."), "nr-hint");
             const validate = () => end.setCustomValidity(start.value && end.value && start.value > end.value ?
                 __("Choose an end date on or after the start date.") : "");

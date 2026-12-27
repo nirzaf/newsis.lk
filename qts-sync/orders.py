@@ -12,7 +12,7 @@ import redis
 import requests
 from newsis_sidebar.commerce import (
     WAREHOUSE,
-    customer,
+    WEB_PARTY,
     money,
     payment_events,
     reconcile_finance,
@@ -22,7 +22,19 @@ from newsis_sidebar.commerce import (
     qty,
 )
 
-FIELDS = "+cart.id,+fulfillment_status,+payment_status,+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
+# Explicit fields replace Medusa's default billing and delivery address expansion.
+# The worker uses the phone in memory only for an order-bound SMS.
+FIELDS = (
+    "id,display_id,status,version,summary,total,tax_total,shipping_total,discount_total,"
+    "cart.id,currency_code,is_draft_order,*credit_lines,*fulfillments,*fulfillments.items,"
+    "*items,*items.detail,*items.tax_lines,*items.adjustments,*shipping_methods,"
+    "*shipping_methods.tax_lines,*shipping_methods.adjustments,"
+    "shipping_address.country_code,shipping_address.phone,"
+    "payment_collections.payments.id,payment_collections.payments.provider_id,"
+    "payment_collections.payments.amount,payment_collections.payments.currency_code,"
+    "payment_collections.payments.canceled_at,*payment_collections.payments.captures,"
+    "*payment_collections.payments.refunds"
+)
 API = "http://medusa-app-1:9000/admin/"
 CACHE = "qts:projection"
 WAKE = "qts:wake"
@@ -106,8 +118,6 @@ def reconcile(session, queue=None):
     }
     returned = Counter()
     returns = defaultdict(list)
-    for c in pages(session, "customers", "id,email,first_name,last_name,phone"):
-        errors += not process("Customer", c, lambda: customer(c))
     for r in pages(session, "returns", "+order_id,*items"):
         returns[r["order_id"]].append(r)
     for row in pages(session, "orders", "id,status"):
@@ -119,6 +129,8 @@ def reconcile(session, queue=None):
         )
         resp.raise_for_status()
         order = resp.json()["order"]
+        if order["id"] != row["id"]:
+            raise ValueError("Mismatched order response")
         related = returns.pop(row["id"], [])
         consistent = True
         for collection in order.get("payment_collections") or []:
@@ -179,6 +191,19 @@ def reconcile(session, queue=None):
         doc = frappe.get_doc("Sales Order", so)
         if doc.status in ("Closed", "On Hold"):
             continue
+        if (
+            doc.customer == WEB_PARTY
+            and "newsis_field_sales" in frappe.get_installed_apps()
+        ):
+            # A provider failure cannot undo a committed sale or replay a payment.
+            def confirm():
+                from newsis_field_sales.customer_sms import dispatch_web_order
+
+                dispatch_web_order(
+                    doc, (order.get("shipping_address") or {}).get("phone")
+                )
+
+            errors += not process("Confirmation", order, confirm)
         for i in doc.items:
             if i.warehouse == WAREHOUSE:
                 open_units = qty(max(0, i.qty - i.delivered_qty))

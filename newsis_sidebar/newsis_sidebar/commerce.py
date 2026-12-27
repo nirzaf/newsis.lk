@@ -106,6 +106,8 @@ def record(
         details=json.dumps(details, sort_keys=True) if details else None,
     )
     doc = lookup(key)
+    if doc and order and doc.order_id and doc.order_id != order:
+        raise ValueError("Source reference belongs to another order")
     fingerprint = digest(data)
     if doc and doc.fingerprint == fingerprint:
         return doc
@@ -133,93 +135,75 @@ def check_buyer(doc):
         raise ValueError("Website identity requires review")
 
 
-def customer(c):
-    email = (c.get("email") or "").strip().lower()
-    if not email or not frappe.utils.validate_email_address(email):
-        raise ValueError("Missing valid customer email")
-    key = "customer-" + c["id"]
-    email_key = "email-" + digest(email)
-    mapped, by_email = lookup(key), lookup(email_key)
-    if by_email and by_email.state == "Retired":
-        raise ValueError("Former email requires review")
-    if mapped and by_email and mapped.target != by_email.target:
-        raise ValueError("Conflicting customer identities")
-    name = (
-        " ".join(filter(None, [c.get("first_name"), c.get("last_name")])).strip()
-        or email
-    )
-    prior = mapped or by_email
-    if prior:
-        doc = frappe.get_doc("Customer", prior.target)
-        check_buyer(doc)
-        if doc.disabled:
-            raise ValueError("Disabled customer")
-    else:
-        # Never attach an order to an existing ERP customer by display name.
-        if (
-            frappe.db.exists("Customer", {"email_id": email})
-            or frappe.db.exists("Contact Email", {"email_id": email})
-            or frappe.db.exists("Customer", {"customer_name": name})
+WEB_PARTY = "NEWSIS Website Retail"
+PARTY_KEY = "newsis-website-retail-party"
+
+
+def website_party():
+    """One system-owned party. Never adopt or rename an existing customer."""
+    active = retail_active()
+    group = "Website Retail" if active else "RETAIL"
+    if not active and not (
+        frappe.local.site == "preview.local" and frappe.conf.mute_emails
+    ):
+        raise ValueError("Install the Website Retail channel before syncing orders")
+    link = lookup(PARTY_KEY)
+    if not link:
+        if not frappe.db.get_value("Customer Group", group, "name", for_update=True):
+            raise ValueError("Missing website customer group")
+        if frappe.db.exists("Customer", WEB_PARTY) or frappe.db.exists(
+            "Customer", {"customer_name": WEB_PARTY}
         ):
-            raise ValueError("Customer match requires review")
-        doc = frappe.get_doc(
+            raise ValueError("Reserved website customer name requires review")
+        party = frappe.get_doc(
             doctype="Customer",
-            customer_name=name,
-            customer_type="Individual",
-            customer_group="Website Retail" if retail_active() else "RETAIL",
+            customer_name=WEB_PARTY,
+            customer_type="Company",
+            customer_group=group,
             territory="Sri Lanka",
-            email_id=email,
-            mobile_no=c.get("phone"),
         )
-        doc.flags.newsis_verified_retail = True
-        doc.insert()
-    # Keep an existing Contact linked. Never replace a verified address on a different customer.
-    if mapped and (doc.email_id or "").lower() != email:
-        if by_email or frappe.db.exists("Contact Email", {"email_id": email}):
-            raise ValueError("Email change requires review")
-        contact = frappe.get_doc("Contact", doc.customer_primary_contact)
-        primary = [x for x in contact.email_ids if x.is_primary]
-        if len(primary) != 1 or primary[0].email_id.lower() != doc.email_id.lower():
-            raise ValueError("Contact change requires review")
-        record(
-            "email-" + digest(doc.email_id.lower()),
-            "Identity",
-            c["id"],
-            "Retired",
-            target=doc,
+        party.flags.newsis_verified_retail = True
+        party.insert(set_name=WEB_PARTY)
+        link = record(PARTY_KEY, "Website party", PARTY_KEY, "Linked", target=party)
+    if (
+        link.kind != "Website party"
+        or link.state != "Linked"
+        or link.target_type != "Customer"
+        or link.target != WEB_PARTY
+        or link.source_id != PARTY_KEY
+    ):
+        raise ValueError("Invalid website party link")
+    party = frappe.get_doc("Customer", WEB_PARTY)
+    check_buyer(party)
+    if (
+        party.disabled
+        or party.customer_name != WEB_PARTY
+        or party.customer_group != group
+        or party.customer_type != "Company"
+        or party.email_id
+        or party.mobile_no
+        or party.customer_primary_contact
+        or party.customer_primary_address
+        or frappe.db.exists(
+            "Dynamic Link",
+            {
+                "link_doctype": "Customer",
+                "link_name": WEB_PARTY,
+                "parenttype": ["in", ["Address", "Contact"]],
+            },
         )
-        primary[0].email_id = email
-        contact.save()
-        doc.reload()
-        doc.email_id = email
-        doc.save()
-    if mapped and name != email and doc.customer_name != name:
-        doc.customer_name = name
-        doc.save()
-    if mapped and c.get("phone") and c["phone"] != doc.mobile_no:
-        contact = frappe.get_doc("Contact", doc.customer_primary_contact)
-        nums = [x for x in contact.phone_nos if x.is_primary_mobile_no]
-        if len(nums) == 1:
-            nums[0].phone = c["phone"]
-        elif not nums:
-            contact.append("phone_nos", dict(phone=c["phone"], is_primary_mobile_no=1))
-        else:
-            raise ValueError("Mobile change requires review")
-        contact.save()
-        doc.reload()
-        doc.mobile_no = c["phone"]
-        doc.save()
-    record(
-        key,
-        "Customer",
-        c["id"],
-        "Linked",
-        target=doc,
-        details={"profile": digest([name, email, c.get("phone")])},
-    )
-    if not by_email:
-        record(email_key, "Identity", c["id"], "Linked", target=doc)
-    return doc
+    ):
+        raise ValueError(
+            "The website party must be active and have no personal details"
+        )
+    return party
+
+
+def provision_website_party():
+    """Operator entry point. Bench commits only after all checks pass."""
+    if frappe.session.user != "Administrator":
+        raise frappe.PermissionError
+    return website_party().name
 
 
 def money(x):
@@ -282,36 +266,6 @@ def payment_events(o):
             )
 
 
-def shipping_address(address, buyer):
-    if not address.get("address_1") or not address.get("city"):
-        return None
-    values = dict(
-        address_line1=address["address_1"],
-        address_line2=address.get("address_2"),
-        city=address["city"],
-        state=address.get("province"),
-        pincode=address.get("postal_code"),
-        phone=address.get("phone"),
-        country="Sri Lanka",
-    )
-    key = "address-" + digest([buyer.name, values])
-    linked = lookup(key)
-    if linked:
-        return linked.target
-    doc = frappe.get_doc(
-        dict(
-            doctype="Address",
-            address_type="Shipping",
-            address_title=buyer.customer_name,
-            links=[dict(link_doctype="Customer", link_name=buyer.name)],
-            **values,
-        )
-    )
-    doc.insert()
-    record(key, "Address", key, "Linked", target=doc)
-    return doc.name
-
-
 def new_sale(o, buyer):
     check_buyer(buyer)
     company = frappe.db.get_value("Company", {"abbr": "NCH"}, "name")
@@ -321,9 +275,6 @@ def new_sale(o, buyer):
             doctype="Sales Order",
             company=company,
             customer=buyer.name,
-            shipping_address_name=shipping_address(
-                o.get("shipping_address") or {}, buyer
-            ),
             selling_price_list="RETAIL",
             currency="LKR",
             po_no=o["id"],
@@ -377,6 +328,19 @@ def new_sale(o, buyer):
             ),
         )
     so.insert()
+    if buyer.name == WEB_PARTY and any(
+        so.get(key)
+        for key in (
+            "customer_address",
+            "shipping_address_name",
+            "contact_person",
+            "contact_mobile",
+            "contact_email",
+            "address_display",
+            "shipping_address",
+        )
+    ):
+        raise ValueError("Unexpected personal details on website order")
     if money(so.grand_total) != money(original):
         raise ValueError("Order totals differ")
     so.submit()
@@ -390,21 +354,32 @@ def sync_order(o, returns):
     if o["currency_code"].lower() != "lkr":
         raise ValueError("Unexpected currency")
     prior = lookup("order-" + oid)
-    location = o.get("shipping_address") or {}
+    # Keep any historical location snapshot unchanged on replay. New
+    # projections contain only operational references and status.
     metadata = dict(
-        city=location.get("city"),
-        district=(location.get("metadata") or {}).get("district"),
         display_id=o.get("display_id"),
         fulfillment_status=o.get("fulfillment_status"),
         payment_status=o.get("payment_status"),
     )
     so = frappe.get_doc("Sales Order", prior.target) if prior and prior.target else None
+    if prior and (
+        prior.kind != "Order"
+        or prior.source_id != oid
+        or prior.order_id != oid
+        or (prior.target and (prior.target_type != "Sales Order" or so.po_no != oid))
+    ):
+        raise ValueError("Website order link requires review")
+    if prior and prior.details:
+        previous = json.loads(prior.details)
+        for field in ("city", "district"):
+            if field in previous:
+                metadata[field] = previous[field]
     if o["status"] == "canceled":
         if so and so.docstatus == 1:
             for f in o["fulfillments"]:
                 link = lookup("delivery-" + f["id"])
                 if link and f.get("canceled_at"):
-                    dn = frappe.get_doc("Delivery Note", link.target)
+                    dn = linked_delivery(link, oid, so)
                     if dn.docstatus == 1:
                         dn.cancel()
                     record(link.name, "Delivery", f["id"], "Canceled", oid, dn)
@@ -416,22 +391,7 @@ def sync_order(o, returns):
     if address.get("country_code") not in (None, "lk"):
         raise ValueError("Destination requires review")
     if not prior:
-        customer_id = o.get("customer_id") or "guest-" + digest(o["email"].lower())
-        link = lookup("customer-" + customer_id)
-        buyer = (
-            frappe.get_doc("Customer", link.target)
-            if link
-            else customer(
-                dict(
-                    id=customer_id,
-                    email=o["email"],
-                    first_name=address.get("first_name"),
-                    last_name=address.get("last_name"),
-                    phone=address.get("phone"),
-                )
-            )
-        )
-        so = new_sale(o, buyer)
+        so = new_sale(o, website_party())
     if not so or so.docstatus != 1:
         raise ValueError("Order state conflict")
     items = {x["id"]: x for x in o["items"]}
@@ -466,6 +426,24 @@ def sync_order(o, returns):
         website_order(so, address.get("phone"), o.get("display_id"))
 
 
+def linked_delivery(link, oid, so):
+    # Multiple orders share the same party, so the party is never proof of ownership.
+    if (
+        link.order_id != oid
+        or link.target_type != "Delivery Note"
+        or link.kind != "Delivery"
+    ):
+        raise ValueError("Delivery link requires review")
+    dn = frappe.get_doc("Delivery Note", link.target)
+    if (
+        dn.customer != so.customer
+        or not dn.items
+        or any(i.against_sales_order != so.name for i in dn.items)
+    ):
+        raise ValueError("Delivery belongs to another order")
+    return dn
+
+
 def movements(so, o, returns, mapping):
     oid = o["id"]
     deliveries = []
@@ -476,13 +454,13 @@ def movements(so, o, returns, mapping):
         prior = lookup(key)
         if f.get("canceled_at"):
             if prior:
-                dn = frappe.get_doc("Delivery Note", prior.target)
+                dn = linked_delivery(prior, oid, so)
                 if dn.docstatus == 1:
                     dn.cancel()
                 record(key, "Delivery", f["id"], "Canceled", oid, dn)
             continue
         if prior:
-            dn = frappe.get_doc("Delivery Note", prior.target)
+            dn = linked_delivery(prior, oid, so)
             if dn.docstatus != 1:
                 raise ValueError("Delivery conflict")
         else:
@@ -728,6 +706,10 @@ def reconcile_finance(order, placed, settlements, enabled):
             complete
             and inv.docstatus == 1
             and inv.customer == so.customer
+            and prior.order_id == oid
+            and prior.target_type == "Sales Invoice"
+            and inv.items
+            and all(i.sales_order == so.name for i in inv.items)
             and money(inv.grand_total) == expected,
             "Invoice conflict",
         )

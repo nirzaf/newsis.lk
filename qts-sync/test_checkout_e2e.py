@@ -13,7 +13,7 @@ import requests
 
 from orders import API, CACHE, FIELDS, reconcile
 from test_p0 import receive
-from newsis_sidebar.commerce import lookup, WAREHOUSE
+from newsis_sidebar.commerce import lookup, WAREHOUSE, WEB_PARTY
 
 frappe.init(site="preview.local", sites_path=os.path.abspath("sites"))
 assert frappe.conf.db_host == "order-check-db" and frappe.conf.mute_emails
@@ -123,7 +123,16 @@ def checkout():
     sync()
     result = call(url + "/complete", {})
     assert result["type"] == "order", result.get("error", {}).get("message")
-    Path("/tmp/order-id").write_text(result["order"]["id"])
+    oid = result["order"]["id"]
+    # Medusa retains both address snapshots even though the ERP projection omits them.
+    saved = call(
+        "admin/orders/" + oid + "?fields=email,*billing_address,*shipping_address",
+        session=admin,
+    )["order"]
+    assert saved["email"] == cart["email"]
+    for key in ("billing_address", "shipping_address"):
+        assert all(saved[key][field] == value for field, value in address.items())
+    Path("/tmp/order-id").write_text(oid)
     print("Store cart completed")
 
 
@@ -146,6 +155,17 @@ def check(stage):
     sync()
     if stage == "checkout":
         assert order["cart"]["id"]
+        assert not order.get("email") and not order.get("billing_address")
+        assert not order["shipping_address"].get("address_1")
+        assert order["shipping_address"]["phone"] == "0770000000"
+        doc = frappe.get_doc("Sales Order", lookup("order-" + oid).target)
+        assert doc.customer == WEB_PARTY and not doc.shipping_address_name
+        assert not doc.contact_person and not doc.customer_address
+        assert not frappe.db.count(
+            "Dynamic Link",
+            dict(link_doctype="Customer", link_name=WEB_PARTY,
+                 parenttype=["in", ["Address", "Contact"]]),
+        )
         assert not queue.exists("qts:hold:" + order["cart"]["id"])
         Path("/tmp/payment-id").write_text(
             order["payment_collections"][0]["payments"][0]["id"]
@@ -214,7 +234,10 @@ def check_delivery(stage):
         call(path + "/complete", {}, admin)
     sync()
     sync()
-    view = call("store/orders/" + oid)["order"]
+    route = "store/orders/" + oid
+    assert store.get(base + route, timeout=30).status_code == 404
+    store.headers["x-newsis-checkout"] = order["cart"]["id"]
+    view = call(route)["order"]
     assert view["payment_status"] == "captured"
     assert view["fulfillment_status"] == ("shipped" if stage == "shipped" else "delivered")
     if stage == "completed":

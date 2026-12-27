@@ -39,6 +39,9 @@ class Dashboard(unittest.TestCase):
             sys.modules,
             {
                 "frappe": frappe,
+                "newsis_sidebar.commerce": SimpleNamespace(
+                    WEB_PARTY="NEWSIS Website Retail"
+                ),
                 "newsis_sidebar.retail": SimpleNamespace(
                     access_level=lambda: self.role
                 ),

@@ -35,12 +35,13 @@ class WebsiteOrderConfirmation(unittest.TestCase):
             )
             so = SimpleNamespace(
                 docstatus=1,
+                po_no=order["id"],
                 grand_total=220,
                 items=[SimpleNamespace(name="detail", item_code="item", qty=2)],
             )
             with (
                 patch.object(commerce, "lookup", return_value=None) as lookup,
-                patch.object(commerce, "customer"),
+                patch.object(commerce, "website_party"),
                 patch.object(commerce, "new_sale", return_value=so),
                 patch.object(commerce, "record"),
                 patch.object(commerce, "movements") as movements,
@@ -56,7 +57,12 @@ class WebsiteOrderConfirmation(unittest.TestCase):
                 movements.side_effect = None
                 commerce.sync_order(order, [])
                 lookup.return_value = SimpleNamespace(
-                    target="SO", details='{"lines":{"line":"detail"}}'
+                    target="SO",
+                    kind="Order",
+                    order_id=order["id"],
+                    source_id=order["id"],
+                    target_type="Sales Order",
+                    details='{"lines":{"line":"detail"}}',
                 )
                 frappe.get_doc.return_value = so
                 commerce.sync_order(order, [])

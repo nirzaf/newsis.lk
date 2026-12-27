@@ -45,7 +45,7 @@ window.newsis_retail_performance = async function () {
   }
   $("<p class='text-muted'>").text(__("A dash means no posted cost of goods. Prior untagged entries remain unclassified. Figures exclude operating expenses and manually tracked fees.")).appendTo(body);
   $("<h5>").text(__("Website Retail")).appendTo(body);
-  $("<p>").text(__("{0} customers · {1} new · {2} repeat buyers this month", [data.customers,data.new_customers,data.repeat_customers])).appendTo(body);
+  $("<p>").text(__("{0} historical profiles · {1} added · {2} repeat buyers this month. New buyer details are in Medusa.", [data.customers,data.new_customers,data.repeat_customers])).appendTo(body);
   $("<p>").text(__("{0} submitted orders · Average order value {1}",[data.orders,currency(data.average)])).appendTo(body);
   modal.show();
 };

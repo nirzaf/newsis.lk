@@ -1,3 +1,4 @@
+import { requireOrderOwner } from "../lib/order-owner"
 import { requestSmsBody } from "../lib/order-sms"
 import { authenticate, validateAndTransformBody, defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
@@ -28,6 +29,14 @@ function customerEmail(field: "email" | "identifier") {
 
 export default defineMiddlewares({
   routes: [
+    {
+      matcher: "/store/orders/:id",
+      method: "GET",
+      middlewares: [
+        authenticate("customer", ["session", "bearer"], { allowUnauthenticated: true, requireMfa: true }),
+        requireOrderOwner,
+      ],
+    },
     {
       matcher: "/admin/orders/:id/confirmation-sms",
       middlewares: [authenticate("user", ["session", "bearer"])],

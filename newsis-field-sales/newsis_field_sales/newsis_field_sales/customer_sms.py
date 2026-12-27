@@ -1,7 +1,8 @@
-"""Transactional Text.lk outbox. Only the scheduler can contact the provider."""
+"""Transactional Text.lk outbox. The private order worker supplies retail numbers at send time."""
 
 import base64
 import hashlib
+import hmac
 import io
 import json
 import re
@@ -20,6 +21,7 @@ from .access import cents, require
 from .customer_scope import require_field_customer
 
 TABLE = "NEWSIS Customer SMS"
+WEB_PARTY = "NEWSIS Website Retail"
 ENDPOINT = "https://app.text.lk/api/v3/sms/send"
 ROLES = ("Accounts User", "Accounts Manager", "System Manager")
 
@@ -41,6 +43,17 @@ def mobile(value):
     number = re.sub(r"[ ()-]", "", value or "")
     match = re.fullmatch(r"(?:0|\+?94)(7[0-9]{8})", number)
     return "94" + match[1] if match else ""
+
+
+def web_recipient(reference, phone):
+    """Bind one order to its original phone without keeping a buyer directory."""
+    number = mobile(phone)
+    if not number:
+        return ""
+    # Bind to this site and order. Never reuse a party-level contact for web orders.
+    key = frappe.conf.encryption_key or frappe.conf.newsis_sms["token"]
+    data = json.dumps(["website-order-sms", reference, number]).encode()
+    return "web:" + hmac.new(key.encode(), data, hashlib.sha256).hexdigest()
 
 
 def contact(customer):
@@ -103,6 +116,7 @@ def payment_received(doc, method=None):
         configured_for(doc.company)
         and doc.docstatus == 1
         and doc.party_type == "Customer"
+        and doc.party != WEB_PARTY
         and doc.payment_type == "Receive"
         and doc.paid_from_account_currency == "LKR"
         and cents(doc.paid_amount) > 0
@@ -134,7 +148,9 @@ def website_order(order, phone, display_id):
             order.customer,
             order.name,
             cents(order.grand_total),
-            mobile(phone) if phone else contact(order.customer),
+            web_recipient(order.name, phone)
+            if order.customer == WEB_PARTY
+            else (mobile(phone) if phone else contact(order.customer)),
             label=label,
         )
 
@@ -237,8 +253,17 @@ def render(names):
     return encrypt(base64.b64encode(result.getvalue()).decode())
 
 
-def prepare(row):
-    require(mobile(row.mobile) == row.mobile and row.mobile)
+def prepare(row, order_phone=None):
+    if row.customer == WEB_PARTY:
+        require(
+            row.kind == "Order"
+            and row.mobile
+            and hmac.compare_digest(
+                web_recipient(row.reference, order_phone), row.mobile
+            )
+        )
+    else:
+        require(mobile(row.mobile) == row.mobile and row.mobile)
     amount = cents(row.amount)
     price = amount_text(amount)
     if row.kind == "Balance":
@@ -256,7 +281,12 @@ def prepare(row):
             and order.currency == "LKR"
             and cents(order.grand_total) == amount
         )
-        if order.shipping_address_name:
+        if row.customer == WEB_PARTY:
+            require(
+                not order.shipping_address_name
+                and order.status not in ("Closed", "Cancelled", "On Hold")
+            )
+        elif order.shipping_address_name:
             phone = frappe.db.get_value("Address", order.shipping_address_name, "phone")
             require((mobile(phone) if phone else contact(row.customer)) == row.mobile)
         return f"NEWSIS: Website order #{row.order_number} confirmed. Total {price}. Thank you."
@@ -318,12 +348,22 @@ def invoice_pdf(token: str):
     )
 
 
-def send_one(key):
+def dispatch_web_order(order, phone):
+    """Private sync worker only. Called after the order transaction commits."""
+    if order.customer != WEB_PARTY or not configured_for(order.company):
+        return
+    key = event_key("Order", order.company, WEB_PARTY, order.name)
+    if frappe.db.get_value(TABLE, key, "state") == "Pending":
+        send_one(key, order_phone=mobile(phone))
+
+
+def send_one(key, *, order_phone=None):
     row = frappe.get_doc(TABLE, key, for_update=True)
     if row.state != "Pending" or not configured_for(row.company):
         return
     try:
-        message = prepare(row)
+        message = prepare(row, order_phone)
+        recipient = order_phone if row.customer == WEB_PARTY else row.mobile
     except Exception:
         frappe.db.set_value(
             TABLE,
@@ -346,7 +386,7 @@ def send_one(key):
                 "Accept": "application/json",
             },
             json=dict(
-                recipient=row.mobile, sender_id="NEWSIS", type="plain", message=message
+                recipient=recipient, sender_id="NEWSIS", type="plain", message=message
             ),
             timeout=8,
             allow_redirects=False,
@@ -361,7 +401,7 @@ def send_one(key):
         ):
             values = dict(state="Accepted", reason=None, provider_uid=uid)
             if row.kind == "Order" and uid:
-                values.update(delivery_result(data, uid, row.mobile))
+                values.update(delivery_result(data, uid, recipient))
         elif (
             row.kind == "Order"
             and (status is False or status == "error")
@@ -383,15 +423,19 @@ def provider_id(data):
     return uid if re.fullmatch(r"[A-Za-z0-9_-]{1,120}", uid) else None
 
 
-def delivery_result(data, uid, recipient):
+def delivery_result(data, uid, recipient, reference=None):
     if provider_id(data) != uid:
         return {}
     # Text.lk uses from/to on delivery reports and recipient on send responses.
     if any(data.get(field, "NEWSIS") != "NEWSIS" for field in ("from", "sender_id")):
         return {}
     for field in ("to", "recipient"):
-        if field in data and mobile(str(data[field])) != recipient:
-            return {}
+        if field in data:
+            number = mobile(str(data[field]))
+            if reference:
+                number = web_recipient(reference, number)
+            if not number or number != recipient:
+                return {}
     status = str(data.get("delivery_status") or data.get("status")).strip().lower()
     if status == "delivered":
         return dict(state="Delivered")
@@ -416,7 +460,12 @@ def _lookup_delivery(row):
         result = response.json()
         if result.get("status") is not True and result.get("status") != "success":
             return {}
-        return delivery_result(result.get("data"), row.provider_uid, row.mobile)
+        return delivery_result(
+            result.get("data"),
+            row.provider_uid,
+            row.mobile,
+            row.reference if row.customer == WEB_PARTY else None,
+        )
     except (requests.RequestException, ValueError, AttributeError):
         return {}
 
@@ -483,7 +532,11 @@ def dispatch():
         return
     pending = frappe.get_all(
         TABLE,
-        filters={"state": "Pending", "company": frappe.conf.newsis_sms["company"]},
+        filters={
+            "state": "Pending",
+            "company": frappe.conf.newsis_sms["company"],
+            "customer": ["!=", WEB_PARTY],
+        },
         order_by="creation asc",
         pluck="name",
         limit=20,
