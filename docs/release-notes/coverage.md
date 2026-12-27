@@ -4,7 +4,7 @@
 
 ## What the numbers mean
 
-The [A–Z index](user-guide/feature-index.md) maps **141 named tasks** to instructions. It comprises 91 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
+The [A–Z index](user-guide/feature-index.md) maps **142 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
 The tables below map **159 of 159 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
@@ -102,7 +102,7 @@ The tables below map **159 of 159 source entries** in seven defined sets to a gu
 | Source entry | Purpose and boundary | Instructions |
 | --- | --- | --- |
 | `/app/guides` | Search walkthroughs and open Release Notes | [QTS Commerce task reference](user-guide/admin-reference.md) |
-| `/app/orders` | Orders · 19 lessons | [QTS Commerce task reference](user-guide/admin-reference.md#orders) |
+| `/app/orders` | Orders · 20 lessons | [QTS Commerce task reference](user-guide/admin-reference.md#orders) |
 | `/app/draft-orders` | Draft Orders · 1 lesson | [QTS Commerce task reference](user-guide/admin-reference.md#draft-orders) |
 | `/app/products` | Products · 10 lessons | [QTS Commerce task reference](user-guide/admin-reference.md#products) |
 | `/app/collections` | Collections · 2 lessons | [QTS Commerce task reference](user-guide/admin-reference.md#collections) |

@@ -12,6 +12,8 @@
 
 **Example.** For two parcels, record tracking for the dispatched one and keep the second pending. Correct a wrong address before printing a label. If the carrier already has the parcel, contact dispatch instead of changing only the order screen.
 
+Use [Print parcel documents](../admin-reference.md#print-parcel-documents) to prepare the shipping label, delivery challan and website invoice. Keep the item list and prices inside the parcel.
+
 ## No delivery option
 
 In **Settings → Locations and delivery** inspect the stock location, service zone and option price. Check the region, destination, sales channel and **Shipping profiles**. The service must cover both the address and products. Ask a settings administrator to test an eligible address and an excluded address. Do not invent a fee or promise an arrival date.
