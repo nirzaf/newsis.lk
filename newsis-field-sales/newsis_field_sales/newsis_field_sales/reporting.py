@@ -10,6 +10,7 @@ import frappe
 
 from .access import assigned_routes, authorized, cents, configuration, require
 from .catalog import balances, credit
+from .customer_scope import field_only, route_stops
 from .install import MANAGER
 from .policy import config
 from .report_metrics import (
@@ -38,7 +39,7 @@ def _scope():
             & (shift.agent == tx.agent)
             & (shift.warehouse == tx.warehouse)
         )
-        .where(tx.state == "Synced")
+        .where((tx.state == "Synced") & field_only(tx.customer))
     )
 
 
@@ -560,7 +561,7 @@ def _tables(start, end):
         )
     }
     customers = defaultdict(set)
-    for row in frappe.get_all("Field Route Stop", fields=["customer", "route"]):
+    for row in route_stops():
         customers[row.route].add(row.customer)
     warehouses = [value for value in (cfg.vehicle_one, cfg.vehicle_two) if value]
     tx = frappe.qb.DocType("Mobile Sync Transaction")

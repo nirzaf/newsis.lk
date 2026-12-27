@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.utils import getdate, today
 from .access import cents, require
+from .customer_scope import field_only
 from .policy import config
 
 
@@ -345,11 +346,13 @@ def linked(records, field, doctype, fields):
 
 
 def customers(ctx, full, read_only=False):
-    stops = frappe.get_all(
-        "Field Route Stop",
-        filters={"route": ctx.route},
-        fields=["customer", "shop_name", "address", "phone", "lat", "lng"],
-        order_by="shop_name",
+    stop = frappe.qb.DocType("Field Route Stop")
+    stops = (
+        frappe.qb.from_(stop)
+        .where((stop.route == ctx.route) & field_only(stop.customer))
+        .select(stop.customer, stop.shop_name, stop.address, stop.phone, stop.lat, stop.lng)
+        .orderby(stop.shop_name)
+        .run(as_dict=True)
     )
     ids = [s.customer for s in stops]
     if not ids:

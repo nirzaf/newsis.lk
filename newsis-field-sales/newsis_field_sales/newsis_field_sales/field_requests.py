@@ -17,6 +17,7 @@ from .access import (
     require,
     text,
 )
+from .customer_scope import field_only, require_field_customer
 from .install import MANAGER
 
 IDENTITY = "Field Outlet Identity"
@@ -54,10 +55,15 @@ def identity_fields(p: dict, enabled: bool) -> dict:
 
 def matched_identity(values: dict) -> bool:
     # Call under the registration company lock. A locking read sees concurrent inserts.
-    return any(
-        frappe.db.get_value(IDENTITY, {field: values[field]}, "name", for_update=True)
-        for field in ("nic_tag", "br_tag")
-        if field in values
+    identity = frappe.qb.DocType(IDENTITY)
+    keys = [identity[field] == values[field] for field in ("nic_tag", "br_tag") if field in values]
+    return bool(
+        keys and frappe.qb.from_(identity)
+        .select(identity.name)
+        .where(frappe.qb.terms.Criterion.any(keys) & field_only(identity.customer))
+        .limit(1)
+        .for_update()
+        .run()
     )
 
 
@@ -65,7 +71,13 @@ def matched_identity(values: dict) -> bool:
 def outlet_identity(customer: str):
     """Managers see only suffixes, never matching keys or unmasked identifiers."""
     authorized(MANAGER)
-    name = frappe.db.get_value(IDENTITY, {"customer": text(customer)})
+    customer = text(customer)
+    require_field_customer(customer)
+    return masked_identity(customer)
+
+
+def masked_identity(customer):
+    name = frappe.db.get_value(IDENTITY, {"customer": customer})
     if not name:
         return {}
     doc = frappe.get_doc(IDENTITY, name)
@@ -145,6 +157,7 @@ def submit(ctx, p: dict, record) -> str:
         reason = f"From {ctx.route} · {reason}"
     else:
         require(kind in ("shared_customer", "out_of_route"))
+        require_field_customer(target)
         # An exact reference is needed. Do not provide a cross-route customer search.
         require(
             not frappe.db.exists(

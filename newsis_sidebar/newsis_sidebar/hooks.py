@@ -27,3 +27,13 @@ doc_events = {
     }
     for dt in _stock_forms
 }
+
+# Page scripts load only on the retail route. Desk startup has no dependency on them.
+page_js = {"website-retail": ["retail_settings.js", "retail_finance.js", "retail_dashboard.js"]}
+extend_bootinfo = "newsis_sidebar.retail.boot"
+_channels = ("Customer", "Sales Order", "Sales Invoice", "Delivery Note", "Payment Entry")
+for _dt in _channels:
+    doc_events[_dt] = {"validate": "newsis_sidebar.retail.classify"}
+_private = (*_channels, "Contact", "Address", "QTS Sync Record")
+permission_query_conditions = {dt: "newsis_sidebar.retail.conditions" for dt in _private}
+has_permission = {dt: "newsis_sidebar.retail.allowed" for dt in _private}

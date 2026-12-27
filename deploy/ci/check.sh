@@ -7,6 +7,10 @@ python3 -B -m unittest discover -s newsis_sidebar/tests -p test_pack_units.py
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_stock_approval.py
 node --check newsis_sidebar/newsis_sidebar/public/js/stock-approval.js
 node --test newsis_sidebar/tests/customer-sms.test.mjs
+python3 -B -m unittest discover -s newsis_sidebar/tests -p test_order_sms.py
+python3 -B -m unittest discover -s qts-sync -p "test_retail*.py"
+node --test qts-sync/test_retail_finance.cjs
+for script in newsis_sidebar/newsis_sidebar/retail*.js newsis_sidebar/newsis_sidebar/newsis_sidebar/page/*/*.js; do node --check "$script"; done
 node qts-sync/test-uom.mjs
 node --check qts-sync/p0-fixture.cjs
 SYNC_DB_PASSWORD=ci docker compose -f qts-sync/compose.yaml config --quiet

@@ -18,6 +18,7 @@ from .access import (
     text,
 )
 from .catalog import locked_credit
+from .customer_scope import field_only
 from .install import MANAGER
 from .policy import config
 
@@ -470,6 +471,7 @@ def sales_exposure():
             & (invoice.company == settings.company)
             & (invoice.is_return == 0)
             & (tx.reason == "Sales exposure")
+            & field_only(tx.customer)
         )
         .select(
             tx.name, tx.customer, tx.reference, tx.warehouse, tx.occurred, tx.details

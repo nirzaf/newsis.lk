@@ -1,6 +1,7 @@
 """Restrict the standard records read by ERPNext's Payment Entry validator."""
 
 import frappe
+from .customer_scope import route_stops
 from .install import REP, ACCOUNTS
 
 
@@ -11,7 +12,7 @@ def scope(user):
         return None
     if not frappe.db.get_single_value("Field Sales Settings", "enabled"):
         return []
-    filters = {}
+    routes = None
     if ACCOUNTS not in roles:
         route = frappe.db.get_value(
             "Route Assignment", dict(agent=user, enabled=1), "route"
@@ -32,8 +33,8 @@ def scope(user):
                 return []
             if not frappe.db.get_value("Field Sales Route", active, "enabled"):
                 return []
-        filters["route"] = active or route
-    return frappe.get_all("Field Route Stop", filters=filters, pluck="customer")
+        routes = [active or route]
+    return [stop.customer for stop in route_stops(routes)]
 
 
 def allowed(doc, user=None, permission_type=None, **kwargs):

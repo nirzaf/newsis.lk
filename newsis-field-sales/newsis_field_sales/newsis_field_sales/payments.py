@@ -22,6 +22,7 @@ from .access import (
     require,
     text,
 )
+from .customer_scope import field_only, require_field_customer
 from .install import ACCOUNTS, MANAGER
 from .policy import choices, config
 
@@ -369,6 +370,8 @@ def _advances(company, customers=None):
     )
     if customers is not None:
         query = query.where(receipt.customer.isin(customers))
+    else:
+        query = query.where(field_only(receipt.customer))
     return query.run(as_dict=True)
 
 
@@ -428,6 +431,7 @@ def _audit(row, action, *, key=None, **fields):
 def _lock_receipt(key):
     customer = frappe.db.get_value("Cheque Register", identity(key), "customer")
     require(customer, "Unknown collection")
+    require_field_customer(customer)
     frappe.get_doc("Customer", customer, for_update=True)
     row = frappe.get_doc("Cheque Register", key, for_update=True)
     require(row.customer == customer)
@@ -632,6 +636,7 @@ def deposit_reminders():
             receipt.state.isin(PENDING[:2])
             & (receipt.method == "Cheque")
             & (receipt.cheque_date <= cutoff)
+            & field_only(receipt.customer)
             & action.name.isnull()
         )
         .select(receipt.name)
@@ -655,6 +660,7 @@ def _holds(start):
         .where(
             (receipt.method == "Cheque")
             & (receipt.state == "Bounced")
+            & field_only(receipt.customer)
             & action.name.isnull()
         )
         .select(receipt.name, receipt.customer, receipt.amount)
@@ -707,6 +713,7 @@ def collection_desk(id: str = "", start: int = 0, holds: int = 0):
     integer(start, 0, 1_000_000)
     if id:
         receipt = frappe.get_doc("Cheque Register", identity(id))
+        require_field_customer(receipt.customer)
         history = frappe.get_all(
             ACTION,
             filters={"receipt": receipt.name},
@@ -768,21 +775,24 @@ def collection_desk(id: str = "", start: int = 0, holds: int = 0):
             allocations=json.loads(receipt.allocations),
             voucher=receipt.payment_entry,
         )
-    rows = frappe.get_all(
-        "Cheque Register",
-        fields=["name", "state", "customer", "amount", "method", "cheque_date"],
-        filters={"method": ["in", ["Cash", "Cheque", "Bank"]]},
-        order_by="creation desc, name asc",
-        start=start,
-        limit=31,
-    )
     register = frappe.qb.DocType("Cheque Register")
+    rows = (
+        frappe.qb.from_(register)
+        .select("name", "state", "customer", "amount", "method", "cheque_date")
+        .where(register.method.isin(["Cash", "Cheque", "Bank"]) & field_only(register.customer))
+        .orderby(register.creation, order=frappe.qb.desc)
+        .orderby(register.name)
+        .offset(start)
+        .limit(31)
+        .run(as_dict=True)
+    )
     action = frappe.qb.DocType(ACTION)
     reminders = (
         frappe.qb.from_(register)
         .join(action)
         .on((action.receipt == register.name) & (action.action == "Deposit reminder"))
         .where(register.state.isin(PENDING[:2]) & (register.method == "Cheque"))
+        .where(field_only(register.customer))
         .select(register.name, register.customer, register.cheque_date)
         .orderby(register.cheque_date)
         .run(as_dict=True)
@@ -816,6 +826,7 @@ def collection_proof(id: str):
     """A narrowly scoped proof viewer. No private file names or URLs leave the server."""
     authorized(ACCOUNTS)
     receipt = frappe.get_doc("Cheque Register", identity(id))
+    require_field_customer(receipt.customer)
     require(receipt.method in ("Bank", "Cheque"))
     files = frappe.get_all(
         "File",
