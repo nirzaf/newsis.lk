@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import get_first_day, getdate
 from pypika.functions import Count, Sum
 
+from newsis_sidebar.commerce import WEB_PARTY
 from newsis_sidebar.retail import CHANNELS, GROUP, WHOLESALE_ROLES, access_level
 
 
@@ -89,15 +90,16 @@ def performance():
     ).run(as_dict=True)
     count = sum(row.n for row in orders)
     value = sum((Decimal(str(row.amount)) for row in orders), Decimal(0))
+    profiles = {"customer_group": GROUP, "name": ["!=", WEB_PARTY]}
     return dict(
         start=start,
         end=today,
         channels=list(summary.values()),
-        customers=frappe.db.count("Customer", {"customer_group": GROUP}),
+        customers=frappe.db.count("Customer", profiles),
         new_customers=frappe.db.count(
-            "Customer", {"customer_group": GROUP, "creation": [">=", start]}
+            "Customer", {**profiles, "creation": [">=", start]}
         ),
-        repeat_customers=sum(row.n > 1 for row in orders),
+        repeat_customers=sum(row.n > 1 and row.customer != WEB_PARTY for row in orders),
         orders=count,
         average=(value / count).quantize(Decimal("0.01")) if count else None,
     )

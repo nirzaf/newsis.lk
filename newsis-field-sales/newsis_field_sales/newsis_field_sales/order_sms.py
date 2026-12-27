@@ -131,10 +131,20 @@ def _confirmation(
     )
     state = row.state if row else "Not sent"
     address = order.shipping_address_name
-    number = (
-        sms.mobile(frappe.db.get_value("Address", address, "phone")) if address else ""
-    )
-    destination = row.mobile if row else number
+    if order.customer == sms.WEB_PARTY:
+        # Only a committed order with a matching original recipient can be retried.
+        number = sms.mobile(phone)
+        matches = (
+            row and not address and row.mobile == sms.web_recipient(order.name, number)
+        )
+        destination = number if matches else ""
+    else:
+        number = (
+            sms.mobile(frappe.db.get_value("Address", address, "phone"))
+            if address
+            else ""
+        )
+        destination = row.mobile if row else number
     amount = cents(order.grand_total)
     block = None
     if (

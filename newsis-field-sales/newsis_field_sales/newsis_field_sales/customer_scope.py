@@ -15,7 +15,7 @@ def website_customers():
     if frappe.db.has_column("Customer", "custom_newsis_channel"):
         website |= customer.custom_newsis_channel == "Website"
     if frappe.db.exists("DocType", SYNC):
-        # commerce.customer writes a canonical link and a separate email alias.
+        # Legacy website profiles have a canonical link and a separate email alias.
         link = frappe.qb.DocType(SYNC)
         linked = (
             frappe.qb.from_(link)

@@ -61,6 +61,10 @@ app.all("/commerce/*", async c => {
     const value = c.req.header(key)
     if (value) headers.set(key, value)
   }
+  if (c.req.method === "GET" && /^\/store\/orders\/[^/]+$/.test(path)) {
+    const proof = c.req.header("x-newsis-checkout")
+    if (proof) headers.set("x-newsis-checkout", proof)
+  }
   const res = await fetch(origin + path + target.search, {
     method: c.req.method, headers, body: c.req.raw.body, duplex: "half",
     redirect: "manual", signal: AbortSignal.timeout(30000)

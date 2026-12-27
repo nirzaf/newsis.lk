@@ -3,7 +3,7 @@ import { begin, emit } from "../lib/telemetry"
 
 export const config: SubscriberConfig = {
   event: [
-    "customer.created", "customer.updated", "order.placed", "order.updated",
+    "order.placed", "order.updated",
     "order.canceled", "order.completed", "order.fulfillment_created", "order.fulfillment_canceled",
     "fulfillment.created", "fulfillment.canceled", "payment.captured",
     "payment.refunded", "order.return_requested", "order.return_received",

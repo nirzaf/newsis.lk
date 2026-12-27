@@ -199,7 +199,7 @@ export const OrderBilling = ({ order }: OrderBillingProps) => {
         <div>
           <span className="text-base font-semibold text-zinc-900 mb-2">Payment Method</span>
           <div className="text-sm text-zinc-600">
-            {order.payment_collections?.[0].payment_sessions?.[0] && (
+            {order.payment_collections?.[0]?.payment_sessions?.[0] && (
               <PaymentMethodInfo
                 provider_id={order.payment_collections[0].payment_sessions[0].provider_id}
               />

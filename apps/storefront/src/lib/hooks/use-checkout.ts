@@ -2,7 +2,7 @@ import type { HttpTypes } from "@medusajs/types"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/utils/query-keys"
 import { sdk } from "@/lib/utils/sdk"
-import { getStoredCart, removeStoredCart } from "@/lib/utils/cart"
+import { finishCheckout, getStoredCart } from "@/lib/utils/cart"
 
 const DEFAULT_CART_FIELDS = "+items.total, shipping_methods.name"
 
@@ -152,7 +152,7 @@ export const useCompleteCartOrder = () => {
         throw new Error("Couldn’t place your order. Review your cart and try again.")
       }
 
-      removeStoredCart()
+      finishCheckout(cartRes.order.id, cartId)
       return cartRes.order
     },
     onSuccess: async (order) => {
