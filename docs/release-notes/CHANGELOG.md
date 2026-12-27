@@ -6,6 +6,16 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## 27 December 2026
+
+### ERPNext Desk startup incident
+
+The launcher opened, but selecting ERPNext left Home showing loading placeholders. Login and API health checks still passed. Chrome traced the failure to the balance SMS script reading the first route segment during `app_ready`, before Frappe had resolved the initial route. The exception interrupted Desk startup and caused a second error when the sidebar opened.
+
+The script now waits for a route and checks again on `page-change`. Its asset version changed so browsers fetch the fix. The [startup regression test](../../newsis_sidebar/tests/customer-sms.test.mjs) runs in the policy checks. It covers a missing route, unrelated pages, permissions, duplicate buttons and leaving the report.
+
+For future Desk script changes, check a fresh signed-in launch and a direct Home reload in Chrome. Open Stock, then Accounts Receivable. Verify that the sidebar works, the console has no startup errors and only authorised users get one **Send balance SMS** button. No customer message is needed for this check.
+
 ## 24 December 2026
 
 | Record | Change | Operational effect |
