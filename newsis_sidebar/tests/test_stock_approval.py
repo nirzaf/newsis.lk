@@ -140,7 +140,12 @@ class ApprovalTests(unittest.TestCase):
         self.receipt.assert_called_once()
         html = self.receipt.call_args.args[-1]
         for content in [
-            "A &amp; B",
+            "Check the final quantities",
+            "Products <b>1</b>",
+            "Warehouses <b>2</b>",
+            "Stock lines <b>2</b>",
+            "A &amp; B (X) · A",
+            "A &amp; B (X) · B",
             "counter@example.com",
             "Asia/Colombo",
             "<td>10</td><td>6</td>",
@@ -295,6 +300,8 @@ class ApprovalMailTests(unittest.TestCase):
             self.assertEqual([recipient], smtp.send_message.call_args.kwargs["to_addrs"])
             self.assertNotIn(code, mail["Subject"])
             self.assertIn(code, mail.get_content())
+            self.assertIn("10 minutes for this request only", mail.get_content())
+            self.assertIn("withhold the code", mail.get_content())
             site.sendmail.assert_not_called()
             smtp.send_message.side_effect = OSError("unavailable")
             with self.assertRaisesRegex(Denied, "Could not email"):

@@ -404,6 +404,9 @@ class TestReporting(IntegrationTestCase):
             reporting._queue_daily(now, local_queue)
         self.assertEqual(len(staged), 1)
         self.assertEqual(staged[0]["recipients"], [pilot.MANAGER_USER])
+        self.assertIn("31 Jan 2026", staged[0]["message"])
+        self.assertIn("LKR", staged[0]["message"])
+        self.assertNotIn(pilot.MANAGER_USER, staged[0]["message"])
         self.assertTrue(staged[0]["delayed"])
         attachment = staged[0]["attachments"][0]
         self.assertEqual(attachment["fname"], "newsis-2026-01-31.xlsx")
@@ -411,6 +414,26 @@ class TestReporting(IntegrationTestCase):
 
 
 class TestReportArithmetic(IntegrationTestCase):
+    def test_daily_email_uses_workbook_totals_without_individual_details(self):
+        sections = {
+            title: dict(rows=[])
+            for title in ("Visits", "Returns", "Negative stock", "Excess credit")
+        }
+        sections["Sales"] = dict(
+            rows=[
+                ["day", "staff", "route", "invoice", status, 123]
+                for status in ("Submitted", "Replacement", "Cancelled")
+            ]
+        )
+        sections["Collections"] = dict(
+            rows=[["day", "staff", "route", "receipt", "Cash", n] for n in (1000.1, 0.05)]
+        )
+        content = reporting._daily_message(date(2026, 1, 31), dict(sections=sections))
+        self.assertIn("LKR 1,000.15", content)
+        self.assertIn('Submitted sales invoices</td><td align="right"><b>1</b>', content)
+        self.assertIn('Cancelled invoices</td><td align="right"><b>1</b>', content)
+        self.assertNotIn("staff", content)
+
     def test_same_outlet_and_shift_cannot_link_calls_across_routes(self):
         key = dict(
             agent="A", session_id="S", customer="C", occurred="2026-01-01T10:00:00Z"

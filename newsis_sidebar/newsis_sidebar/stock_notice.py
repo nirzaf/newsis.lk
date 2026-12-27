@@ -76,8 +76,6 @@ def message(doc, operation, before, after, reference, *, approval=False):
     actor = frappe.session.user
     products = {i.item_code: i for i in doc.items}
     headers = [
-        "Product / SKU",
-        "Warehouse",
         "Before",
         "Proposed" if approval else "After",
         "Change",
@@ -88,15 +86,27 @@ def message(doc, operation, before, after, reference, *, approval=False):
         sku, warehouse = key
         item = products[sku]
         values = (
-            f"{item.item_name or sku} ({sku})",
-            warehouse,
             _number(old),
             _number(after[key]),
             _number(after[key] - old),
             item.stock_uom,
         )
-        rows.append("<tr>" + "".join(f"<td>{_html(x)}</td>" for x in values) + "</tr>")
-    title = "Approval requested" if approval else "Inventory changed"
+        # Keep the numeric comparison legible even in narrow email clients.
+        rows.append(
+            '<tr><th colspan="4" align="left" style="background:#f3f6f4">'
+            f"{_html(item.item_name or sku)} ({_html(sku)}) · {_html(warehouse)}</th></tr>"
+            + "<tr>"
+            + "".join(f"<td>{_html(x)}</td>" for x in values)
+            + "</tr>"
+        )
+    title = "Review an inventory adjustment" if approval else "Inventory changed"
+    guidance = (
+        "Review the requester, voucher and all proposed quantities before sharing the code."
+        if approval
+        else "Check the final quantities against the voucher. Report unexpected changes to the inventory manager."
+    )
+    product_count = len({sku for sku, _ in before})
+    warehouse_count = len({warehouse for _, warehouse in before})
     date_label = "Requested" if approval else "Changed"
     action = "Cancel" if operation == "cancel" else "Submit"
     when = frappe.utils.now_datetime().strftime("%Y-%m-%d %H:%M:%S")
@@ -104,14 +114,22 @@ def message(doc, operation, before, after, reference, *, approval=False):
     if approval and not doc.get("set_posting_time") and operation == "submit":
         posted = "At submission"
     return (
-        f"<h2>NEWSIS · {title}</h2>"
+        '<div style="font:15px/1.5 Arial,sans-serif;color:#20332e;overflow-wrap:anywhere">'
+        '<div style="background:#004f43;color:#fff;padding:14px 18px;border-bottom:3px solid #c79a54">'
+        "<b>NEWSIS</b> · Inventory control</div>"
+        f'<h2 style="color:#143f35">{title}</h2><p>{guidance}</p>'
+        '<div style="background:#edf6f1;padding:10px 12px;font-size:13px">'
+        f'<span style="display:inline-block">Products <b>{product_count}</b></span> &nbsp; '
+        f'<span style="display:inline-block">Warehouses <b>{warehouse_count}</b></span> &nbsp; '
+        f'<span style="display:inline-block">Stock lines <b>{len(rows)}</b></span></div>'
         f"<p><b>{action} {_html(doc.doctype)} {_html(doc.name)}</b> · {_html(doc.purpose)}<br>"
         f"Company: {_html(doc.company)}<br>"
         f"{date_label} by: {_html(frappe.utils.get_fullname(actor))} ({_html(actor)})<br>"
         f"{date_label}: {when} ({_html(frappe.utils.get_system_timezone())})<br>"
         f"ERP posting: {_html(posted)}<br>Approval reference: {_html(reference)}</p>"
-        '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">'
-        "<thead><tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr></thead>"
+        '<table border="1" cellpadding="4" cellspacing="0" width="100%" '
+        'style="border-collapse:collapse;border-color:#c2d5cd;font-size:13px">'
+        '<thead><tr style="background:#edf6f1">' + "".join(f"<th>{h}</th>" for h in headers) + "</tr></thead>"
         "<tbody>"
         + "".join(rows)
         + "</tbody></table>"
@@ -121,6 +139,7 @@ def message(doc, operation, before, after, reference, *, approval=False):
             else ""
         )
         + (f"<p>Remarks: {_html(doc.get('remarks'))}</p>" if doc.get("remarks") else "")
+        + "</div>"
     )
 
 
@@ -142,7 +161,9 @@ def send_code(recipient, body, code):
             body
             + "<p>Share this code only with the named requester after checking this exact change. "
             "If the request is unexpected, withhold the code and investigate.</p>"
-            f"<p>One-time code: <strong>{code}</strong> · Valid for 10 minutes</p>",
+            '<p style="background:#edf6f1;color:#004f43;padding:16px">One-time code: '
+            f'<strong style="font: bold 22px monospace;letter-spacing:3px">{_html(code)}</strong>'
+            "<br>Valid for 10 minutes for this request only.</p>",
             subtype="html",
         )
         rejected = account.get_smtp_server().session.send_message(

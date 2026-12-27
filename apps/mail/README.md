@@ -8,6 +8,14 @@ ERPNext uses the outgoing account Newsis at newsis-mail port 2525 with login mai
 
 QTS Commerce uses NEWSIS_MAIL_TOKEN matching commerce-pass in /opt/medusa/.env. Recreate the app when rotating this token. Transactional subscribers live in apps/backend/src/subscribers. The admin feed stays separate. Password reset, verification and invite payloads bypass notification history. No promotional or abandoned-cart schedule is installed.
 
+### Transactional email
+
+The Medusa subscriber handles 17 order events and five account, verification and invitation events. The HTML and plain text share one set of display values in `apps/backend/src/lib/transactional-email.ts` and `email-layout.ts`. The order detail workflow supplies the current order version, status, currency and totals. Item previews show up to 12 lines. The total covers the entire order. A cancelled edit identifies the proposed change separately from current quantities. Partial shipment updates identify included products when linked.
+
+Only a matching registered customer gets the private order link. Guest receipts include an email support link with the order number. Transfer notices omit products, totals and delivery details. Keep addresses, internal notes and action metadata out of the templates. Never capture real security links in previews or logs.
+
+ERPNext stock notices summarise the affected products, warehouses and stock lines before listing each balance. The one-time approval code stays out of Email Queue. The daily Field Sales email summarises the attached workbook for the completed Sri Lanka business day. Individual records stay in the attachment.
+
 ### Customer password recovery
 
 Guest checkout sends order updates without setting a password. A guest must choose **Create an account** and finish registration before requesting a reset. Registered customers can use **Forgot password?** on the login page or **Reset password** in My Account. Only the latest link works. Never request a reset on someone's behalf during diagnosis.
@@ -18,6 +26,6 @@ To verify the browser flow, run `node tests/seo/serve.mjs 5194` from a built sto
 
 Run the backend test from the repository root on a Docker host with the built backend image.
 
-    docker run --rm -i --network none -e NEWSIS_MAIL_TOKEN=test newsis-medusa:2.25.0 node - < apps/backend/tests/transactional-mail.cjs
+    docker run --rm -i --network none -e NEWSIS_MAIL_TOKEN=test newsis-medusa:2.25.1 node - < apps/backend/tests/transactional-mail.cjs
 
 The test mocks the database and delivery. It creates no real orders and sends no messages. Review ERPNext Email Queue, QTS notification status and useSend delivery events separately. A successful submission means accepted by the upstream service.
