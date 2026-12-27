@@ -55,7 +55,8 @@
 
   function mount() {
     observer?.disconnect()
-    const route = frappe.get_route()
+    // Desk can fire app_ready before the first route resolves. page-change retries.
+    const route = frappe.get_route() ?? []
     if (route[0] !== "query-report" || route[1] !== reportName || !frappe.boot.newsis_customer_sms) return
     function attach() {
       const report = frappe.query_report
