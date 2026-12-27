@@ -68,6 +68,181 @@ def check_search(buyer, order):
     assert result["count"] == 1
 
 
+def legacy_fixture(customer, order):
+    """Represent an order linked before the shared-party cutover."""
+    buyer = frappe.get_doc(
+        doctype="Customer",
+        customer_name=customer["first_name"],
+        customer_type="Individual",
+        customer_group=retail.GROUP,
+        territory="Sri Lanka",
+        email_id=customer["email"],
+    )
+    buyer.flags.newsis_verified_retail = True
+    buyer.insert()
+    frappe.get_doc(
+        doctype="Address",
+        address_type="Shipping",
+        address_title=buyer.name,
+        address_line1="Training",
+        city="Kandy",
+        country="Sri Lanka",
+        links=[dict(link_doctype="Customer", link_name=buyer.name)],
+    ).insert()
+    so = commerce.new_sale(order, buyer)
+    commerce.record(
+        "order-" + order["id"],
+        "Order",
+        order["id"],
+        order["status"],
+        order["id"],
+        so,
+        order["total"],
+        dict(
+            lines={"li": so.items[0].name},
+            city="Kandy",
+            district="Kandy",
+            display_id=order["display_id"],
+            fulfillment_status=order["fulfillment_status"],
+            payment_status=order["payment_status"],
+        ),
+    )
+    return buyer, so
+
+
+def check_shared(order):
+    from newsis_field_sales import customer_sms as sms, order_sms
+
+    initial = {
+        dt: frappe.db.count(dt)
+        for dt in ("Customer", "Address", "Contact", "Sales Order")
+    }
+    trade = frappe.db.get_value(
+        "Customer", {"customer_name": "Training Shop 1"}, ["name", "modified"]
+    )
+    baseline = retail_reports.performance()
+    for _ in range(2):
+        assert commerce.provision_website_party() == "NEWSIS Website Retail"
+    config = dict(
+        enabled=True,
+        token="fixture-only",
+        company=frappe.db.get_value("Company", {"abbr": "NCH"}),
+    )
+    with (
+        patch.dict(frappe.conf, newsis_sms=config),
+        patch.object(sms.requests, "post") as post,
+        patch.object(frappe.db, "commit"),
+    ):
+        documents = []
+        for n, customer_id in enumerate(("cus_integration", "cus_second", None)):
+            phone = f"077000000{n}"
+            source = dict(
+                order,
+                id=f"order_shared_{n}",
+                customer_id=customer_id,
+                display_id=800 + n,
+                email=f"private{n}@example.invalid",
+                payment_collections=[],
+                billing_address={"address_1": "Private billing"},
+                shipping_address=dict(
+                    order["shipping_address"],
+                    first_name=f"PrivateBuyer{n}",
+                    phone=phone,
+                    address_1="Private shipping",
+                ),
+            )
+            for _ in range(2):
+                commerce.sync_order(source, [])
+            link = commerce.lookup("order-" + source["id"])
+            doc = frappe.get_doc("Sales Order", link.target)
+            assert (
+                doc.customer == commerce.WEB_PARTY
+                and doc.po_no == source["id"]
+                and doc.docstatus == 1
+            )
+            assert not (
+                doc.customer_address or doc.shipping_address_name or doc.contact_person
+            )
+            assert not commerce.lookup("customer-" + str(customer_id))
+            assert retail_dashboard.get_dashboard(search=doc.name)["count"] == 1
+            row = frappe.get_doc(sms.TABLE, {"reference": doc.name})
+            assert row.state == "Pending" and row.mobile.startswith("web:")
+            for value in (
+                "Private",
+                source["email"],
+                "Kandy",
+                phone,
+                sms.mobile(phone),
+            ):
+                assert value not in link.as_json() + doc.as_json() + row.as_json()
+            documents.append(doc)
+        assert len({doc.name for doc in documents}) == 3
+        sms.dispatch()
+        post.assert_not_called()
+        doc = documents[0]
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"status": "error"}
+        for _ in range(2):
+            sms.dispatch_web_order(doc, "0770000000")
+        assert (
+            post.call_count == 1
+            and post.call_args.kwargs["json"]["recipient"] == "94770000000"
+        )
+        args = dict(
+            order_id=doc.po_no,
+            display_id="800",
+            actor="user_actor",
+            phone="0770000000",
+            total="200",
+            status="pending",
+            revision=None,
+            can_send=True,
+        )
+        assert (
+            order_sms._confirmation(**dict(args, phone="0770000001"))["block"]
+            == "recipient"
+        )
+        state = order_sms._confirmation(**args)
+        assert state["state"] == "Failed" and state["revision"]
+        order_sms._confirmation(**dict(args, revision=state["revision"]))
+        post.return_value.json.return_value = {
+            "status": "success",
+            "data": {"uid": "fixture1"},
+        }
+        sms.dispatch_web_order(doc, args["phone"])
+        sms.dispatch_web_order(doc, args["phone"])
+        assert post.call_count == 2
+        row = frappe.get_doc(sms.TABLE, {"reference": doc.name})
+        assert row.state == "Accepted" and "770000000" not in row.as_json()
+        report = dict(uid="fixture1", status="Delivered", to="0770000000")
+        assert sms.delivery_result(report, "fixture1", row.mobile, doc.name) == {
+            "state": "Delivered"
+        }
+        assert not sms.delivery_result(
+            report, "fixture1", row.mobile, documents[1].name
+        )
+        sms.dispatch_web_order(documents[1], args["phone"])
+        assert (
+            post.call_count == 2
+            and frappe.db.get_value(
+                sms.TABLE, {"reference": documents[1].name}, "state"
+            )
+            == "Review"
+        )
+    assert frappe.db.count("Sales Order") == initial["Sales Order"] + 3
+    assert frappe.db.count("Customer") == initial["Customer"] + 1
+    for dt in ("Contact", "Address"):
+        assert frappe.db.count(dt) == initial[dt]
+    assert frappe.db.get_value("Customer", trade[0], "modified") == trade[1]
+    result = retail_reports.performance()
+    assert result["orders"] == baseline["orders"] + 3
+    for key in ("customers", "new_customers", "repeat_customers"):
+        assert result[key] == baseline[key]
+    assert not retail_dashboard.get_dashboard(
+        view="customers", search=commerce.WEB_PARTY
+    )["count"]
+
+
 def check():
     assert (
         frappe.local.site == "sales-test.local"
@@ -121,8 +296,12 @@ def check():
         ],
     )
     try:
+        buyer, original = legacy_fixture(customer, order)
+        snapshot = frappe.db.get_value(
+            "Sales Order", original.name, ["customer", "modified", "grand_total"]
+        )
+        buyer_modified = frappe.db.get_value("Customer", buyer.name, "modified")
         for _ in range(2):
-            buyer = commerce.customer(customer)
             commerce.payment_events(order)
             commerce.sync_order(order, [])
             commerce.reconcile_finance(order, True, True, False)
@@ -156,7 +335,22 @@ def check():
         for dt, count in before.items():
             if dt not in ("Customer", "Sales Order"):
                 assert frappe.db.count(dt) == count
+        check_shared(order)
+        assert original.name == so and original.customer == buyer.name
+        assert (
+            frappe.db.get_value(
+                "Sales Order", so, ["customer", "modified", "grand_total"]
+            )
+            == snapshot
+        )
+        assert frappe.db.get_value("Customer", buyer.name, "modified") == buyer_modified
         with set_user("route1@example.com"):
+            try:
+                commerce.provision_website_party()
+            except frappe.PermissionError:
+                pass
+            else:
+                raise AssertionError("Non-admin provisioned retail customer")
             if frappe.has_permission("Customer", doc=buyer.name):
                 raise AssertionError("Website customer visible to a field salesperson")
             for call in (

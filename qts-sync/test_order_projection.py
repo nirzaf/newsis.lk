@@ -6,7 +6,7 @@ from pathlib import Path
 import frappe
 import requests
 
-from newsis_sidebar.commerce import LOG, WAREHOUSE, lookup, sync_order
+from newsis_sidebar.commerce import LOG, WAREHOUSE, WEB_PARTY, lookup, sync_order
 from orders import reconcile, FIELDS, API
 
 
@@ -21,6 +21,8 @@ def main():
     session = requests.Session()
     session.auth = (Path("/run/qts/qts").read_text().strip(), "")
     assert os.getenv("QTS_AUTO_POST", "0") == "0"
+    customers = set(frappe.get_all("Customer", pluck="name"))
+    profiles = {dt: frappe.db.count(dt) for dt in ("Address", "Contact")}
     reconcile(session)
     before = frappe.get_all(LOG, fields=["name", "modified"], order_by="name")
     for _ in range(2):
@@ -31,7 +33,12 @@ def main():
         assert sum(sum(count.values()) for count in result["pending"].values()) == 3
         assert result["returned"]["N037"] == 1
     assert before == frappe.get_all(LOG, fields=["name", "modified"], order_by="name")
-    assert frappe.db.count("Customer") == 2
+    assert set(frappe.get_all("Customer", pluck="name")) == customers | {WEB_PARTY}
+    assert all(frappe.db.count(dt) == count for dt, count in profiles.items())
+    assert frappe.db.count("Sales Order", {"customer": WEB_PARTY}) == 3
+    assert not frappe.db.count(
+        LOG, {"kind": ["in", ["Customer", "Identity", "Address"]]}
+    )
     assert frappe.db.count("Sales Order", {"docstatus": 2}) == 1
     assert frappe.db.count("Sales Order", {"docstatus": 1}) == 2
     assert frappe.db.count("Delivery Note", {"docstatus": 1}) == 2
@@ -54,7 +61,7 @@ def main():
         {"warehouse": WAREHOUSE, "item_code": "N037"},
         ["actual_qty", "reserved_qty"],
     ) == (10, 4)
-    # An unmapped order must roll back its new customer and never create a second order.
+    # An unmapped order must leave the singleton and previous orders untouched.
     source = frappe.db.get_value(LOG, {"kind": "Order", "amount": 350}, "source_id")
     response = session.get(
         API + "orders/" + source, params={"fields": FIELDS}, timeout=20
@@ -75,7 +82,8 @@ def main():
         frappe.db.rollback()
     else:
         raise AssertionError("Missing SKU accepted")
-    assert frappe.db.count("Customer") == 2 and not lookup("order-order_invalid_check")
+    assert set(frappe.get_all("Customer", pluck="name")) == customers | {WEB_PARTY}
+    assert not lookup("order-order_invalid_check")
     print(
         "Replay, rollback, customer, order, cancellation, fulfillment, return and settlement checks passed"
     )

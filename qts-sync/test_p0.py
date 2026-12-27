@@ -6,6 +6,7 @@ import os
 import frappe
 from newsis_sidebar.commerce import (
     WAREHOUSE,
+    WEB_PARTY,
     lookup,
     payment_events,
     reconcile_finance,
@@ -32,12 +33,77 @@ def project(order, enabled=True):
     reconcile_finance(order, True, True, enabled)
 
 
+def check_concurrent_advances():
+    """Same amount and party. Each payment must settle only its own order."""
+    start = {
+        dt: frappe.db.count(dt)
+        for dt in ("Sales Order", "Sales Invoice", "Payment Entry", "Delivery Note")
+    }
+    orders = []
+    for i in ("one", "two"):
+        payment = dict(
+            id="pay_" + i,
+            amount=200,
+            currency_code="lkr",
+            provider_id="pp_system_default",
+            captures=[dict(id="cap_" + i, created_by="user_fixture", amount=200)],
+        )
+        order = dict(
+            id="order_" + i,
+            currency_code="lkr",
+            status="pending",
+            payment_status="captured",
+            email=i + "@example.invalid",
+            items=[
+                dict(
+                    id="li" + i,
+                    variant_sku="N045",
+                    quantity=2,
+                    total=200,
+                    unit_price=100,
+                )
+            ],
+            shipping_total=0,
+            total=200,
+            fulfillments=[],
+            payment_collections=[dict(payments=[payment])],
+        )
+        project(order)
+        project(order)
+        assert lookup("finance-" + order["id"]).state == "Advance"
+        orders.append(order)
+    for order in reversed(orders):
+        i = order["id"][6:]
+        order["fulfillments"] = [
+            dict(id="f_" + i, items=[dict(line_item_id="li" + i, quantity=2)])
+        ]
+        project(order)
+        project(order)
+        so = lookup("order-" + order["id"]).target
+        invoice = frappe.get_doc(
+            "Sales Invoice", lookup("invoice-" + order["id"]).target
+        )
+        assert (
+            invoice.customer == WEB_PARTY
+            and invoice.items[0].sales_order == so
+            and not invoice.outstanding_amount
+        )
+        assert [a.reference_name for a in invoice.advances] == [
+            lookup("capture-cap_" + i).target
+        ]
+    assert all(frappe.db.count(dt) == count + 2 for dt, count in start.items())
+    print("Overlapping website advances, reverse delivery and replay passed")
+
+
 def check():
     assert (
         frappe.local.site == "preview.local" and frappe.conf.db_host == "order-check-db"
     )
     assert frappe.conf.mute_emails and not frappe.db.count("Sales Order")
     receive()
+    frappe.db.savepoint("shared_advances")
+    check_concurrent_advances()
+    frappe.db.rollback(save_point="shared_advances")
     start = frappe.db.count("Payment Entry")
     for early in (True, False):
         oid = "order_" + uuid4().hex
@@ -117,6 +183,12 @@ def check():
         project(o)
         project(o)
         assert lookup("finance-" + oid).state == "Paid"
+        assert (
+            frappe.db.get_value(
+                "Sales Order", lookup("order-" + oid).target, "customer"
+            )
+            == WEB_PARTY
+        )
         inv = frappe.get_doc("Sales Invoice", lookup("invoice-" + oid).target)
         assert (
             inv.docstatus == 1 and not inv.update_stock and not inv.outstanding_amount

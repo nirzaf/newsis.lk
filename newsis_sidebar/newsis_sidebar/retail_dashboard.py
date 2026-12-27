@@ -10,6 +10,7 @@ from decimal import Decimal
 import frappe
 from frappe import _
 
+from newsis_sidebar.commerce import WEB_PARTY
 from newsis_sidebar.retail import access_level
 
 LOG = "QTS Sync Record"
@@ -123,7 +124,7 @@ def _profiles(level, dates=None, names=None):
         for c in _read("Customer", {"name": ["in", names]}, fields):
             customers[c["name"]] = c
     # A corrupted Customer.target must not turn another legacy RETAIL
-    # account into a website buyer. Cross-check commerce.customer's email key.
+    # account into a website buyer. Cross-check the historical email key.
     legacy = [
         name
         for name, c in customers.items()
@@ -151,6 +152,15 @@ def _profiles(level, dates=None, names=None):
         if c[CHANNEL] not in ("Website", "", None) or not (
             c["customer_group"] == "Website Retail" or name in verified
         ):
+            continue
+        if name == WEB_PARTY:
+            # This is the posting account, never a buyer in the historical directory.
+            if dates is None:
+                result[name] = (
+                    {}
+                    if level == "inventory"
+                    else dict(customer=name, customer_name=name)
+                )
             continue
         row = {}
         if level != "inventory":

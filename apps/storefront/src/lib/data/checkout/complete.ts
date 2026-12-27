@@ -1,5 +1,5 @@
 import { HttpTypes } from "@medusajs/types"
-import { getStoredCart, removeStoredCart } from "@/lib/utils/cart"
+import { finishCheckout, getStoredCart } from "@/lib/utils/cart"
 import { sdk } from "@/lib/utils/sdk"
 import { QueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/utils/query-keys"
@@ -59,7 +59,7 @@ export const completeCartOrder = async (): Promise<HttpTypes.StoreOrder> => {
   }
 
   // Clear the cart from storage after successful completion
-  removeStoredCart()
+  finishCheckout(cartRes.order.id, cartId)
   return cartRes.order
 }
 

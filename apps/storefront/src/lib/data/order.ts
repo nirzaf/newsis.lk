@@ -1,4 +1,5 @@
 import { HttpTypes } from "@medusajs/types"
+import { receiptHeaders } from "@/lib/utils/cart"
 import { sdk } from "@/lib/utils/sdk"
 
 export const listCustomerOrders = async ({
@@ -17,6 +18,6 @@ export const retrieveOrder = async ({
   order_id: string;
   fields?: string;
 }): Promise<HttpTypes.StoreOrder | null> => {
-  const { order } = await sdk.store.order.retrieve(order_id, { fields })
+  const { order } = await sdk.store.order.retrieve(order_id, { fields }, receiptHeaders(order_id))
   return order
 }

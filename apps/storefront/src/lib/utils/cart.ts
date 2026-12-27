@@ -34,6 +34,37 @@ export const removeStoredCart = (): void => {
   document.cookie = `${CART_KEY}=; path=/; max-age=0; SameSite=Lax`
 }
 
+// The order ID also appears on ERP vouchers. Keep proof of the last guest
+// checkout in this tab only, and never add it to a URL or the order history.
+const RECEIPT_KEY = "newsis_guest_receipt"
+type Receipt = { order: string; cart: string; expires: number }
+let receipt: Receipt | undefined
+
+export function finishCheckout(order: string, cart: string) {
+  receipt = localStorage.getItem("medusa_auth_token")
+    ? undefined
+    : { order, cart, expires: Date.now() + 3600000 }
+  try {
+    if (receipt) sessionStorage.setItem(RECEIPT_KEY, JSON.stringify(receipt))
+    else sessionStorage.removeItem(RECEIPT_KEY)
+  } catch {
+    // Storage restrictions must never cause a second checkout attempt.
+  }
+  removeStoredCart()
+}
+
+export function receiptHeaders(order: string): Record<string, string> {
+  if (typeof window === "undefined" || localStorage.getItem("medusa_auth_token")) return {}
+  try {
+    receipt ??= JSON.parse(sessionStorage.getItem(RECEIPT_KEY) || "null")
+  } catch {
+    return {}
+  }
+  if (receipt?.order !== order || !(receipt.expires > Date.now()) ||
+      !/^cart_[A-Za-z0-9_-]+$/.test(receipt.cart)) return {}
+  return { "x-newsis-checkout": receipt.cart }
+}
+
 // ============ SORT CART ITEMS ============
 
 export const sortCartItems = (items: HttpTypes.StoreCartLineItem[]): HttpTypes.StoreCartLineItem[] => {
