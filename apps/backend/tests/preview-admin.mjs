@@ -55,6 +55,10 @@ createServer((req,res)=>{
     return send(200,"text/html; charset=utf-8",html)
   }
   if(path==="/admin/users/me")return json({user})
+  if(path==="/admin/storefront"){
+    const empty={heroes:[],offers:[],announcements:[],themes:[],seasonals:[],sections:[],seasonalEnabled:false}
+    return json({role:"viewer",revision:0,now:Date.parse(time),draft:empty,live:empty,history:[]})
+  }
   if(path==="/admin/modules")return json({modules:[{key:"audit"}]})
   if(path==="/admin/translations/settings")return json({translation_settings:{}})
   if(path==="/admin/translations/statistics")return json({statistics:{}})
