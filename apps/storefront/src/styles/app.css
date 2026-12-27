@@ -5,6 +5,7 @@
 @import "./catalog.css";
 @import "./polish.css";
 @import "./festive.css";
+@import "./centre.css";
 
 @layer base {
   :root {

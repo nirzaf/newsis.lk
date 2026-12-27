@@ -79,6 +79,7 @@
 /* store */
 :is(a:is([href="/app/settings/store"],[href^="/app/settings/store?"]),
     .qt-tile[data-to="/settings/store"],
+    .qt-tile[data-to^="/storefront?area="],
     a:is([href="/app/settings/regions"],[href^="/app/settings/regions?"]),
     .qt-tile[data-to="/settings/regions"],
     a:is([href="/app/settings/sales-channels"],[href^="/app/settings/sales-channels?"]),

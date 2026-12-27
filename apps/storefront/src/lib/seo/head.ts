@@ -106,5 +106,10 @@ export function pageHead(
 }
 
 /** Response headers for anonymous pages. Missing loader data means a 404 or an error, which must not be stored. */
-export const pageCache = ({ loaderData }: { loaderData?: unknown }): Record<string, string> =>
-  ({ "Cache-Control": loaderData ? CACHE.page : CACHE.none })
+export function pageCache({ loaderData, matches }: {
+  loaderData?: unknown
+  matches?: { loaderData?: unknown }[]
+}): Record<string, string> {
+  const root = matches?.[0]?.loaderData as { centreCache?: string } | undefined
+  return { "Cache-Control": loaderData ? root?.centreCache ?? CACHE.page : CACHE.none }
+}

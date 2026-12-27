@@ -1,3 +1,4 @@
+import Offers from "@/components/centre-offers"
 import { Heart } from "@/components/saved"
 import ProductActions from "@/components/product-actions"
 import { ImageGalleryEnhanced } from "@/components/ui/image-gallery-enhanced"
@@ -189,6 +190,7 @@ const ProductDetails = () => {
           </div>
         </div>
 
+        <Offers location="product" productId={product.id} categoryIds={product.categories?.map((item: { id: string }) => item.id)} />
         {policies && (
           <div className="mt-16 grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
             <div className="bg-neutral-50 p-8 rounded-lg">

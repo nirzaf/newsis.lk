@@ -43,6 +43,9 @@ erp() { dc exec -T -e P0_FIXTURE=isolated -e QTS_AUTO_POST="$mode" erp env/bin/p
 for mode in 0 1; do
   dc up -d --wait --wait-timeout 150 pg queue order-check-db erp
   dc exec -T pg pg_restore --no-owner --no-acl --exit-on-error -U medusa -d medusa < "$seeds/shop.dump"
+  if [[ -f "$src/apps/backend/src/modules/storefront/migrations/Migration20261227154120.ts" ]]; then
+    dc run --rm -T --no-deps -e NEWSIS_SCHEMA=centre-v1 medusa-app-1 node - < "$tools/centre-schema.cjs"
+  fi
   dc up -d --wait --wait-timeout 210 medusa-app-1 newsis-checkout-stock
   dc exec -T -e P0_FIXTURE=isolated medusa-app-1 medusa exec ./tools/seed.js >seed.log 2>&1
   dc exec -T erp sh -c 'umask 077; cat >/tmp/fixture.json' <tools/context.json

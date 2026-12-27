@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query"
+import { queryOptions, useQuery } from "@tanstack/react-query"
 import { HttpTypes } from "@medusajs/types"
 import { queryKeys } from "@/lib/utils/query-keys"
 import { sdk } from "@/lib/utils/sdk"
 
-export const useCollections = ({
+export const collectionOptions = ({
   fields,
   queryParams,
   enabled = true,
@@ -12,7 +12,7 @@ export const useCollections = ({
   queryParams?: HttpTypes.StoreCollectionListParams;
   enabled?: boolean;
 }) => {
-  return useQuery({
+  return queryOptions({
     queryKey: queryKeys.collections.list(fields, queryParams),
     queryFn: async () => {
       const { collections } = await sdk.store.collection.list({
@@ -24,3 +24,6 @@ export const useCollections = ({
     enabled,
   })
 }
+
+export const useCollections = (options: Parameters<typeof collectionOptions>[0]) =>
+  useQuery(collectionOptions(options))

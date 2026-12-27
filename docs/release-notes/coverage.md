@@ -6,12 +6,12 @@
 
 The [A–Z index](user-guide/feature-index.md) maps **142 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **159 of 159 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **161 of 161 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
-| [Storefront route modules](#storefront-route-modules) | 51 | `apps/storefront/src/routes` |
-| [Commerce Admin destinations](#commerce-admin-destinations) | 36 | `apps/backend/src/admin/guides/catalog.ts and routes/guides` |
+| [Storefront route modules](#storefront-route-modules) | 52 | `apps/storefront/src/routes` |
+| [Commerce Admin destinations](#commerce-admin-destinations) | 37 | `apps/backend/src/admin/guides/catalog.ts and routes` |
 | [Staff portal areas](#staff-portal-areas) | 18 | `newsis_sidebar/newsis_sidebar/www/newsis.py` |
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
 | [Dashboard tabs](#dashboard-tabs) | 15 | `newsis-field-sales/apps/management/Workspace.tsx` |
@@ -45,6 +45,7 @@ The tables below map **159 of 159 source entries** in seven defined sets to a gu
 
 | Source entry | Purpose and boundary | Instructions |
 | --- | --- | --- |
+| `/$countryCode/offers` | Browse active offers | [Storefront Centre](../storefront-centre.md) |
 | `/` | Application shell, localisation or fallback | [Technical documentation](user-guide/22-technical-documentation/README.md) |
 | `/$` | Application shell, localisation or fallback | [Technical documentation](user-guide/22-technical-documentation/README.md) |
 | `/$countryCode` | Application shell, localisation or fallback | [Technical documentation](user-guide/22-technical-documentation/README.md) |
@@ -101,6 +102,7 @@ The tables below map **159 of 159 source entries** in seven defined sets to a gu
 
 | Source entry | Purpose and boundary | Instructions |
 | --- | --- | --- |
+| `/app/storefront` | Campaigns, appearance, media and publishing | [Storefront Centre](../storefront-centre.md) |
 | `/app/guides` | Search walkthroughs and open Release Notes | [QTS Commerce task reference](user-guide/admin-reference.md) |
 | `/app/orders` | Orders · 20 lessons | [QTS Commerce task reference](user-guide/admin-reference.md#orders) |
 | `/app/draft-orders` | Draft Orders · 1 lesson | [QTS Commerce task reference](user-guide/admin-reference.md#draft-orders) |

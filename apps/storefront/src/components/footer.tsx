@@ -1,3 +1,4 @@
+import { Logo } from "@/components/centre-logo"
 import { useLocation } from "@tanstack/react-router"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { useCategories } from "@/lib/hooks/use-categories"
@@ -12,13 +13,14 @@ export default function Footer() {
   return <footer className="store-footer">
     <div className="shop-width">
       <section>
-        <a href={root}><img src="/images/wordmark.png" width="140" alt="Newsis"/></a>
+        <a href={root}><Logo /></a>
         <p>Newsis Ceylon Herbal (Pvt) Ltd<br/>{businessAddress}</p>
         <a href="mailto:info@newsis.lk">info@newsis.lk</a>
         <a href="tel:+94767929085">+94 76 792 9085</a>
       </section>
       <nav aria-label="Shop"><h2>Shop</h2>
         <a href={root + "/store"}>All products</a>
+        <a href={root + "/offers"}>Offers</a>
         {data?.filter(c => !c.parent_category_id).map(c =>
           <a key={c.id} href={root + "/categories/" + c.handle}>{department(c.name)}</a>)}
       </nav>

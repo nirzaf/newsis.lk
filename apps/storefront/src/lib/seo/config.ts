@@ -28,6 +28,11 @@ type PolicyPath = keyof typeof policies
 
 /** Pages without catalogue data. Every entry is indexable and is listed in the sitemap. */
 export const PAGES = {
+  offers: {
+    name: "Offers",
+    title: "Personal Care & Grooming Offers | NEWSIS Sri Lanka",
+    description: "Browse current NEWSIS offers on personal care and grooming products in Sri Lanka. Find eligible products, coupon codes and offer terms before you shop.",
+  },
   about: {
     name: "About",
     title: "About NEWSIS Ceylon Herbal | NEWSIS Sri Lanka",

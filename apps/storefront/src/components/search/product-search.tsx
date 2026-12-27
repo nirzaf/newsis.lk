@@ -1,3 +1,4 @@
+import Offers from "@/components/centre-offers"
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router"
 import { useEffect, useState, type MouseEvent } from "react"
 import ProductCard from "@/components/product-card"
@@ -105,6 +106,7 @@ export function ProductSearch({ regionId, categoryId, collectionId, heading }: {
       <span aria-current="page">{heading}</span>
     </nav>
     <h1>{heading}</h1>
+    <Offers location={categoryId ? "category" : "store"} categoryIds={categoryId ? [categoryId] : undefined} />
     <div className="catalog-tools">
       <div className="catalog-bar">
         <button className="filters-toggle" aria-controls="filters" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

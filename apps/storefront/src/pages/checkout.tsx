@@ -1,6 +1,6 @@
-import { CartPromo } from "@/components/cart"
+import Offers from "@/components/centre-offers"
+import { CartEmpty, CartPromo } from "@/components/cart"
 import { isPaidWithGiftCard } from "@/lib/utils/checkout"
-import { CartEmpty } from "@/components/cart"
 import { StripeElementsProvider } from "@/components/stripe-elements-provider"
 import { Loading } from "@/components/ui/loading"
 import { useCart } from "@/lib/hooks/use-cart"
@@ -136,6 +136,7 @@ const Checkout = () => {
         <h1>Checkout</h1>
         <a href={location.pathname.replace(/checkout\/?$/, "cart")}>Edit cart</a>
       </div>
+      <Offers location="checkout" />
       <div className="purchase-grid">
         <section className="purchase-form">
           {currentStepIndex === 0 && <CartPromo cart={cart}/>}

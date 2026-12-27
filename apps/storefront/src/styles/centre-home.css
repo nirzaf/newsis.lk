@@ -1,0 +1,110 @@
+/* Unconfigured Rose and Earth use the existing boutique.css geometry and motion. */
+.campaign .centre-slide {position:relative;display:block;height:100%;overflow-wrap:anywhere}
+.campaign .centre-overlay {position:absolute;inset:0;background:var(--ink);pointer-events:none}
+#shop-main .campaign[data-colour] :is(h1,h2,p,.campaign-copy>div) {color:inherit}
+.campaign .centre-slide:focus-visible {outline:2px solid white;outline-offset:-4px}
+.campaign>button.centre-rotation {left:10px;right:auto}
+.campaign .centre-counter {padding:10px;line-height:24px;font-size:14px;font-variant-numeric:tabular-nums;color:white;text-shadow:0 1px 3px var(--ink)}
+@media(hover:hover) {
+ .campaign:not(:hover) button[data-minimal=true]:not(:focus-visible) {opacity:0}
+}
+.campaign[data-flexible] {aspect-ratio:auto}
+.campaign[data-flexible] .centre-slide {
+ display:grid;min-height:33.333vw;height:auto;align-items:center;justify-items:center;
+ padding:clamp(40px,5vw,80px) max(76px,7vw) max(62px,5vw);overflow:hidden
+}
+.campaign[data-flexible] :is(img,video) {inset:0;object-position:center}
+.campaign[data-focal] :is(img,video) {object-position:var(--hero-focus)}
+.campaign[data-flexible] picture {position:absolute;inset:0}
+.campaign[data-flexible] .campaign-copy {
+ position:relative;inset:auto;transform:none;width:min(100%,46rem);min-width:0
+}
+.campaign[data-position=top] .centre-slide {align-items:start}
+.campaign[data-position=bottom] .centre-slide {align-items:end}
+.campaign[data-align=left] .centre-slide {justify-items:start}
+.campaign[data-align=right] .centre-slide {justify-items:end}
+.campaign[data-align=left] .campaign-copy {text-align:left}
+.campaign[data-align=right] .campaign-copy {text-align:right}
+.campaign[data-align=left] .campaign-copy p {justify-content:start}
+.campaign[data-align=right] .campaign-copy p {justify-content:end}
+.campaign[data-flexible] .campaign-copy p {width:auto}
+#shop-main .campaign[data-flexible] :is(h1,h2) {font:normal clamp(2.25rem,5vw,5.5rem)/1.05 Georgia,serif;letter-spacing:-.035em;color:inherit;margin:16px 0}
+.campaign[data-flexible] .campaign-copy>div {display:block;margin:0 0 22px;max-width:none;text-wrap:pretty}
+.campaign[data-flexible] .campaign-copy span {max-width:100%;padding-block:10px}
+.campaign[data-flexible] .campaign-copy svg {flex-shrink:0}
+.campaign[data-transition] img {animation:none}
+@media(prefers-reduced-motion:no-preference) {
+ .campaign[data-transition=fade] .centre-slide :is(img,video,.campaign-copy) {animation:soft-in .45s}
+ .campaign[data-transition=slide] .centre-slide {overflow:hidden}
+ .campaign[data-transition=slide] .centre-slide :is(img,video,.campaign-copy) {animation:centre-enter .45s ease-out}
+}
+@keyframes centre-enter {from {opacity:0;translate:3vw}}
+
+.boutique :is(.centre-shelf,.editorial,.centre-quote,.centre-newsletter,.centre-home-offers) {overflow-wrap:anywhere}
+.boutique :is(.category-title,.shelf-title) h2 {min-width:0;overflow-wrap:anywhere}
+.boutique .category-title a {flex-shrink:0}
+.boutique .centre-arrows {display:flex;align-items:center;gap:8px;flex-shrink:0}
+.boutique .category-title .centre-arrows button {
+ border:1px solid var(--line);border-radius:50%;min-height:44px;min-width:44px;display:grid;place-items:center
+}
+.boutique .category-title button:disabled {opacity:.4;cursor:default}
+.boutique .category-title button:enabled:hover {border-color:var(--berry);background:var(--soft)}
+.boutique .centre-subtitle {max-width:65ch;margin:0 0 20px;line-height:1.6;text-wrap:pretty}
+.boutique .centre-grid,.boutique .centre-gallery:not(.rail) {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.boutique .rail:is(.collections,.directory) {grid-template-columns:none;gap:20px}
+.boutique .rail.collections {margin-block:-6px -26px}
+.boutique .rail.collections,.boutique .rail.centre-gallery {grid-auto-columns:calc((100% - 20px)/2)}
+.boutique .rail>a {scroll-snap-align:start}
+.boutique .rail>a:focus-visible {outline-offset:-4px}
+.boutique .centre-gallery:not(.rail) {grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.boutique .centre-gallery a {overflow:hidden;border-radius:var(--centre-cardRadius,10px);background:var(--soft)}
+.boutique .centre-gallery img {width:100%;height:100%;object-fit:contain;aspect-ratio:1.6}
+.boutique .collections [data-extra] {display:flex;align-items:center;justify-content:space-between;aspect-ratio:auto;min-height:198px}
+.boutique .collections [data-extra] div {position:static;transform:none;width:auto;flex:1;min-width:0;padding:12px}
+.boutique .collections [data-extra] img {width:46%;align-self:stretch;height:auto}
+.boutique .collections [data-extra] h2 {font-size:clamp(20px,2.2vw,30px);overflow-wrap:anywhere}
+.boutique .collections [data-extra] span {padding-inline:0}
+.boutique .centre-shelf :is(.catalog-card,.catalog-message) {color:var(--ink)}
+.boutique .centre-shelf .collections:not(.rail) {margin-top:0}
+.boutique .centre-shelf[data-surface] {--centre-category:transparent;padding:clamp(14px,3vw,36px);border-radius:var(--centre-cardRadius,10px);margin-block:var(--centre-sectionGap,40px)}
+.boutique .centre-shelf[data-surface] :is(.shelf-title,.category-title) {margin-top:0}
+.boutique .centre-shelf[data-surface] :is(.directory,.shop-link):last-child {margin-bottom:0}
+.boutique :is(.centre-quote,.centre-newsletter,.centre-home-offers,.editorial:not([data-kind=tips])),
+.boutique :not(.collections)+.editorial[data-kind=tips],.boutique .editorial:first-child {margin-block-start:var(--centre-sectionGap,clamp(24px,4vw,60px))}
+.centre-home-offers[data-layout=grid]>.centre-offers {grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr))}
+.centre-home-offers[data-layout=carousel]>.centre-offers {
+ grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:min(92%,960px);
+ overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin
+}
+.centre-home-offers[data-layout=carousel] .centre-offer {scroll-snap-align:start}
+.boutique .editorial[data-text-only] {grid-template-columns:1fr}
+.boutique .editorial video {width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--ink)}
+.boutique .editorial p+p,.boutique .centre-home-offers>p {margin-top:12px}
+.boutique :is(.centre-quote,.centre-newsletter) {text-align:center;padding:clamp(28px,5vw,68px) 6%}
+.boutique .centre-newsletter {background:var(--soft);border-radius:var(--centre-cardRadius,10px)}
+.boutique .centre-quote {border-block:1px solid var(--line)}
+.boutique .centre-quote blockquote {max-width:40ch;margin:24px auto;font:italic clamp(22px,2vw,34px)/1.4 Georgia,serif;text-wrap:balance}
+.boutique .centre-quote figcaption {display:flex;justify-content:center;align-items:center;gap:12px}
+.boutique .centre-quote img {width:48px;height:48px;object-fit:cover;border-radius:50%}
+.boutique .centre-newsletter p {max-width:60ch;margin:16px auto;line-height:1.6}
+.boutique :is(.centre-quote,.centre-newsletter) .shop-link {margin-bottom:0}
+@media(max-width:1023px) {
+ .campaign[data-many] :is(.prev,.next) {display:grid;top:auto;bottom:6px;transform:none}
+ .campaign[data-many] .prev {left:calc(50% - 82px)}
+ .campaign[data-many] .next {right:calc(50% - 82px)}
+ .campaign[data-flexible] .centre-slide {min-height:40.82vw;padding-inline:6%}
+ .boutique .centre-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px) {
+ .boutique [data-mobile=false] {display:none}
+ .campaign[data-flexible] .centre-slide {min-height:73.53vw;padding:36px 6% 64px}
+ .campaign[data-flexible] .campaign-copy p {font-size:12px}
+ .campaign[data-flexible] .campaign-copy em {display:inline}
+ .campaign[data-flexible] .campaign-copy>div {font-size:15px;line-height:1.5}
+ .boutique .category-title:has(.centre-arrows) {flex-wrap:wrap}
+ .boutique .category-title:has(.centre-arrows) h2 {width:100%}
+ .boutique .centre-grid,.boutique .rail:is(.collections,.directory),.boutique .centre-gallery {gap:12px}
+ .boutique .rail.collections,.boutique .rail.centre-gallery {grid-auto-columns:100%}
+ .boutique .directory span {overflow-wrap:anywhere}
+ .boutique :is(.centre-quote,.centre-newsletter,.editorial:not([data-kind=tips]),.centre-home-offers) h2 {font-size:clamp(24px,6vw,32px)}
+}

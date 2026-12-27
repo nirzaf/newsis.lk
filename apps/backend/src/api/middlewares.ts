@@ -1,3 +1,6 @@
+import { changeSchema, grantSchema, previewSchema } from "../centre/schema"
+import { mediaRoutes } from "../lib/centre-media"
+import { dealRoutes } from "../lib/centre-deals"
 import { requireOrderOwner } from "../lib/order-owner"
 import { requestSmsBody } from "../lib/order-sms"
 import { authenticate, validateAndTransformBody, defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
@@ -39,6 +42,21 @@ function customerEmail(field: "email" | "identifier") {
 
 export default defineMiddlewares({
   routes: [
+    ...["/admin/storefront", "/admin/storefront/*"].map(matcher => ({
+      matcher, middlewares: [
+        authenticate("user", ["session","bearer"]),
+        (_req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) => {
+          res.setHeader("Cache-Control", "private, no-store")
+          res.setHeader("X-Robots-Tag", "noindex, nofollow")
+          next()
+        },
+      ],
+    })),
+    { matcher: "/admin/storefront", method: "POST", middlewares: [validateAndTransformBody(changeSchema)] },
+    { matcher: "/admin/storefront/preview", method: "POST", middlewares: [validateAndTransformBody(previewSchema)] },
+    { matcher: "/admin/storefront/access", method: "POST", middlewares: [validateAndTransformBody(grantSchema)] },
+    ...mediaRoutes,
+    ...dealRoutes,
     ...(enabled ? ["/store/*", "/admin/*", "/auth/*", "/hooks/*"].map(
       matcher => ({ matcher, middlewares: [observe] })) : []),
     {

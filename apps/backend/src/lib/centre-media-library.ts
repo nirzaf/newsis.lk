@@ -1,0 +1,232 @@
+import { randomUUID } from "node:crypto"
+import type { FileDTO, IFileModuleService, MedusaContainer } from "@medusajs/framework/types"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
+import { createStep, createWorkflow, StepResponse, WorkflowResponse } from "@medusajs/framework/workflows-sdk"
+import type { Document } from "../centre/types"
+import type CentreMediaService from "../modules/centre-media/service"
+import { effective } from "../centre/schedule"
+import { authorize, readVersion, writeLock } from "./centre"
+import type { MediaEditBody, MediaListQuery } from "./centre-media"
+import type { MediaAsset, Usage } from "./centre-media-types"
+import { cropImage, invalid, posterAt, prepareUpload, type PreparedMedia } from "./centre-media-processing"
+
+type Row = Awaited<ReturnType<CentreMediaService["retrieveCentreAsset"]>>
+type Files = {
+  main: FileDTO
+  thumbnail: FileDTO
+  mobile?: FileDTO
+  poster?: FileDTO
+  previous?: FileDTO[]
+}
+type References = Map<string, Usage[]>
+type Sources = { live: Document; draft: Document; scheduled?: Document | null }
+
+const library = (scope: MedusaContainer) => scope.resolve<CentreMediaService>("centreMedia")
+
+// Keep every reference, including disabled and archived records. Scheduled
+// content may outlive later edits to a draft.
+function* mediaLinks(document: Document) {
+  for (const section of ["heroes", "offers", "announcements", "themes", "sections"] as const) {
+    for (const item of document[section]) {
+      const links = new Set<string>()
+      for (const [field, value] of Object.entries(item)) {
+        if (!["image", "mobileImage", "video", "mobileVideo", "poster", "fallback", "images", "logo", "mobileLogo", "favicon"].includes(field)) continue
+        for (const path of Array.isArray(value) ? value : [value]) {
+          if (typeof path === "string" && path.includes("/static/")) links.add(path)
+        }
+      }
+      if (links.size) yield { section, name: item.name, links }
+    }
+  }
+}
+
+export function indexUsage(sources: Sources): References {
+  const refs: References = new Map()
+  const documents = [["Published", sources.live], ["Scheduled", sources.scheduled], ["Draft", sources.draft]] as const
+  for (const [state, document] of documents) {
+    if (!document) continue
+    for (const { section, name, links } of mediaLinks(document)) {
+      const usage = { state, section, name }
+      for (const path of links) {
+        const key = path.split("/static/").pop()!
+        if (!refs.has(key)) refs.set(key, [])
+        refs.get(key)!.push(usage)
+      }
+    }
+  }
+  return refs
+}
+
+async function references(scope: MedusaContainer) {
+  return indexUsage(effective(await readVersion(scope), Date.now()))
+}
+
+function variants(files: Files) {
+  return [files.main, files.mobile, files.poster, files.thumbnail, ...files.previous ?? []]
+    .filter((file): file is FileDTO => Boolean(file))
+}
+
+// A generated key embeds its library ID so publication can use a bounded
+// primary-key lookup. Check the exact provider URLs too, never just the prefix.
+export async function assertMedia(scope: MedusaContainer, document: Document) {
+  const required = new Set<string>()
+  const ids = new Set<string>()
+  for (const { links } of mediaLinks(document)) {
+    for (const path of links) {
+      const id = path.match(/-newsis-centre-(sfa_[a-f0-9]{32})-/)?.[1]
+      if (!id) invalid("Choose uploaded artwork from the Storefront Media Library.")
+      ids.add(id)
+      required.add(path)
+    }
+  }
+  if (!ids.size) return
+  const rows = await library(scope).listCentreAssets({ id: [...ids] }, { select: ["files"], take: ids.size })
+  for (const row of rows) {
+    for (const file of variants(row.files as Files)) {
+      required.delete(file.url)
+      required.delete("/static/" + file.id)
+    }
+  }
+  if (required.size) invalid("A file is missing from the Media Library. Select a replacement before continuing.")
+}
+
+function present(row: Row, refs: References): MediaAsset {
+  const files = row.files as Files
+  const order = { Published: 0, Scheduled: 1, Draft: 2 }
+  const usage = [...new Set(variants(files).flatMap(file => refs.get(file.id) ?? []))]
+    .sort((a, b) => order[a.state] - order[b.state])
+  return {
+    id: row.id, name: row.name, alt: row.alt, mime: row.mime, revision: row.revision,
+    width: row.width, height: row.height, bytes: row.bytes, duration: row.duration ?? undefined,
+    focalX: row.focal_x, focalY: row.focal_y, url: files.main.url, thumbnail: files.thumbnail.url,
+    mobile: files.mobile?.url, poster: files.poster?.url, usage,
+  }
+}
+
+export async function listMedia(scope: MedusaContainer, { q, kind, offset, limit }: MediaListQuery) {
+  const term = { $ilike: "%" + q.replace(/[\\%_]/g, "\\$&") + "%" }
+  const [[rows, count], refs] = await Promise.all([
+    library(scope).listAndCountCentreAssets({
+      ...(q && { $or: [{ name: term }, { alt: term }] }),
+      ...(kind !== "all" && { mime: { $like: kind + "/%" } }),
+    }, { take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" } }),
+    references(scope),
+  ])
+  return { assets: rows.map(row => present(row, refs)), count }
+}
+
+type Save = (data: Buffer, mime?: string) => Promise<FileDTO>
+
+// Upload sequentially to retain every key for cleanup, even if a later variant fails.
+async function withFiles<T>(provider: IFileModuleService, id: string, work: (save: Save) => Promise<T>) {
+  const created: string[] = []
+  try {
+    return await work(async (data, mime = "image/webp") => {
+      const file = await provider.createFiles({
+        access: "public", filename: "newsis-centre-" + id + "-" + randomUUID() + "." + mime.split("/")[1],
+        mimeType: mime, content: data.toString("base64"),
+      })
+      created.push(file.id)
+      return file
+    })
+  } catch (error) {
+    if (created.length) await provider.deleteFiles(created)
+    throw error
+  }
+}
+
+type Details = Pick<MediaEditBody, "name" | "alt" | "focalX" | "focalY">
+function fields(actor: string, details: Details) {
+  return { name: details.name, alt: details.alt, focal_x: details.focalX, focal_y: details.focalY, updated_by: actor }
+}
+
+async function store(scope: MedusaContainer, actor: string, details: Details, media: PreparedMedia) {
+  const id = "sfa_" + randomUUID().replaceAll("-", "")
+  const row = await withFiles(scope.resolve(Modules.FILE), id, async save => {
+    const main = await save(media.main, media.mime)
+    const mobile = media.mobile ? await save(media.mobile) : undefined
+    const poster = media.poster ? await save(media.poster) : undefined
+    const thumbnail = media.thumbnail && media.thumbnail !== media.poster ? await save(media.thumbnail) : poster ?? main
+    const files: Files = { main, mobile, poster, thumbnail }
+    return library(scope).createCentreAssets({
+      id, ...fields(actor, details), created_by: actor, mime: media.mime, bytes: media.main.length,
+      width: media.width, height: media.height, duration: media.duration ?? null, files,
+    })
+  })
+  return present(row, new Map())
+}
+
+type MediaCommand = { actor: string } & (
+  | { action: "upload"; directory: string; name: string; mime: string }
+  | { action: "edit"; id: string; details: MediaEditBody }
+  | { action: "delete"; id: string; revision: number }
+)
+
+export async function changeMedia(scope: MedusaContainer, input: MediaCommand): Promise<MediaAsset | null> {
+  const { actor } = input
+  if (input.action === "upload") {
+    await authorize(scope, actor, "edit")
+    const prepared = await prepareUpload(input.directory, input.name, input.mime)
+    return store(scope, actor, { name: input.name, alt: "", focalX: 50, focalY: 50 }, prepared)
+  }
+  const service = library(scope)
+  const { id } = input
+  const assetLock = "centre-media-" + id
+  const locks = input.action === "delete" ? [writeLock, assetLock] : assetLock
+  return scope.resolve(Modules.LOCKING).execute(locks, async () => {
+    await authorize(scope, actor, input.action === "delete" ? "publish" : "edit")
+    const row = await service.retrieveCentreAsset(id)
+    if (row.revision !== (input.action === "delete" ? input.revision : input.details.revision)) {
+      throw new MedusaError(MedusaError.Types.CONFLICT, "This file has changed. Refresh the library and try again.")
+    }
+    const refs = await references(scope)
+    if (input.action === "delete") {
+      if (present(row, refs).usage.length) {
+        throw new MedusaError(MedusaError.Types.CONFLICT, "Remove this file from published, scheduled and draft content first.")
+      }
+      // Retain the bytes for old snapshots. New publications must pass assertMedia.
+      await service.updateCentreAssets({ id, updated_by: actor, revision: row.revision + 1 })
+      await service.softDeleteCentreAssets(id)
+      return null
+    }
+    const details = input.details
+    const files = row.files as Files
+    const provider = scope.resolve(Modules.FILE)
+    if (details.crop) {
+      if (row.mime !== "image/webp") invalid("Only images can be cropped.")
+      const prepared = await cropImage(await provider.getAsBuffer(files.main.id), details.crop)
+      const { left, top, width, height } = details.crop
+      const project = (percent: number, size: number, start: number, length: number) =>
+        Math.max(0, Math.min(100, Math.round((percent * size - start * 100) / length)))
+      return store(scope, actor, {
+        ...details, focalX: project(details.focalX, row.width, left, width),
+        focalY: project(details.focalY, row.height, top, height),
+      }, prepared)
+    }
+    const updated = await withFiles(provider, id, async save => {
+      let replacement: Files | undefined
+      if (details.posterTime !== undefined) {
+        if ((row.mime !== "video/mp4" && row.mime !== "video/webm") || !row.duration || details.posterTime >= row.duration) {
+          invalid("Choose a frame within the video.")
+        }
+        const data = await provider.getAsBuffer(files.main.id)
+        const frame = await posterAt(data, row.mime, details.posterTime)
+        const poster = await save(frame.main)
+        const previous = [...files.previous ?? [], files.thumbnail]
+        if (files.poster && files.poster.id !== files.thumbnail.id) previous.push(files.poster)
+        replacement = { main: files.main, poster, thumbnail: frame.thumbnail ? await save(frame.thumbnail) : poster, previous }
+      }
+      return service.updateCentreAssets({
+        id, ...fields(actor, details), revision: row.revision + 1, ...(replacement && { files: replacement }),
+      })
+    })
+    return present(updated, refs)
+  }, { timeout: 5, expire: 60 })
+}
+
+const mediaStep = createStep("newsis-centre-media-change", async (input: MediaCommand, { container }) =>
+  new StepResponse(await changeMedia(container, input)))
+
+export const mediaWorkflow = createWorkflow("newsis-centre-media", function (input: MediaCommand) {
+  return new WorkflowResponse(mediaStep(input))
+})

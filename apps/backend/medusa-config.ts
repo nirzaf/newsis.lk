@@ -1,7 +1,8 @@
 import { defineConfig } from "@medusajs/framework/utils"
-const url = "https://api.newsis.lk"
-const admin = "https://admin.newsis.lk"
-const store = "https://newsis.lk,https://www.newsis.lk"
+const local = process.env.NEWSIS_CENTRE_LOCAL === "1" && process.env.NODE_ENV !== "production"
+const url = local ? "http://localhost:9000" : "https://api.newsis.lk"
+const admin = local ? url : "https://admin.newsis.lk"
+const store = local ? "http://localhost:5194" : "https://newsis.lk,https://www.newsis.lk"
 const redisUrl = process.env.REDIS_URL || "redis://redis:6379"
 module.exports = defineConfig({
   admin: {backendUrl: url, path: "/app"},
@@ -15,6 +16,8 @@ module.exports = defineConfig({
     }
   },
   modules: [
+    {resolve:"./src/modules/storefront"},
+    {resolve:"./src/modules/centre-media"},
     ...(process.env.NEWSIS_MAIL_TOKEN ? [{
       resolve: "@medusajs/medusa/notification",
       options: { providers: [

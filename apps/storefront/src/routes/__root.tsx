@@ -1,6 +1,8 @@
 import Layout from "@/components/layout"
-import { listRegions } from "@/lib/data/regions"
-import { HOME } from "@/lib/seo/config"
+import { storefrontRegions } from "@/lib/data/regions"
+import { adminOrigin, CentreContext, centreQuery, useCentreReading } from "@/lib/centre/context"
+import { mediaLink, nextBoundary, themeStyle } from "@/lib/centre/snapshot"
+import { CACHE, HOME } from "@/lib/seo/config"
 import { unavailableHead } from "@/lib/seo/head"
 import { resolveFestive } from "@/lib/utils/festive"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -25,13 +27,31 @@ export const Route = createRootRouteWithContext<{
   loader: async ({ context, location }) => {
     const { queryClient } = context
 
-    // Pre-populate regions cache
-    const regions = await queryClient.ensureQueryData({
-      queryKey: ["regions"],
-      queryFn: () => listRegions({ fields: "id, name, currency_code, metadata, *countries" }),
-    })
-
-    return { festive: resolveFestive(regions, (location.search as Record<string, unknown>).festive) }
+    const [regions, { snapshot }] = await Promise.all([
+      queryClient.ensureQueryData(storefrontRegions),
+      queryClient.ensureQueryData(centreQuery),
+    ])
+    const search = location.search as Record<string, unknown>
+    const festive = resolveFestive(regions, search.festive)
+    const preview = String(search.storefrontPreview) === "1"
+    const timed = Number.isFinite(nextBoundary(snapshot)) || snapshot.document.offers.length > 0
+    return {
+      festive,
+      festiveDisabled: regions.some(region => region.metadata?.festive_theme === "off"),
+      festivePreview: import.meta.env.DEV && typeof search.festive === "string" ? festive : undefined,
+      preview,
+      centreCache: preview || timed ? CACHE.none : snapshot.revision >= 0
+        ? "public, max-age=0, s-maxage=15, must-revalidate" : undefined,
+    }
+  },
+  headers: ({ loaderData }): Record<string, string> | undefined => {
+    if (!loaderData?.preview) return loaderData?.centreCache === CACHE.none ? { "Cache-Control": CACHE.none } : undefined
+    return {
+      "Cache-Control": CACHE.none,
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "frame-ancestors " + adminOrigin,
+    }
   },
   head: ({ matches }) => ({
     links: [
@@ -39,7 +59,6 @@ export const Route = createRootRouteWithContext<{
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" },
-      { rel: "icon", type: "image/png", sizes: "96x96", href: "/images/icon-96.png" },
       { rel: "apple-touch-icon", sizes: "180x180", href: "/images/icon-180.png" },
       { rel: "stylesheet", href: appCss },
       { rel: "ucp", href: "/.well-known/ucp" },
@@ -59,14 +78,25 @@ export const Route = createRootRouteWithContext<{
 })
 
 function RootComponent() {
-  useEffect(observe, [])
   const { queryClient } = Route.useRouteContext()
+  const preview = !!Route.useLoaderData()?.preview
+  const reading = useCentreReading(queryClient, preview)
+  const { themes, seasonals } = reading.snapshot.document
+  const theme = themes[0]
+  const icon = mediaLink(theme?.favicon)
+  const variables = themeStyle(theme)
+  const activeTokens = variables && Object.keys(variables).filter(name => name.startsWith("--centre-"))
+    .map(name => name.slice("--centre-".length)).join(" ")
+  useEffect(() => { if (!preview) observe() }, [preview])
 
   return (
-    <html lang="en">
+    <html lang="en" style={variables} data-centre-theme={activeTokens}
+      data-motion={theme?.motion === false ? "off" : undefined}
+      data-seasonal-motion={seasonals[0]?.animation === false ? "off" : undefined}>
       <head>
         <HeadContent />
-        <script>{`
+        {icon ? <link rel="icon" href={icon} /> : <link rel="icon" type="image/png" sizes="96x96" href="/images/icon-96.png" />}
+        {!preview && <script>{`
           window.dataLayer = window.dataLayer || [];
           function gtag(){window.dataLayer.push(arguments);}
           gtag('js', new Date());
@@ -76,11 +106,13 @@ function RootComponent() {
             tag.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NJ6BMJFB';
             document.head.appendChild(tag);
           })();
-        `}</script>
+        `}</script>}
       </head>
       <body>
         <QueryClientProvider client={queryClient}>
-          <Layout />
+          <CentreContext.Provider value={reading}>
+            <Layout />
+          </CentreContext.Provider>
         </QueryClientProvider>
 
         <Scripts />

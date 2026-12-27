@@ -74,6 +74,27 @@ class Delivery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.components([path])
 
+    def test_centre_needs_exact_operator_copy_and_database_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp).resolve()), patch.object(release, "read") as read:
+            src = release.ROOT / "src"
+            files = list(release.CENTRE_SCHEMA)
+            with self.assertRaises(ValueError):
+                release.components(files, src)
+            for root in (src, release.ROOT / "verified-schema"):
+                for name in files:
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text("reviewed")
+            read.return_value = "f"
+            with self.assertRaises(ValueError):
+                release.components(files, src)
+            read.return_value = "t"
+            self.assertEqual(release.components(files, src), {"backend"})
+            with self.assertRaises(ValueError):
+                release.components(files + ["apps/backend/src/modules/storefront/migrations/new.ts"], src)
+            (src / files[0]).write_text("changed")
+            with self.assertRaises(ValueError):
+                release.components(files, src)
+
     def test_field_proxy_requires_manual_install(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ERP", Path(tmp)):
             src = Path(tmp) / "src"
