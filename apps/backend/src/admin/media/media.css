@@ -2,6 +2,8 @@
 .sfm-empty { align-items: center; text-align: center; gap: 8px; }
 .sfm-drop, .sfm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sfm-grow { flex: 1 1 180px; min-width: 0; }
+.sfm-filter { flex: 0 1 140px; min-width: 0; }
+@media (max-width: 640px) { .sfm-filter { flex: 1 1 120px; } }
 .sfm-grow progress { width: 100%; height: 6px; }
 .sfm-grid { display: grid; gap: 20px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); }
 .sfm-preview { aspect-ratio: 16/10; position: relative; overflow: hidden; }

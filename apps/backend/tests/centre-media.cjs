@@ -59,6 +59,12 @@ function setup(directory) {
       return [Array.from(records.values()).slice(config.skip, config.skip + config.take), records.size]
     },
   }
+  scope.register("query", asValue({ graph: async ({ entity, filters, pagination }) => {
+    if (entity === "store") return { data: [{ default_sales_channel_id: "online" }] }
+    assert.equal(entity, "product")
+    assert.equal(filters.status, "published")
+    return { data: (state.products ?? []).slice(pagination.skip, pagination.skip + pagination.take) }
+  }}))
   scope.register("centreMedia", asValue(service))
   scope.register("storefrontCentre", asValue({
     listStorefrontAccesses: async () => [{ role: state.role }],
@@ -270,4 +276,68 @@ test("SDK binary upload and Medusa /static delivery after reopening the provider
       server.close()
       server.closeAllConnections()
     }
+  }))
+
+test("existing site media appears without uploads, with usage, poster and read-only protections", () =>
+  withMediaDirectory(async dir => {
+    const { scope, state, admin, res, records } = setup(dir)
+    const read = query => listMedia(scope, mediaListQuery.parse(query))
+    const { assets, count } = await read({ kind: "video" })
+    assert.equal(count, 2)
+    assert.deepEqual(assets.map(asset => asset.url), ["/hero/rose-desktop.mp4", "/hero/rose-mobile.mp4"])
+    assert.equal(assets[0].poster, "/hero/rose-desktop.jpg")
+    assert.deepEqual(assets[0].usage.map(u => u.state), ["Published", "Draft"])
+    assert.ok(assets.every(asset => asset.source === "storefront" && asset.duration > 0))
+    const match = await read({ q: "NeWsIs banner", source: "storefront" })
+    assert.equal(match.count, 1, "a duplicate banner must not appear twice")
+    assert.equal(match.assets[0].url, "/assets/Newsis%20Banner.jpg")
+    assert.equal((await read({ source: "upload" })).count, 0)
+    assert.equal((await read({ q: "no-match-at-all" })).count, 0)
+    const { documentSchema } = require(root + "centre/schema")
+    for (const url of [match.assets[0].url, "/assets/missing.jpg", "/assets/%2e%2e/a.jpg", "/assets/hidden.txt"]) {
+      state.draft.heroes[0].image = url
+      assert.equal(documentSchema.safeParse(state.draft).success, url === match.assets[0].url)
+    }
+    for (const item of [assets[0], match.assets[0]]) {
+      const req = { ...admin, params: { id: item.id }, query: { revision: 1 } }
+      await assert.rejects(asset.POST({ ...req, validatedBody: { revision: 1 } }, res), { message: /read-only/ })
+      await assert.rejects(asset.DELETE(req, res), { message: /read-only/ })
+    }
+    assert.equal(records.size, 0)
+    assert.equal(mediaListQuery.safeParse({ source: "private" }).success, false)
+  }))
+
+test("published product photos are deduplicated, channel-scoped and rechecked on save", () =>
+  withMediaDirectory(async dir => {
+    const { scope, state, upload, admin, res } = setup(dir)
+    const base = "https://api.newsis.lk/static/newsis/"
+    const urls = ["test.jpg", "gallery.webp", "variant.png"].map(name => base + name)
+    const forbidden = ["https://api.newsis.lk.evil/static/bad.jpg", "https://erp.newsis.lk/private/files/x.jpg",
+      base + "../private.jpg", base + "wrong.svg", base + "123-newsis-centre-sfa_dead-file.webp"]
+    const product = { title: "Hair tonic", sales_channels: [{ id: "online" }], thumbnail: urls[0],
+      images: [urls[0], urls[1], ...forbidden].map(url => ({ url })), variants: [{ thumbnail: urls[2] }] }
+    state.products = [
+      ...Array.from({ length: 100 }, () => ({ sales_channels: [{ id: "another" }], thumbnail: base + "off.jpg" })),
+      product, product,
+    ]
+    const read = query => listMedia(scope, mediaListQuery.parse(query))
+    const catalogue = await read({ source: "product", q: "HAIR tonic" })
+    assert.deepEqual(catalogue.assets.map(item => item.url), urls)
+    assert.equal(catalogue.count, 3)
+    assert.equal((await read({ source: "product", kind: "video" })).count, 0)
+    const image = await upload(await png())
+    const { count } = await read({ source: "storefront" })
+    const first = await read({ limit: 2 })
+    assert.equal(first.count, count + 4)
+    assert.deepEqual(first.assets.map(item => item.source), ["upload", "storefront"])
+    assert.equal(first.assets[0].url, image.url)
+    const tail = await read({ limit: 4, offset: count })
+    assert.deepEqual(tail.assets.map(item => item.source), ["storefront", "product", "product", "product"])
+    assert.equal((await read({ offset: first.count })).assets.length, 0)
+    state.draft.heroes[0].image = urls[0]
+    await assertMedia(scope, state.draft)
+    assert.equal((await read({ source: "product" })).assets[0].usage[0].state, "Draft")
+    await assert.rejects(asset.DELETE({ ...admin, params: { id: catalogue.assets[0].id }, query: { revision: 1 } }, res), { message: /read-only/ })
+    state.products = []
+    await assert.rejects(assertMedia(scope, state.draft), /published product/)
   }))

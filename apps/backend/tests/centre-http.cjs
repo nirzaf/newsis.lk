@@ -30,10 +30,20 @@ async function test() {
     team=await request("admin","/access",{revision:team.revision,subject:config[role],role})
   await request("admin","/access",{revision:team.revision,subject:config.admin,role:"viewer"},400)
   await request("manager","/access",null,403)
+  await request("outside","/media",null,403)
+  const product=await request("viewer","/media?source=product&q=tonic")
+  assert.equal(product.canDelete,false)
+  assert.equal(product.count,1)
+  assert.equal(product.assets[0].url,"http://localhost:9000/static/tonic.jpg")
+  const website=await request("editor","/media?source=storefront&q=Newsis%20Banner")
+  assert.equal(website.count,1)
+  assert.equal(website.assets[0].url,"/assets/Newsis%20Banner.jpg")
   const before=await request("viewer")
   if(before.scheduledAt) throw Error("Finish the previous local test schedule first")
   const change={revision:before.revision,action:"save",document:structuredClone(before.live)}
   change.document.heroes[0].title="Isolated preview"
+  change.document.heroes[0].fallback=website.assets[0].url
+  change.document.heroes[1].image=product.assets[0].url
   await request("viewer","",change,403)
   await request("editor","",{...change,action:"publish"},403)
   await request("manager","",{...change,document:{...change.document,unsafe:true}},400)
@@ -52,6 +62,8 @@ async function test() {
   await new Promise(resolve=>setTimeout(resolve,2600))
   const live=await request("shop")
   assert.equal(live.document.heroes[0].title,"Isolated preview")
+  assert.equal(live.document.heroes[0].fallback,website.assets[0].url)
+  assert.equal(live.document.heroes[1].image,product.assets[0].url)
   assert.equal(live.draft,undefined)
   const restored=await request("manager","",{action:"rollback",target:before.revision,revision:later.revision})
   assert.deepEqual(restored.draft,before.draft)

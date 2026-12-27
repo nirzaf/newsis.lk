@@ -1,3 +1,4 @@
+import storefrontFiles from "./storefront-files.json"
 import { z } from "@medusajs/framework/zod"
 import { originalTokens, type Document, type Token, type Base, type Theme } from "./types"
 
@@ -19,9 +20,11 @@ const url = z.string().max(500).refine(raw => {
       && /^\/lk(?:\/|$)/.test(new URL(raw, "https://newsis.lk").pathname)
   } catch { return false }
 }, "Choose a local /lk/ destination").optional()
+const storefrontUrls = new Set(storefrontFiles.map(file => file.url))
 function media(video: boolean) {
   return z.string().max(500).refine(raw => {
     if (!raw) return true
+    if (raw.startsWith("/assets/")) return storefrontUrls.has(raw) && video === /\.(mp4|webm)$/i.test(raw)
     if (raw.includes("..") || /[^\w./:-]/.test(raw)) return false
     const valid = /^(\/(hero|images)\/|https:\/\/api\.newsis\.lk\/static\/)[\w./-]+$/.test(raw)
       || (process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1):9000\/static\/[\w./-]+$/.test(raw))

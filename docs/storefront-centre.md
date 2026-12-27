@@ -36,7 +36,9 @@ If someone saves a newer revision, note your unsaved edits first. Use **Discard 
 
 [View the media library](storefront-centre/media.png)
 
-In **Media Library**, use **Choose files** or drop files into the upload area. Open the uploaded item to edit it.
+In **Media Library**, use **All sources** to switch between **Website** (banners, videos and other site artwork), **Products** (published catalogue photos) and **Uploads**. Search by filename or product name. Website and product files are read-only. Open a banner or section and use **Choose** or **Replace** to select one without uploading a copy.
+
+For a new file, use **Choose files** or drop files into the upload area. Open the uploaded item to edit it.
 
 | File | How to prepare it |
 | --- | --- |

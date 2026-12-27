@@ -20,4 +20,6 @@ node -r ts-node/register/transpile-only --test tests/centre-deals.cjs tests/cent
 
 For a browser check, start the local Vite shop at `http://localhost:5194` with its local public key and the backend URL `http://localhost:9000`. Open `/app/storefront` in the disposable Admin. Follow the [illustrated guide](../../../docs/storefront-centre.md) using the built-in Rose video and Earth image. Verify a draft is absent in a separate tab before publication, check a timed theme and offer across both clock boundaries with the tab open, and verify media after a restart. Confirm keyboard navigation, reduced motion, dismissal and the cart drawer on small screens.
 
+After changing shipped artwork in the shop's `public/hero`, `public/images` or the repository's `public/assets`, regenerate the backend inventory with `node tests/centre-storefront-files.cjs --write` in `apps/backend`. Run the command without `--write` to verify the checked-in inventory. Commit the updated inventory alongside the artwork. Use a matching JPG poster for each video. Product images under the public Medusa static origin are discovered from the published online catalogue at request time.
+
 The release integration suite separately tests stock and financial posting on private ERP fixtures in both posting modes.

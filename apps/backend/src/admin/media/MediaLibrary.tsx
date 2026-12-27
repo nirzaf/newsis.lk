@@ -4,7 +4,7 @@ import { Badge, Button, Input, Select, Text, toast } from "@medusajs/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Asset } from "../../centre/types"
 import { acceptsFile, mediaLimits, mediaTypes, type MediaAsset, type MediaPage } from "../../lib/centre-media-types"
-import { endpoint, sdk, useDelayed } from "../centre/client"
+import { artwork, endpoint, sdk, useDelayed } from "../centre/client"
 import MediaEditor from "./MediaEditor"
 import "./media.css"
 
@@ -97,6 +97,7 @@ export function MediaUploader({ onUploaded }: { onUploaded: () => void }) {
 
 export default function MediaLibrary({ canEdit, onSelect }: Props) {
   const [query, setQuery] = useState("")
+  const [source, setSource] = useState("all")
   const [kind, setKind] = useState("all")
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState<MediaAsset>()
@@ -104,9 +105,9 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
   const q = useDelayed(query.trim(), 250)
   const offset = page * pageSize
   const library = useQuery({
-    queryKey: [...key, q, kind, page],
+    queryKey: [...key, q, kind, source, page],
     queryFn: ({ signal }) => sdk.client.fetch<MediaPage>(path, {
-      signal, query: { q, kind, offset, limit: pageSize },
+      signal, query: { q, kind, source, offset, limit: pageSize },
     }),
     retry: false,
   })
@@ -117,6 +118,7 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
     setPage(0)
     setQuery("")
     setKind("all")
+    setSource("all")
   }
   function refresh(action: "edit" | "copy" | "delete") {
     setEditing(undefined)
@@ -135,13 +137,24 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
         <Input type="search" aria-label="Search media" placeholder="Search names and alternative text"
           value={query} maxLength={180} onChange={e => { setQuery(e.target.value); setPage(0) }} />
       </div>
-      <div style={{ width: 140 }}>
+      <div className="sfm-filter">
         <Select value={kind} onValueChange={value => { setKind(value); setPage(0) }}>
           <Select.Trigger aria-label="Media type"><Select.Value /></Select.Trigger>
           <Select.Content>
             <Select.Item value="all">All media</Select.Item>
             <Select.Item value="image">Images</Select.Item>
             <Select.Item value="video">Videos</Select.Item>
+          </Select.Content>
+        </Select>
+      </div>
+      <div className="sfm-filter">
+        <Select value={source} onValueChange={value => { setSource(value); setPage(0) }}>
+          <Select.Trigger aria-label="Media source"><Select.Value /></Select.Trigger>
+          <Select.Content>
+            <Select.Item value="all">All sources</Select.Item>
+            <Select.Item value="storefront">Website</Select.Item>
+            <Select.Item value="product">Products</Select.Item>
+            <Select.Item value="upload">Uploads</Select.Item>
           </Select.Content>
         </Select>
       </div>
@@ -156,7 +169,7 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
       <Button type="button" variant="secondary" size="small" onClick={() => void library.refetch()}>Try again</Button>
     </div> : !assets.length ? <div className="sfm-empty text-ui-fg-subtle py-6" role="status">
       <Photo aria-hidden="true" />
-      {q || kind !== "all" || page ? <>
+      {q || kind !== "all" || source !== "all" || page ? <>
         <Text size="small">No files match these filters.</Text>
         <Button type="button" variant="secondary" size="small" onClick={reset}>Show all media</Button>
       </> : <Text size="small">{canEdit ? "Upload your first file to reuse it across the storefront." : "The media library is empty."}</Text>}
@@ -165,20 +178,22 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
         <button type="button" className="sfm-tile rounded-lg text-left" aria-label={"View details for " + asset.name}
           onClick={() => setEditing(asset)}>
           <div className="sfm-preview rounded-lg bg-ui-bg-subtle">
-            <img loading="lazy" alt="" src={asset.thumbnail ?? asset.poster ?? asset.url}
-              style={{ objectPosition: asset.focalX + "% " + asset.focalY + "%" }} />
+            <img loading="lazy" alt="" src={artwork(asset.thumbnail ?? asset.poster ?? asset.url)}
+              style={{ objectFit: asset.source === "product" ? "contain" : "cover", objectPosition: asset.focalX + "% " + asset.focalY + "%" }} />
             {asset.duration && <Badge size="2xsmall" className="absolute bottom-2 right-2">{Math.ceil(asset.duration)}s</Badge>}
           </div>
           <Text size="small" weight="plus" className="truncate mt-2" title={asset.name}>{asset.name}</Text>
           <Text size="xsmall" className="text-ui-fg-subtle">
-            {asset.mime.split("/")[1].toUpperCase()} · {asset.width} × {asset.height} · {asset.usage.length ? "In use" : "Unused"}
+            {{ storefront: "Website", product: "Product", upload: "Upload" }[asset.source]} · {asset.mime.split("/")[1].toUpperCase()}
+            {asset.width && asset.height ? " · " + asset.width + " × " + asset.height : ""}
+            {asset.usage.length ? " · In use" : asset.source === "upload" ? " · Unused" : ""}
           </Text>
         </button>
         {onSelect && <div className="sfm-row mt-2">
           <Button type="button" size="small" variant="secondary" aria-label={"Select " + asset.name}
             onClick={() => onSelect(asset)}>Select {asset.duration ? "video" : "image"}</Button>
           {asset.poster && <Button type="button" size="small" variant="transparent"
-            onClick={() => onSelect({ id: asset.id, name: asset.name, url: asset.poster!, mime: "image/webp",
+            onClick={() => onSelect({ id: asset.id, name: asset.name, url: asset.poster!, mime: asset.source === "storefront" ? "image/jpeg" : "image/webp",
               alt: asset.alt, thumbnail: asset.thumbnail })}>Use poster</Button>}
         </div>}
       </li>)}
@@ -188,8 +203,8 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
       <Button type="button" size="small" variant="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
       <Button type="button" size="small" variant="secondary" disabled={offset + pageSize >= count} onClick={() => setPage(page + 1)}>Next</Button>
     </div>}
-    {editing && <MediaEditor key={editing.id} asset={editing} canEdit={canEdit}
-      canDelete={canEdit && !!library.data?.canDelete && !onSelect} onSelect={onSelect}
+    {editing && <MediaEditor key={editing.id} asset={editing} canEdit={canEdit && editing.source === "upload"}
+      canDelete={canEdit && editing.source === "upload" && !!library.data?.canDelete && !onSelect} onSelect={onSelect}
       close={() => setEditing(undefined)} refresh={refresh} />}
   </section>
 }

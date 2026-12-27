@@ -55,6 +55,7 @@ export function localLink(href?: string) {
 
 export function mediaLink(url?: string) {
   if (typeof url !== "string" || url.includes("..") || !/\.(jpe?g|png|webp|avif|mp4|webm)$/i.test(url)) return
+  if (/^\/assets\/(?:[\w./-]|%20)+$/.test(url)) return url
   if (/^(\/(hero|images)\/|https:\/\/api\.newsis\.lk\/static\/)[\w./-]+$/.test(url)) return url
   if (import.meta.env.DEV && /^http:\/\/(localhost|127\.0\.0\.1):9000\/static\/[\w./-]+$/.test(url)) return url
 }

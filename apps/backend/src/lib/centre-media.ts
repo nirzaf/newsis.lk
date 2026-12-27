@@ -11,6 +11,7 @@ const coordinate = z.number().int().min(0).max(2400)
 export const mediaUploadQuery = z.strictObject({ name: name.regex(/^[^/\\]+$/) })
 export const mediaListQuery = z.strictObject({
   q: z.string().trim().max(180).default(""),
+  source: z.enum(["all", "upload", "storefront", "product"]).default("all"),
   kind: z.enum(["all", "image", "video"]).default("all"),
   offset: z.coerce.number().int().min(0).max(1000000).default(0),
   limit: z.coerce.number().int().positive().max(60).default(18),

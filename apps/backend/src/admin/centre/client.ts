@@ -18,7 +18,8 @@ export function previewReady(event: MessageEvent, origin: string | undefined, so
 
 export function artwork(url?: string) {
   if (!url) return undefined
-  if (/^\/(hero|images)\/[\w./-]+$/.test(url)) {
+  if (url.includes("..")) return undefined
+  if (/^\/(hero|images|assets)\/(?:[\w./-]|%20)+$/.test(url)) {
     const origin = previewOrigin(window.location.origin)
     if (origin) return origin + url
   }

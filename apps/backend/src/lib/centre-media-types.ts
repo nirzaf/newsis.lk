@@ -18,10 +18,11 @@ export function acceptsFile(name: string, mime: string): mime is MediaType {
 
 export type Usage = { state: "Published" | "Scheduled" | "Draft"; section: string; name: string }
 export interface MediaAsset extends Asset {
-  revision: number
-  width: number
-  height: number
-  bytes: number
+  source: "upload" | "storefront" | "product"
+  revision?: number
+  width?: number
+  height?: number
+  bytes?: number
   duration?: number
   usage: Usage[]
 }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import type { FileDTO, IFileModuleService, MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
 import { createStep, createWorkflow, StepResponse, WorkflowResponse } from "@medusajs/framework/workflows-sdk"
+import { productImages, sharedAssets } from "./centre-shared-media"
 import type { Document } from "../centre/types"
 import type CentreMediaService from "../modules/centre-media/service"
 import { effective } from "../centre/schedule"
@@ -32,7 +33,7 @@ function* mediaLinks(document: Document) {
       for (const [field, value] of Object.entries(item)) {
         if (!["image", "mobileImage", "video", "mobileVideo", "poster", "fallback", "images", "logo", "mobileLogo", "favicon"].includes(field)) continue
         for (const path of Array.isArray(value) ? value : [value]) {
-          if (typeof path === "string" && path.includes("/static/")) links.add(path)
+          if (typeof path === "string" && path) links.add(path)
         }
       }
       if (links.size) yield { section, name: item.name, links }
@@ -71,12 +72,24 @@ function variants(files: Files) {
 export async function assertMedia(scope: MedusaContainer, document: Document) {
   const required = new Set<string>()
   const ids = new Set<string>()
+  const products = new Set<string>()
   for (const { links } of mediaLinks(document)) {
     for (const path of links) {
+      // Bundled paths have already passed the document schema.
+      if (!path.includes("/static/")) continue
       const id = path.match(/-newsis-centre-(sfa_[a-f0-9]{32})-/)?.[1]
-      if (!id) invalid("Choose uploaded artwork from the Storefront Media Library.")
+      if (!id) {
+        products.add(path)
+        continue
+      }
       ids.add(id)
       required.add(path)
+    }
+  }
+  if (products.size) {
+    const available = await productImages(scope)
+    for (const url of products) {
+      if (!available.has(url)) invalid("Choose a published product image or upload a file to the Media Library.")
     }
   }
   if (!ids.size) return
@@ -96,23 +109,31 @@ function present(row: Row, refs: References): MediaAsset {
   const usage = [...new Set(variants(files).flatMap(file => refs.get(file.id) ?? []))]
     .sort((a, b) => order[a.state] - order[b.state])
   return {
-    id: row.id, name: row.name, alt: row.alt, mime: row.mime, revision: row.revision,
+    source: "upload", id: row.id, name: row.name, alt: row.alt, mime: row.mime, revision: row.revision,
     width: row.width, height: row.height, bytes: row.bytes, duration: row.duration ?? undefined,
     focalX: row.focal_x, focalY: row.focal_y, url: files.main.url, thumbnail: files.thumbnail.url,
     mobile: files.mobile?.url, poster: files.poster?.url, usage,
   }
 }
 
-export async function listMedia(scope: MedusaContainer, { q, kind, offset, limit }: MediaListQuery) {
+export async function listMedia(scope: MedusaContainer, filters: MediaListQuery) {
+  const { q, kind, source, offset, limit } = filters
   const term = { $ilike: "%" + q.replace(/[\\%_]/g, "\\$&") + "%" }
-  const [[rows, count], refs] = await Promise.all([
-    library(scope).listAndCountCentreAssets({
+  const [[rows, count], refs, shared] = await Promise.all([
+    source === "all" || source === "upload" ? library(scope).listAndCountCentreAssets({
       ...(q && { $or: [{ name: term }, { alt: term }] }),
       ...(kind !== "all" && { mime: { $like: kind + "/%" } }),
-    }, { take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" } }),
+    }, { take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" } }) : [[], 0] as const,
     references(scope),
+    sharedAssets(scope, filters),
   ])
-  return { assets: rows.map(row => present(row, refs)), count }
+  const assets = rows.map(row => present(row, refs))
+  const start = Math.max(0, offset - count)
+  for (const asset of shared.slice(start, start + limit - assets.length)) {
+    asset.usage = refs.get(asset.url.split("/static/").pop()!) ?? []
+    assets.push(asset)
+  }
+  return { assets, count: count + shared.length }
 }
 
 type Save = (data: Buffer, mime?: string) => Promise<FileDTO>
@@ -171,6 +192,7 @@ export async function changeMedia(scope: MedusaContainer, input: MediaCommand): 
   }
   const service = library(scope)
   const { id } = input
+  if (!/^sfa_[a-f0-9]{32}$/.test(id)) invalid("Shared media is read-only. Manage the original at its source.")
   const assetLock = "centre-media-" + id
   const locks = input.action === "delete" ? [writeLock, assetLock] : assetLock
   return scope.resolve(Modules.LOCKING).execute(locks, async () => {

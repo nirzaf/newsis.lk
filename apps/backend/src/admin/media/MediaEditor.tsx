@@ -3,7 +3,7 @@ import { Button, Drawer, Input, Label, Select, Text, Textarea, toast, usePrompt 
 import { useMutation } from "@tanstack/react-query"
 import type { Asset } from "../../centre/types"
 import type { Crop, MediaAsset } from "../../lib/centre-media-types"
-import { endpoint, sdk } from "../centre/client"
+import { artwork, endpoint, sdk } from "../centre/client"
 
 type Action = "edit" | "copy" | "delete"
 type Props = {
@@ -26,7 +26,7 @@ const crops = [
 
 function cropAt(asset: MediaAsset, preset: string, zoom: number, x: number, y: number): Crop | undefined {
   const ratio = crops.find(c => c.value === preset)?.ratio
-  if (!ratio) return
+  if (!ratio || !asset.width || !asset.height) return
   const width = Math.max(1, Math.round(Math.min(asset.width, asset.height * ratio) / zoom))
   const height = Math.max(1, Math.round(Math.min(asset.height, asset.width / ratio) / zoom))
   const start = (size: number, cut: number, focal: number) =>
@@ -58,8 +58,8 @@ export default function MediaEditor({ asset, canEdit, canDelete, onSelect, close
   const [videoError, setVideoError] = useState(false)
   const prompt = usePrompt()
   const crop = cropAt(asset, preset, zoom / 100, x, y)
-  const dirty = name !== asset.name || alt !== asset.alt || x !== asset.focalX || y !== asset.focalY ||
-    posterTime !== undefined || !!crop
+  const dirty = canEdit && (name !== asset.name || alt !== asset.alt || x !== asset.focalX || y !== asset.focalY ||
+    posterTime !== undefined || !!crop)
   const invalid = !name.trim() || /[<>\u0000-\u001f\u007f]/.test(name + alt)
   const path = endpoint + "/media/" + encodeURIComponent(asset.id)
   const mutation = useMutation({
@@ -101,14 +101,19 @@ export default function MediaEditor({ asset, canEdit, canDelete, onSelect, close
       <Drawer.Header>
         <Drawer.Title>Media details</Drawer.Title>
         <Drawer.Description>
-          {asset.mime.split("/")[1].toUpperCase()} · {asset.width} × {asset.height} · {Math.ceil(asset.bytes / 1024).toLocaleString()} KiB
+          {asset.mime.split("/")[1].toUpperCase()}
+          {asset.width && asset.height ? " · " + asset.width + " × " + asset.height : ""}
+          {asset.bytes ? " · " + Math.ceil(asset.bytes / 1024).toLocaleString() + " KiB" : ""}
         </Drawer.Description>
       </Drawer.Header>
       <Drawer.Body className="overflow-y-auto">
         <div className="sfm-stack">
+          {asset.source !== "upload" && <Text size="small" className="text-ui-fg-subtle">
+            {asset.source === "product" ? "Product photo" : "Website artwork"} · Read-only. You can reuse this file in a banner or section without changing the original.
+          </Text>}
           {asset.duration ? <>
-            <video className="sfm-playback rounded-lg bg-ui-bg-subtle" ref={video} src={asset.url} aria-label={asset.name}
-              poster={asset.poster} controls muted playsInline preload="metadata" onError={() => setVideoError(true)} />
+            <video className="sfm-playback rounded-lg bg-ui-bg-subtle" ref={video} src={artwork(asset.url)} aria-label={asset.name}
+              poster={artwork(asset.poster)} controls muted playsInline preload="metadata" onError={() => setVideoError(true)} />
             {videoError ? <Text role="alert" className="text-ui-fg-error" size="small">
               This browser cannot play the video. Check its codec or upload another version.
             </Text> : canEdit && <div className="sfm-row">
@@ -132,12 +137,12 @@ export default function MediaEditor({ asset, canEdit, canDelete, onSelect, close
                   setX(event.detail ? Math.round(100 * (event.clientX - rect.left) / rect.width) : 50)
                   setY(event.detail ? Math.round(100 * (event.clientY - rect.top) / rect.height) : 50)
                 }}>
-                <img src={asset.url} alt={asset.alt} draggable={false} />
-                {crop && <span className="sfm-crop" style={{
+                <img src={artwork(asset.url)} alt={asset.alt} draggable={false} />
+                {crop && asset.width && asset.height && <span className="sfm-crop" style={{
                   left: crop.left / asset.width * 100 + "%", top: crop.top / asset.height * 100 + "%",
                   width: crop.width / asset.width * 100 + "%", height: crop.height / asset.height * 100 + "%",
                 }} />}
-                <span className="sfm-point" style={{ left: x + "%", top: y + "%" }} />
+                {canEdit && <span className="sfm-point" style={{ left: x + "%", top: y + "%" }} />}
               </button>
             </div>
             {canEdit && <fieldset disabled={mutation.isPending} className="sfm-stack">
@@ -170,7 +175,7 @@ export default function MediaEditor({ asset, canEdit, canDelete, onSelect, close
             <Textarea id={id + "-alt"} className="mt-1" maxLength={220} readOnly={!canEdit} disabled={mutation.isPending}
               placeholder="Describe what matters in this artwork" value={alt} onChange={event => setAlt(event.target.value)} />
           </div>
-          {invalid && <Text size="small" role="alert" className="text-ui-fg-error">Enter a name and use plain text without angle brackets.</Text>}
+          {canEdit && invalid && <Text size="small" role="alert" className="text-ui-fg-error">Enter a name and use plain text without angle brackets.</Text>}
           <div>
             <Text weight="plus" size="small">Used in</Text>
             {asset.usage.length ? <ul>{asset.usage.map((use, index) => <li key={index}>

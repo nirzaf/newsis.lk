@@ -131,6 +131,10 @@ test("theme tokens are fixed, bounded and reach server markup, and local links a
   for (const href of ["https://api.newsis.lk.evil/static/test.png", "/commerce/store/orders", "/images/a.svg", "/images/../bad.jpg", "data:text/html,hello"]) {
     assert.equal(helpers.mediaLink(href), undefined, href)
   }
+  assert.equal(helpers.mediaLink("/assets/Newsis%20Banner.jpg"), "/assets/Newsis%20Banner.jpg")
+  for (const url of ["/assets/../x.jpg", "/assets/%2e%2e/x.jpg", "/assets/a%2fb.png", "/assets/private.svg", "//assets/test.jpg"]) {
+    assert.equal(helpers.mediaLink(url), undefined, url)
+  }
   assert.equal(helpers.mediaLink("https://api.newsis.lk/static/a.jpg"), "https://api.newsis.lk/static/a.jpg")
 })
 
