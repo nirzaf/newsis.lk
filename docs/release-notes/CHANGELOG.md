@@ -12,7 +12,7 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 Open **Storefront** to edit banners, offers, flash sales, announcements, seasonal themes, media and the homepage. Review the current draft at three sizes, schedule it in Colombo time or publish immediately. The [illustrated guide](../storefront-centre.md) covers access, previews, publishing and restoring an earlier version.
 
-The shop keeps the original Rose and Earth campaigns until an administrator publishes a change. Medusa applies eligible discounts at checkout. ERPNext remains responsible for retail prices and inventory. The [operator runbook](../../deploy/ci/README.md#storefront-centre-schema) describes the two additive migrations, verification and initial access.
+The shop keeps the original Rose and Earth campaigns until an administrator publishes a change. Medusa applies eligible discounts at checkout. ERPNext remains responsible for retail prices and inventory. The [operator runbook](../../deploy/ci/README.md) describes the two additive migrations, verification and initial access.
 
 ### ERPNext Desk startup incident
 
