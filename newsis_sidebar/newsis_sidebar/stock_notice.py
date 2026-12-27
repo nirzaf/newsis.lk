@@ -76,8 +76,6 @@ def message(doc, operation, before, after, reference, *, approval=False):
     actor = frappe.session.user
     products = {i.item_code: i for i in doc.items}
     headers = [
-        "Product / SKU",
-        "Warehouse",
         "Before",
         "Proposed" if approval else "After",
         "Change",
@@ -88,14 +86,19 @@ def message(doc, operation, before, after, reference, *, approval=False):
         sku, warehouse = key
         item = products[sku]
         values = (
-            f"{item.item_name or sku} ({sku})",
-            warehouse,
             _number(old),
             _number(after[key]),
             _number(after[key] - old),
             item.stock_uom,
         )
-        rows.append("<tr>" + "".join(f"<td>{_html(x)}</td>" for x in values) + "</tr>")
+        # Keep the numeric comparison legible even in narrow email clients.
+        rows.append(
+            '<tr><th colspan="4" align="left" style="background:#f3f6f4">'
+            f"{_html(item.item_name or sku)} ({_html(sku)}) · {_html(warehouse)}</th></tr>"
+            + "<tr>"
+            + "".join(f"<td>{_html(x)}</td>" for x in values)
+            + "</tr>"
+        )
     title = "Review an inventory adjustment" if approval else "Inventory changed"
     guidance = (
         "Review the requester, voucher and all proposed quantities before sharing the code."
@@ -115,9 +118,10 @@ def message(doc, operation, before, after, reference, *, approval=False):
         '<div style="background:#004f43;color:#fff;padding:14px 18px;border-bottom:3px solid #c79a54">'
         "<b>NEWSIS</b> · Inventory control</div>"
         f'<h2 style="color:#143f35">{title}</h2><p>{guidance}</p>'
-        '<div style="background:#edf6f1;padding:10px 14px">'
-        f"Products <b>{product_count}</b> &nbsp; Warehouses <b>{warehouse_count}</b> "
-        f"&nbsp; Stock lines <b>{len(rows)}</b></div>"
+        '<div style="background:#edf6f1;padding:10px 12px;font-size:13px">'
+        f'<span style="display:inline-block">Products <b>{product_count}</b></span> &nbsp; '
+        f'<span style="display:inline-block">Warehouses <b>{warehouse_count}</b></span> &nbsp; '
+        f'<span style="display:inline-block">Stock lines <b>{len(rows)}</b></span></div>'
         f"<p><b>{action} {_html(doc.doctype)} {_html(doc.name)}</b> · {_html(doc.purpose)}<br>"
         f"Company: {_html(doc.company)}<br>"
         f"{date_label} by: {_html(frappe.utils.get_fullname(actor))} ({_html(actor)})<br>"
