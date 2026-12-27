@@ -1,0 +1,10 @@
+services:
+  app:
+    networks:
+      default: {}
+      catalog:
+        aliases: [newsis-catalog-api]
+networks:
+  catalog:
+    external: true
+    name: newsis-catalog

@@ -47,6 +47,7 @@ app.use("*", async(c,next)=>{
   }
   await next()
 })
+app.get("/lk/products", c=>c.redirect("/lk/store"+new URL(c.req.url).search,301))
 app.get("/product/:handle", c=>c.redirect("/lk/products/"+encodeURIComponent(c.req.param("handle")),301))
 for(const [old,page] of Object.entries({gallery:"gallery",tips:"blog",about:"about",contact:"contact",products:"store"}))
   app.get("/"+old, c=>c.redirect("/lk/"+page,301))

@@ -248,6 +248,7 @@ describe("discovery", () => {
 
   test("other spellings lead to one address", async () => {
     for (const [from, status, to] of [
+      ["/lk/products", 301, "/lk/store"], ["/lk/products?page=2", 301, "/lk/store?page=2"],
       ["/lk/store/", 308, "/lk/store"], ["/LK/store", 308, "/lk/store"], ["/lk/categories/hair/?page=2", 308, "/lk/categories/hair?page=2"],
       ["//example.com/", 308, "/example.com"], ["/product/after-shave", 301, "/lk/products/after-shave"], ["/tips", 301, "/lk/blog"],
     ]) {

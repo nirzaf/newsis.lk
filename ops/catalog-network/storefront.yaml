@@ -1,0 +1,9 @@
+services:
+  storefront:
+    environment:
+      NEWSIS_SSR_MEDUSA_URL: http://newsis-catalog-api:9000
+    networks: [default, catalog]
+networks:
+  catalog:
+    external: true
+    name: newsis-catalog
