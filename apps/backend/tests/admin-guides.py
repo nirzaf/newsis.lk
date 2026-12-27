@@ -103,6 +103,25 @@ with sync_playwright() as pw:
         page.locator(".qt-bar>button").first.click()
         assert page.locator(".qt-lesson").count()==0
     print("All installed section widgets opened and closed")
+
+    def check_storefront_icon():
+        link = page.locator('nav a[href="/app/storefront"]:visible')
+        expect(link).to_be_visible()
+        assert link.evaluate("""a => {
+            const icon = getComputedStyle(a, "::before")
+            return icon.width === "36px" && icon.height === "36px" &&
+                icon.backgroundImage.includes("svg") && a.offsetHeight === 46
+        }""")
+        expect(link.locator("svg")).to_be_hidden()
+        return link
+
+    page.goto(ROOT+"app/guides")
+    check_storefront_icon().click()
+    page.get_by_text("Campaign calendar", exact=True).wait_for()
+    expect(check_storefront_icon()).to_have_attribute("aria-current", "page")
+    areas = page.get_by_role("navigation", name="Storefront areas")
+    assert areas.locator("a").evaluate_all(
+        """links => links.length > 0 && links.every(a => getComputedStyle(a,"::before").content === "none")""")
     for width in (390, 768, 1350):
         page.set_viewport_size({"width":width,"height":844})
         page.goto(ROOT+"app/guides")
@@ -117,6 +136,7 @@ with sync_playwright() as pw:
             sidebar = page.locator("nav:visible").filter(has=page.locator('a[href="/app/orders"]')).first
             orders = sidebar.locator("button:visible, a:visible").filter(has_text="Orders").first
             assert orders.evaluate("e=>getComputedStyle(e,'::before').width") == "36px"
+            check_storefront_icon()
             for button in sidebar.locator('button[aria-expanded]:visible').all():
                 button.click()
             if branded:
