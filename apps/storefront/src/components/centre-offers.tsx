@@ -12,6 +12,22 @@ import { Countdown, Coupon } from "@/components/centre-controls"
 const money = (amount: number) => formatPrice({ amount, currency_code: "lkr" })
 type Prices = NonNullable<Deal["prices"]>
 
+// Catalogue thumbnails also come from ERPNext's public item files. Keep
+// this separate from the stricter library allowlist for campaign artwork.
+function catalogueImage(value?: string) {
+  if (typeof value !== "string" || /[\\\u0000-\u001f]/.test(value)) return
+  try {
+    const url = new URL(value, "https://newsis.lk")
+    if (url.username || url.password || !/\.(jpe?g|webp|png|avif|gif)$/i.test(url.pathname)) return
+    const path = decodeURIComponent(url.pathname)
+    if (path.includes("..") || path.includes("\\") || path.includes("//")) return
+    if (url.origin === "https://erp.newsis.lk" && path.startsWith("/files/")) return url.href
+    if (url.origin === "https://newsis.lk" && /^\/(images|assets|hero|wp-content\/uploads)\//.test(path))
+      return value
+    return mediaLink(value)
+  } catch { return }
+}
+
 function ProductRail({ items, root, title }: { items: Prices; root: string; title: string }) {
   const rail = useRef<HTMLUListElement>(null)
   const id = useId()
@@ -44,7 +60,7 @@ function ProductRail({ items, root, title }: { items: Prices; root: string; titl
     </div>}
     <ul id={id} ref={rail} tabIndex={0} aria-label="Eligible products">
       {items.map(({ productId, title, thumbnail, handle, price, original, stock }) => {
-        const image = mediaLink(thumbnail)
+        const image = catalogueImage(thumbnail)
         return <li key={productId}>
           <a href={root + "/products/" + encodeURIComponent(handle)}>
             {image && <img loading="lazy" decoding="async" src={image} width="176" height="176" alt="" />}

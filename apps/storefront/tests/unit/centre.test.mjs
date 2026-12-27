@@ -295,3 +295,17 @@ test("dismissals are scoped to the message content and exact expiry, independent
   assert.equal(model.isDismissed({ ...notice, id: "different" }, saved, now), false)
   assert.equal(model.isDismissed(notice, saved, now + 1000), false)
 })
+
+test("sales rails render public ERP catalogue thumbnails without broadening the artwork policy", async () => {
+  const thumbnail = "https://erp.newsis.lk/files/tonic%20bottle.jpg"
+  const prices = [{ ...product, thumbnail }, ...[
+    "https://erp.newsis.lk/private/files/bottle.jpg",
+    "https://erp.newsis.lk.example.com/files/other.png",
+    "https://erp.newsis.lk/files/%2E%2E/private/test.jpg",
+    "https://erp.newsis.lk/files/a.svg", "javascript:alert(1)",
+  ].map((thumbnail, i) => ({ ...product, productId: String(i), thumbnail }))]
+  const html = await render({offers:[{...offer, deal:{...offer.deal, prices}}]}, Offers, {location:"home"})
+  assert.ok(html.includes('src="' + thumbnail + '"'))
+  assert.equal(html.match(/<img /g)?.length, 1)
+  assert.equal(helpers.mediaLink(thumbnail), undefined)
+})
