@@ -32,3 +32,12 @@ verify that the proposed APIs and extension points are compatible.
 - Review all changes using the relevant framework skills. Run integration and
   end-to-end tests before completing feature work. Report the versions tested,
   results and any gaps in coverage.
+
+## Runtime diagnosis
+
+Read docs/observability/README.md and the installed Loglane skills before
+investigating production issues. When newsis_loglane is connected, use only
+the intended NEWSIS workspace with a read-only key. Compare the deployment
+marker, error rates and correlated events before and after a fix. Report
+missing observations explicitly. Never query another tenant or use raw
+payloads, personal data, secrets or a financial replay as a test.

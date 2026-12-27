@@ -9,7 +9,8 @@ import {
   Scripts,
   createRootRouteWithContext,
 } from "@tanstack/react-router"
-import { lazy } from "react"
+import { lazy, useEffect } from "react"
+import { observe } from "@/lib/observe"
 import appCss from "@/styles/app.css?url"
 
 const NotFound = lazy(() => import("@/components/not-found"))
@@ -58,6 +59,7 @@ export const Route = createRootRouteWithContext<{
 })
 
 function RootComponent() {
+  useEffect(observe, [])
   const { queryClient } = Route.useRouteContext()
 
   return (

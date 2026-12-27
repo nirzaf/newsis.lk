@@ -10,6 +10,23 @@ permissions:
   contents: read
 
 jobs:
+  telemetry-tests:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: |
+          python -m pip install --no-deps -r ops/observability/requirements.txt
+          python -B -m unittest discover -s ops/observability
+          python -B ops/observability/integration.py
+          NEWSIS_RELAY_ENV="$PWD/ops/observability/relay.env.example" docker compose -f ops/observability/compose.yaml config -q
+
   policies:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -146,3 +163,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash deploy/ci/archive-source.sh "$GITHUB_SHA"
+
+  observability:
+    needs: archive-source
+    if: vars.NEWSIS_OBSERVABILITY == '1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 4
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python -m pip install --no-deps -r ops/observability/requirements.txt
+      - name: Check live endpoints and export the release marker
+        env:
+          NEWSIS_HEADERS: ${{ secrets.NEWSIS_RELEASE_OTLP_HEADERS }}
+        run: python ops/observability/post_release.py
+      - name: Verify ingestion and compare Medusa errors
+        env:
+          NEWSIS_WORKSPACE: ${{ vars.NEWSIS_LOG_WORKSPACE }}
+          NEWSIS_READ_KEY: ${{ secrets.NEWSIS_TELEMETRY_READ_KEY }}
+        run: python ops/observability/regression.py

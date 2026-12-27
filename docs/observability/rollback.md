@@ -1,0 +1,7 @@
+# Backup and rollback
+
+1. For immediate export suppression create /etc/newsis-observability/control/disabled on the relay host. In-flight requests may finish. Stop the relay to discard queued data. The application paths continue independently.
+2. Disable NEWSIS_OBSERVABILITY in GitHub. Remove the application overlays, disable browser builds and restore the prior application images and operator-managed proxy configuration. Review the recovery branch codex/pre-loglane-711821d before reverting only these changes. Preserve newer releases and business data.
+3. To remove the independent host probe run `systemctl disable --now newsis-probe.timer` and `systemctl stop newsis-probe.service`. Archive its state and units. The script is /opt/newsis-observability/probe.py. Disable the Codex entry and revoke dedicated credentials.
+4. Before any Cloudflare change export the NEWSIS resource inventory, patched Git revision, encrypted configuration, both D1 backups, library definitions, Worker deployment IDs and object storage retention metadata. Preserve Durable Object migration history and verify its recovery strategy independently. Keep secret backups separate. Test restoration into an isolated workspace with synthetic data.
+5. Roll back only the newsisloglane-prefixed services and verified NEWSIS routes. Never run a stock uninstall, delete a shared bucket, reset a database or alter Studytomy DNS. Recheck storefront, API, ERPNext, sales, email and existing monitoring after every rollback.

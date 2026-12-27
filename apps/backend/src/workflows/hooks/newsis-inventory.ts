@@ -1,14 +1,22 @@
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 import { MedusaError } from "@medusajs/framework/utils"
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
+import { begin, emit } from "../../lib/telemetry"
 
 type Hold = { cart: string; lease: string }
 
 async function stock(path: string, body: object) {
-  return fetch("http://newsis-checkout-stock:3110/" + path, {
+  const span = begin()
+  const response = await fetch("http://newsis-checkout-stock:3110/" + path, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", ...(span ? { traceparent: span.context } : {}) },
+    body: JSON.stringify(body),
+  }).catch(error => {
+    emit("medusa", "inventory", 503, 0, span)
+    throw error
   })
+  emit("medusa", "inventory", response.status, 0, span)
+  return response
 }
 
 // The private ERP bridge serializes competing carts. Medusa still performs

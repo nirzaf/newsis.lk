@@ -1,0 +1,14 @@
+# Define in the enclosing http context before including this location inside the sales server
+# limit_req_zone $binary_remote_addr zone=sales_signals:1m rate=5r/s;
+location = /_field-signal {
+    limit_except POST { deny all; }
+    client_max_body_size 96;
+    limit_req zone=sales_signals burst=5 nodelay;
+    if ($http_origin != "https://sales.newsis.lk") { return 403; }
+    proxy_pass_request_headers off;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header Content-Length $content_length;
+    proxy_connect_timeout 1s;
+    proxy_read_timeout 2s;
+    proxy_pass http://172.30.109.2:4320;
+}

@@ -1,0 +1,13 @@
+services:
+  storefront:
+    environment:
+      NEWSIS_TELEMETRY: "1"
+      NEWSIS_RELAY_IP: 172.30.109.2
+    networks: [default, signals]
+    build:
+      args:
+        VITE_NEWSIS_TELEMETRY: "1"
+networks:
+  signals:
+    external: true
+    name: newsis-signals

@@ -11,7 +11,8 @@ app_include_js = [
     "/assets/newsis_sidebar/js/desk-portal.js?v=2",
     "/assets/newsis_sidebar/js/workspace-tiles.js?v=1.2.0",
 ]
-after_request = ["newsis_sidebar.access.after_request"]
+before_request = ["newsis_sidebar.observability.before_request"]
+after_request = ["newsis_sidebar.access.after_request", "newsis_sidebar.observability.after_request"]
 on_login = "newsis_sidebar.access.on_login"
 auth_hooks = ["newsis_sidebar.access.check_request"]
 extend_doctype_class = {"User": ["newsis_sidebar.access.HostAwareUser"]}

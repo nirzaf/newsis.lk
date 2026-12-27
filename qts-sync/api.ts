@@ -3,9 +3,15 @@ export const secret=(name:string)=>readFileSync('/run/qts/'+name,'utf8').trim()
 const keys=JSON.parse(secret('erp'))
 const erpHeaders={Authorization:'token '+keys.api_key+':'+keys.api_secret,'X-Forwarded-Proto':'https'}
 const adminHeaders={Authorization:'Basic '+Buffer.from(secret('qts')+':').toString('base64'),'Content-Type':'application/json'}
+import {begin, emit} from './telemetry.ts'
 async function request(base,path,headers,body?){
- const r=await fetch(base+path,{redirect:'error',headers,method:body?'POST':'GET',
+ const span=begin()
+ const op=base.includes('erpnext-')?'erp_api':'commerce_api'
+ const r=await fetch(base+path,{redirect:'error',headers:span?{...headers,traceparent:span.context}:headers,method:body?'POST':'GET',
    body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(25000)})
+   .catch(error=>{emit('sync-bridge',op,503,0,span); throw error})
+ emit('sync-bridge',op,r.status,0,span)
+ if(op==='erp_api' && path.startsWith('Item%20Price?'))emit('sync-bridge','price',r.status,0,span)
  if(!r.ok){
    const data=await r.json().catch(()=>({}))
    throw Error(path.split('?')[0]+' '+r.status+' '+String(data.message||data.exc_type||'').slice(0,220))

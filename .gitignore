@@ -17,3 +17,5 @@ apps/backend/original-admin/
 __pycache__/
 *.py[cod]
 .mimocode/
+apps/backend/.medusa/
+ops/observability/*.env

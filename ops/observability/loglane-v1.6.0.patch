@@ -1,0 +1,95 @@
+diff --git a/packages/cli/src/commands/self-host.ts b/packages/cli/src/commands/self-host.ts
+index 1c3c4be..3279895 100644
+--- a/packages/cli/src/commands/self-host.ts
++++ b/packages/cli/src/commands/self-host.ts
+@@ -503,8 +503,10 @@ async function install(installId: string | undefined) {
+   )
+     .trim()
+     .toLowerCase();
++  if (accountId !== "2db09fcf0200901fe505244faa2f81d9" || domain !== "newsis.lk" || existing) throw new Error("Expected a fresh NEWSIS install");
++  const appHost = "logs.newsis.lk";
+   const hosts = ingestHosts(domain);
+-  p.note(`UI and API     https://${domain}\nEvents         https://${hosts.events}\nOTLP HTTP      https://${hosts.otlp}\nOTLP gRPC      ${hosts.otlpGrpc}:443`, "Hostnames");
++  p.note(`UI and API     https://${appHost}\nEvents         https://${hosts.events}\nOTLP HTTP      https://${hosts.otlp}\nOTLP gRPC      ${hosts.otlpGrpc}:443`, "Hostnames");
+
+   at("runtime-token");
+   p.note(
+@@ -528,7 +530,7 @@ async function install(installId: string | undefined) {
+     const current = existing?.[configKey];
+     const on = value(await p.confirm({ message: `Sign in with ${label}?`, initialValue: Boolean(current) }));
+     if (!on) continue;
+-    const answer = await promptProvider(provider, { appHost: domain }, current);
++    const answer = await promptProvider(provider, { appHost }, current);
+     signIn[configKey] = answer.clientId;
+     if (answer.clientSecret) secrets[secret] = answer.clientSecret;
+   }
+@@ -560,11 +562,12 @@ async function install(installId: string | undefined) {
+     if (!go) cancel(`${docker.fix} and run loglane install again.`);
+   }
+
++  if (!retentionContainer || process.env.NEWSIS_INSTALL_APPROVED !== "yes") throw new Error("NEWSIS preflight only");
+   const ids = await provision(root, wrangler, runtimeToken);
+   const config: LoglaneConfig = {
+     accountId,
+     domain,
+-    appHost: domain,
++    appHost,
+     d1Id: ids.d1,
+     doIndexId: ids.doIndex,
+     kvId: ids.kv,
+@@ -589,7 +592,7 @@ async function install(installId: string | undefined) {
+
+   p.note(
+     [
+-      `Open https://${domain} and create your account: your first workspace is made with it. Then create an ingest token (Settings → Ingest tokens).`,
++      `Open https://${appHost} and create your account: your first workspace is made with it. Then create an ingest token (Settings → Ingest tokens).`,
+       "",
+       `Sign-in codes are sent from ${from}: onboard its domain to Cloudflare Email Service.`,
+       "gRPC: turn on Network → gRPC for the zone in the Cloudflare dashboard to use otel-grpc.",
+@@ -599,9 +602,9 @@ async function install(installId: string | undefined) {
+     ].join("\n"),
+     "Done",
+   );
+-  p.outro(`Loglane is live at https://${domain}`);
++  p.outro(`Loglane is live at https://${appHost}`);
+   // Printed plain, after the outro: clack's border would end up in a copied command.
+-  console.log(agentInstructions(domain));
++  console.log(agentInstructions(appHost));
+ }
+
+ type Provider = "github" | "google";
+diff --git a/packages/cli/src/config.ts b/packages/cli/src/config.ts
+index 0cb407c..07d94a5 100644
+--- a/packages/cli/src/config.ts
++++ b/packages/cli/src/config.ts
+@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
+ import { join } from "node:path";
+
+ export const CONFIG_FILE = "loglane.config.json";
+-export const PREFIX = "loglane";
++export const PREFIX = "newsisloglane";
+ export const NAMES = {
+   api: `${PREFIX}-api`,
+   ingest: `${PREFIX}-ingest`,
+@@ -164,9 +164,9 @@ export function apiWranglerConfig(config: LoglaneConfig) {
+     // Sign-in codes and alert emails, through Cloudflare Email Service.
+     send_email: [{ name: "EMAIL" }],
+     ratelimits: [
+-      { name: "LOGIN_RATE_LIMITER", namespace_id: "1002", simple: { limit: 10, period: 60 } },
+-      { name: "SHARE_RATE_LIMITER", namespace_id: "1003", simple: { limit: 300, period: 60 } },
+-      { name: "API_RATE_LIMITER", namespace_id: "1004", simple: { limit: 5000, period: 60 } },
++      { name: "LOGIN_RATE_LIMITER", namespace_id: "229377802", simple: { limit: 10, period: 60 } },
++      { name: "SHARE_RATE_LIMITER", namespace_id: "229377803", simple: { limit: 300, period: 60 } },
++      { name: "API_RATE_LIMITER", namespace_id: "229377804", simple: { limit: 5000, period: 60 } },
+     ],
+     vars,
+     // Daily: retention (when its container is deployed) and the purge of deleted workspaces. The list also removes
+@@ -218,7 +218,7 @@ export function ingestWranglerConfig(config: LoglaneConfig) {
+       { binding: "AI_SPANS", dataset: NAMES.aiSpansDataset },
+       { binding: "RECEPTOR_METRICS", dataset: NAMES.metricsDataset },
+     ],
+-    ratelimits: [{ name: "TOKEN_RATE_LIMITER", namespace_id: "1001", simple: { limit: config.tokenRateLimitPerMinute, period: 60 } }],
++    ratelimits: [{ name: "TOKEN_RATE_LIMITER", namespace_id: "229377801", simple: { limit: config.tokenRateLimitPerMinute, period: 60 } }],
+     ...(config.polylaneEventsService ? { services: [{ binding: "POLYLANE_EVENTS", service: config.polylaneEventsService, entrypoint: "LoglaneEvents" }] } : {}),
+     vars: { LOGLANE_DOMAIN: config.domain },
+   };

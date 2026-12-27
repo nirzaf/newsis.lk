@@ -10,6 +10,14 @@ from pathlib import Path
 import frappe
 import redis
 import requests
+try:
+    from newsis_sidebar.observability import begin, emit
+except ImportError:  # Older ERP worker images
+    def begin():
+        return None
+
+    def emit(*args):
+        pass
 from newsis_sidebar.commerce import (
     WAREHOUSE,
     customer,
@@ -53,12 +61,15 @@ def pages(session, resource, fields):
 
 
 def process(kind, obj, action):
+    span = begin()
+    op = {"Customer": "customer", "Order": "order", "Settlement": "payment"}.get(kind, "reconciliation")
     key = "failure-" + kind + "-" + obj["id"]
     try:
         action()
         if lookup(key):
             record(key, kind + " error", obj["id"], "Resolved")
         frappe.db.commit()
+        emit("sync-orders", op, 200, span)
         return True
     except Exception as exc:
         frappe.db.rollback()
@@ -75,6 +86,7 @@ def process(kind, obj, action):
         )
         frappe.db.commit()
         print(kind, obj["id"], reason, flush=True)
+        emit("sync-orders", op, 500, span)
         return False
 
 
@@ -229,6 +241,7 @@ def run():
             frappe.connect()
             if not frappe.db.sql("select get_lock('newsis_projection',0)")[0][0]:
                 raise RuntimeError("Another worker is running")
+            span = begin()
             result = reconcile(session, queue)
 
             def publish(pipe):
@@ -240,6 +253,7 @@ def run():
                     pipe.delete(CACHE)
 
             queue.transaction(publish, WAKE)
+            emit("sync-orders", "sync", 500 if result["errors"] else 200, span, result["errors"])
             if result["errors"]:
                 failures += 1
                 delay = min(120, 5 * 2 ** min(failures, 5))
@@ -247,6 +261,7 @@ def run():
                 failures = 0
         except Exception as exc:
             print("Sync retry", type(exc).__name__, flush=True)
+            emit("sync-orders", "sync", 503)
             queue.delete(CACHE)
             failures += 1
             delay = min(120, 5 * 2 ** min(failures, 5))

@@ -1,6 +1,16 @@
 import { requestSmsBody } from "../lib/order-sms"
 import { authenticate, validateAndTransformBody, defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
+import { begin, emit, enabled, route, requestTrace } from "../lib/telemetry"
+
+function observe(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
+  const span = begin(req.get("traceparent"))
+  const service = req.originalUrl.startsWith("/admin/") ? "admin" : "medusa"
+  const operation = route(req.originalUrl, "api")
+  res.once("finish", () => emit(service, operation, res.statusCode, 0, span))
+  if (span) requestTrace.run(span.context, next)
+  else next()
+}
 
 // Emailpass looks up its identifier exactly. Resolve the original spelling for
 // registered customers only. Guest orders never establish a login.
@@ -28,6 +38,8 @@ function customerEmail(field: "email" | "identifier") {
 
 export default defineMiddlewares({
   routes: [
+    ...(enabled ? ["/store/*", "/admin/*", "/auth/*", "/hooks/*"].map(
+      matcher => ({ matcher, middlewares: [observe] })) : []),
     {
       matcher: "/admin/orders/:id/confirmation-sms",
       middlewares: [authenticate("user", ["session", "bearer"])],

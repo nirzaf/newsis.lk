@@ -1,0 +1,5 @@
+[mcp_servers.newsis_loglane]
+url = "https://logs.newsis.lk/mcp"
+bearer_token_env_var = "NEWSIS_LOGLANE_READ_KEY"
+enabled = false
+required = false

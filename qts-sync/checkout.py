@@ -10,6 +10,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import frappe
 import redis
 from newsis_sidebar.commerce import WAREHOUSE, qty
+try:
+    from newsis_sidebar.observability import begin, emit
+except ImportError:
+    def begin(*args):
+        return None
+
+    def emit(*args):
+        pass
 
 CACHE = "qts:projection"
 PREFIX = "qts:hold:"
@@ -116,11 +124,14 @@ class Handler(BaseHTTPRequestHandler):
             print("Stock check unavailable:", type(exc).__name__, flush=True)
         finally:
             frappe.destroy()
+        if status >= 500:
+            emit("checkout-stock", "checkout", status)
         self.send_response(status)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_POST(self):
+        span = begin(self.headers.get("traceparent"))
         status = 503
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -135,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             print("Stock validation failed:", type(exc).__name__, flush=True)
         finally:
             frappe.destroy()
+        emit("checkout-stock", "stock_conflict" if status == 409 else "checkout", status, span)
         self.send_response(status)
         self.send_header("Content-Length", "0")
         self.end_headers()

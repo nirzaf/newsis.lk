@@ -1,3 +1,4 @@
+import { signal } from './observability'
 import { Native, isAndroid } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
 import { apply, newEvent, setup, requireRule } from './engine'
@@ -475,11 +476,14 @@ export class FieldStore {
             }),
           )
         await change({ status: 'Syncing' })
+        const operation = event.type === 'sale' ? 'invoice' : event.type
         try {
           const response = await push(this.session, event)
           requireRule(response?.reference, 'ERPNext did not confirm a reference.')
           await change({ status: 'Synced', reference: response.reference, error: undefined })
+          if (['invoice', 'payment', 'return'].includes(operation)) signal(operation)
         } catch (e) {
+          if (['invoice', 'payment', 'return'].includes(operation)) signal(operation, true)
           const permanent = e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code)
           const attempts = (row.attempts ?? 0) + 1
           await change({

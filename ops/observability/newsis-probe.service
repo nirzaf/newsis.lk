@@ -1,0 +1,19 @@
+[Unit]
+Description=NEWSIS independent HTTPS and resource checks
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=newsis-probe
+EnvironmentFile=-/etc/newsis-observability/probe.env
+ExecStart=/usr/bin/python3 -IB /opt/newsis-observability/probe.py
+TimeoutStartSec=25
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+InaccessiblePaths=-/run/docker.sock

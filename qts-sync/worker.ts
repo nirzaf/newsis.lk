@@ -1,4 +1,5 @@
 import pg from 'pg'
+import {begin, emit, enabled} from './telemetry.ts'
 import {Queue,Worker} from 'bullmq'
 import {Redis} from 'ioredis'
 import Fastify from 'fastify'
@@ -33,11 +34,38 @@ const worker=new Worker('catalog',async job=>{
   catch(e){report={issues:[e.message]}}
   const ok=report.issues.length===0
   await client.query('update runs set finished=now(),ok=$2,report=$3 where id=$1',[id,ok,report])
+  if(enabled && report.variants !== undefined){
+   emit('sync-bridge','product',ok?200:500,report.variants)
+   emit('sync-bridge','inventory',ok?200:500,report.stock)
+  }
   console.log(JSON.stringify({id,reason:job.name,...report,issues:report.issues.slice(0,3)}))
   if(!ok)throw Error('Reconciliation needs attention: '+id)
   await client.query("delete from runs where started < now()-interval '90 days'")
  }finally{try{await client.query('select pg_advisory_unlock(810017)')}finally{client.release()}}
 },{connection,concurrency:1})
+if(enabled){
+ worker.on('active',job=>{
+  emit('sync-bridge','queue_age',200,Math.max(0,Date.now()-job.timestamp)/1000)
+  if(job.attemptsMade)emit('sync-bridge','retry',200,job.attemptsMade)
+ })
+ worker.on('completed',()=>emit('sync-bridge','catalog',200))
+ worker.on('failed',()=>emit('sync-bridge','catalog',500))
+ worker.on('error',()=>emit('infrastructure','worker',503))
+ setInterval(()=>void queue.getWaitingCount().then(n=>emit('sync-bridge','queue_depth',200,n))
+   .catch(()=>emit('sync-bridge','redis',503)),60000).unref()
+ const monitor=new pg.Pool({max:1,connectionTimeoutMillis:2000,statement_timeout:1500,query_timeout:2000})
+ monitor.on('error',()=>emit('infrastructure','postgres',503))
+ setInterval(async()=>{
+  const span=begin()
+  try{
+   const {rows:[stats]}=await monitor.query(`select count(*) as connections,
+    count(*) filter (where state='active' and query_start<now()-interval '5 seconds') as slow
+    from pg_stat_activity where datname=current_database()`)
+   emit('infrastructure','postgres',200,Number(stats.connections),span)
+   emit('infrastructure','slow_query',200,Number(stats.slow))
+  }catch{emit('infrastructure','postgres',503,0,span)}
+ },60000).unref()
+}
 worker.on('error',e=>console.error(e.message))
 worker.on('failed',(_,e)=>console.error(e.message))
 const api=Fastify({bodyLimit:8192})
@@ -46,6 +74,8 @@ api.addContentTypeParser('*',{parseAs:'buffer'},(_,body,done)=>done(null,body))
 const hook=secret('hook')
 // Private wake-up only. No payload or request parameter can select a document.
 api.post('/orders-changed',async(_,reply)=>{
+ const span=begin(String(_.headers.traceparent||''))
+ if(span)reply.raw.once('finish',()=>emit('sync-bridge','subscriber',reply.statusCode,0,span))
  await redis.multi().del('qts:projection').lpush('qts:wake','1').ltrim('qts:wake',0,0).exec()
  return reply.code(202).send()
 })

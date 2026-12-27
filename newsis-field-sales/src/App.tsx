@@ -1,4 +1,5 @@
 import { production } from '../packages/environment'
+import { signal } from '../packages/observability'
 import { Button } from '../packages/ui/button'
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useForm } from '@tanstack/react-form'
@@ -184,6 +185,20 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
   const [online, network] = useState(navigator.onLine)
   const [store] = useState(() => new FieldStore(session, set))
   const running = useRef(false)
+  useEffect(() => {
+    if (session.demo || !production) return
+    const error = () => signal('exception', true)
+    window.addEventListener('error', error)
+    window.addEventListener('unhandledrejection', error)
+    return () => {
+      window.removeEventListener('error', error)
+      window.removeEventListener('unhandledrejection', error)
+    }
+  }, [session.demo])
+  const backlog = snapshot?.queue.filter((row) => row.status !== 'Synced').length
+  useEffect(() => {
+    if (!session.demo && online && backlog !== undefined) signal('pending', false, backlog)
+  }, [session.demo, online, backlog])
   const sync = useCallback(
     async (manual = true) => {
       if (running.current) return
@@ -195,8 +210,10 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
       busy(true)
       try {
         await store.sync(manual)
+        if (navigator.onLine) signal('sync')
         show('')
       } catch (e) {
+        signal('sync', true)
         if ((e as { code?: unknown })?.code === 'AUTH_REQUIRED')
           await exit('Sign in to resume. Saved transactions are retained.')
         else if (e instanceof ApiError && [401, 403].includes(e.code)) await exit(e.message)
@@ -257,7 +274,14 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
           syncing={syncing}
           online={online}
           logout={() => exit()}
-          print={(id, copy, kind) => printEvent(snapshot, id, copy, kind)}
+          print={async (id, copy, kind) => {
+            try {
+              return await printEvent(snapshot, id, copy, kind)
+            } catch (error) {
+              if (!session.demo) signal('print', true)
+              throw error
+            }
+          }}
           sync={() => sync()}
           chooseRoute={store.chooseRoute}
           dispatch={store.dispatch}
