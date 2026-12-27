@@ -11,6 +11,9 @@ type FormatPriceParams = {
   locale?: string
 }
 
+// Share only formatting rules across renders. Never cache a price or a customer's data.
+const formatters = new Map<string, Intl.NumberFormat>()
+
 export const formatPrice = ({
   amount,
   currency_code,
@@ -18,14 +21,20 @@ export const formatPrice = ({
   maximumFractionDigits,
   locale = "en-US",
 }: FormatPriceParams): string => {
-  return currency_code && !isEmpty(currency_code)
-    ? new Intl.NumberFormat(locale, {
-        style: "currency",
-        currency: currency_code,
-        minimumFractionDigits,
-        maximumFractionDigits,
-      }).format(amount)
-    : amount.toString()
+  if (!currency_code || isEmpty(currency_code)) return amount.toString()
+  const key = `${locale}:${currency_code}:${minimumFractionDigits}:${maximumFractionDigits}`
+  let formatter = formatters.get(key)
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: currency_code,
+      minimumFractionDigits,
+      maximumFractionDigits,
+    })
+    if (formatters.size >= 32) formatters.clear()
+    formatters.set(key, formatter)
+  }
+  return formatter.format(amount)
 }
 
 // ============ PERCENTAGE DIFF ============
