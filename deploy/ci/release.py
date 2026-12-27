@@ -474,7 +474,9 @@ def prepare(src, sha, selected, images, work):
             "newsis-build-" + sha,
             "--env-file",
             SHOP / ".env",
+            "-f", "compose.yaml",
             "build",
+            *(["--build-arg", "VITE_NEWSIS_TELEMETRY=1"] if (SHOP / "observability.yaml").is_file() else []),
             "storefront",
             cwd=shop,
             stdout=subprocess.DEVNULL,
@@ -576,6 +578,12 @@ def release(sha, number, attempt):
     }
     atomic(work / "receipt.json", json.dumps(receipt).encode())
     atomic(ROOT / "last", (sha + "\n").encode())
+    control = Path("/etc/newsis-observability/control")
+    try:
+        if control.is_dir():
+            atomic(control / "release", f"{sha} production-{number}-{attempt}\n".encode())
+    except OSError:
+        print("Warning: failed to refresh telemetry release metadata", flush=True)
     print("Healthy", sha, flush=True)
 
 

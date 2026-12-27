@@ -62,7 +62,7 @@ def library(stage):
         ("Collection errors","payment","count","error"),("Return errors","return","count","error"),
         ("Exceptions","exception")])
 
-    def rule(name, op, threshold, calc="max:reading", window=2, consecutive=1, service="infrastructure",
+    def rule(name, op, threshold, calc="max:reading", window=5, consecutive=1, service="infrastructure",
              severity="warning", outcome=None, no_data="skip"):
         rules.append(dict(name=f"NEWSIS {stage} / {name}",query=query(stage,service,op,calc,outcome),
             enabled=False, severity=severity, comparator="gt", threshold=threshold, windowMinutes=window,
@@ -72,7 +72,8 @@ def library(stage):
     rule("Website down twice","availability",1,severity="critical",window=5)
     rule("Loglane probe down twice","dashboard",1,severity="critical",window=5)
     rule("Checkout stock unavailable","checkout",0,"count",service="checkout-stock",severity="critical",outcome="error")
-    rule("Repeated gateway failures","payment_gateway",2,"count",5,2,"medusa","critical","error")
+    rule("Repeated payment API errors","payment",2,"count",5,2,"medusa","critical","error")
+    rules[-1]["query"]["filters"].append(dict(key="error.type",type="string",operation="eq",value="payment"))
     rule("Order sync stopped","last_sync",1800,window=5,service="sync-orders",severity="critical",no_data="alert")
     for title,op in [("Database down","postgres"),("Worker down","worker")]:
         rule(title,op,0,"count",severity="critical",outcome="error")

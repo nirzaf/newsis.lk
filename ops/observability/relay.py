@@ -195,6 +195,17 @@ class Window:
             reading("medusa","api_p95",sorted(x[1] for x in self.requests)[math.ceil(n*.95)-1])
 
 
+def release_meta(resources, path=Path("/control/release")):
+    if resources.get("deployment.environment.name") == "production":
+        try:
+            sha, version = path.read_text("ascii").split()
+            if re.fullmatch("[a-f0-9]{40}", sha) and re.fullmatch(r"production-[0-9]{1,20}-[0-9]{1,10}", version):
+                return {**resources, "git.commit.sha": sha, "service.version": version}
+        except (OSError, ValueError):
+            pass
+    return resources
+
+
 def drain(headers, resources, sample):
     window = Window(time.monotonic())
     next_tick = time.monotonic()+60
@@ -210,7 +221,7 @@ def drain(headers, resources, sample):
         window.update(batch, now, now >= next_tick)
         if now >= next_tick:
             next_tick = now+60
-        for k, data in encode(batch, resources, sample).items():
+        for k, data in encode(batch, release_meta(resources), sample).items():
             if not Path("/control/disabled").exists():
                 export(k, data, headers)
 

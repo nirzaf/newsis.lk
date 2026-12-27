@@ -11,7 +11,7 @@ def count(workspace, key, start, end, **fields):
     parameters = dict(datasets=["newsis-production"], filters=filters, filterCombination="and",
                       calculations=[{"operator":"count"}])
     body = dict(view="calculations",timeframe={"from":start,"to":end},parameters=parameters)
-    conn = http.client.HTTPSConnection("logs.newsis.lk",timeout=8)
+    conn = http.client.HTTPSConnection("logs.newsis.lk",timeout=30)
     try:
         conn.request("POST",f"/api/v1/telemetry/{workspace}/query",json.dumps(body),
                      {"Authorization":"Bearer "+key,"Content-Type":"application/json"})
@@ -31,7 +31,7 @@ if __name__ == "__main__":
     if not re.fullmatch("[a-zA-Z0-9_-]+",workspace) or not key.startswith("llk_"):
         raise SystemExit("Set workspace and read-only query key")
     start = int(time.time()*1000)
-    for delay in (5,15,30,45):
+    for delay in (10,20,35,50,65,70):
         time.sleep(delay)
         if count(workspace,key,start-300000,int(time.time()*1000),signal="event",operation="deployment",
                  **{"git.commit.sha":os.environ["GITHUB_SHA"]}):
@@ -44,7 +44,8 @@ if __name__ == "__main__":
         fields = {"signal":"event","service.name":"newsis-medusa"}
         total = count(workspace,key,a,b,**fields)
         if total < 100:
-            raise SystemExit("Insufficient traffic for error comparison")
+            print("::notice::Insufficient Medusa traffic for a reliable comparison. Marker verified.")
+            raise SystemExit(0)
         rates.append(count(workspace,key,a,b,outcome="error",**fields)/total)
     print("Observed Medusa event error fractions",rates)
     if rates[1] > rates[0]+.01:

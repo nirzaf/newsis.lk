@@ -19,6 +19,14 @@ def event(op="checkout", status=200, value=0, context="", parent=""):
 
 
 class Tests(unittest.TestCase):
+    def test_release_meta(self):
+        base = {"deployment.environment.name": "production"}
+        with patch.object(pathlib.Path, "read_text", return_value="a"*40+" production-12-1"):
+            self.assertEqual(relay.release_meta(base)["git.commit.sha"], "a"*40)
+            self.assertEqual(relay.release_meta({}), {})
+        with patch.object(pathlib.Path, "read_text", return_value="a"*40+" PRIVATE-CANARY"):
+            self.assertEqual(relay.release_meta(base), base)
+
     def test_window(self):
         window = relay.Window(0)
         batch = [("medusa","api",200,30)]*95 + [("medusa","api",500,2000)]*5
