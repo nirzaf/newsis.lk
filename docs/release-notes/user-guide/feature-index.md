@@ -130,6 +130,7 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 - [Plan a campaign](admin-reference.md#plan-a-campaign) · Campaigns
 - [Plan special pricing](admin-reference.md#plan-special-pricing) · Price lists
 - [Print a field receipt](15-field-sales/README.md#sell-discount-and-issue-free-packs) · Field Sales from check-in to settlement
+- [Print parcel documents](admin-reference.md#print-parcel-documents) · Orders
 - [Provision an ERP user](02-user-management/README.md) · User management and permissions
 
 ## R

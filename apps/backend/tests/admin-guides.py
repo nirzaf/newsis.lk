@@ -54,7 +54,7 @@ with sync_playwright() as pw:
         expect(root).to_have_css("color-scheme", "light")
         page.locator(".qt-hero").wait_for()
     tasks = page.locator(".qt-list button")
-    assert tasks.count() == 91
+    assert tasks.count() == 92
     assert page.locator(".qt-filters .qt-tile").evaluate_all(
         "nodes => nodes.every(n=>getComputedStyle(n).backgroundImage.includes('svg'))")
     paths = set()
@@ -69,7 +69,7 @@ with sync_playwright() as pw:
             assert page.locator(".qt-instruction").inner_text().strip()
         paths.add(page.locator(".qt-footer a").get_attribute("href"))
     assert len(paths) == 35
-    print("All 91 guides and 273 steps rendered")
+    print("All 92 guides and 276 steps rendered")
     page.get_by_text("Mark as read", exact=True).click()
     page.reload()
     page.get_by_text("1 read on this device", exact=True).wait_for()
@@ -78,10 +78,10 @@ with sync_playwright() as pw:
     status.get_by_text("Read", exact=True).click()
     expect(tasks).to_have_count(1)
     status.get_by_text("Unread", exact=True).click()
-    expect(tasks).to_have_count(90)
+    expect(tasks).to_have_count(91)
     search.fill("no such task xyz")
     page.get_by_text("Clear filters").click()
-    expect(tasks).to_have_count(91)
+    expect(tasks).to_have_count(92)
     expect(search).to_be_focused()
     search.fill("refund a payment")
     page.get_by_text("Refund a payment", exact=True).first.click()
@@ -113,7 +113,8 @@ with sync_playwright() as pw:
             page.get_by_role("button", name="Toggle sidebar").click()
             if branded:
                 check_logo()
-            sidebar = page.locator("nav:visible").first
+            # The handbook links are also a visible navigation region.
+            sidebar = page.locator("nav:visible").filter(has=page.locator('a[href="/app/orders"]')).first
             orders = sidebar.locator("button:visible, a:visible").filter(has_text="Orders").first
             assert orders.evaluate("e=>getComputedStyle(e,'::before').width") == "36px"
             for button in sidebar.locator('button[aria-expanded]:visible').all():

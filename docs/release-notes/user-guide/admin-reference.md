@@ -62,6 +62,16 @@ Order #103 → Select 2 available units → 2 units reserved · [Open walkthroug
 
 Order #103 · 3 items → Pack 2 items → 1 still to fulfil · [Open walkthrough](https://admin.newsis.lk/app/guides?task=fulfil-an-order)
 
+### Print parcel documents
+
+1. In **Admin → Orders**, open the order and find **Order documents**. Check the recipient and choose the shipment if the order is split.
+2. Choose **Print Shipping Label** for the outside of the parcel. Select 100 × 150 mm thermal paper or A4 for up to four numbered parcels in this shipment. Check the dispatch date. Confirm COD only when collection is agreed and still due. Collect the full amount on the first parcel of the first shipment only. Check prior dispatches before reprinting.
+3. Use **Print Delivery Challan** for the A5 list of goods inside the parcel, or **Print Invoice** for the full A4 website purchase invoice. Check the preview, then use **Download PDF** or **Print** at actual size. Keep customer copies private.
+
+Printing leaves stock, fulfilment and payment status unchanged. Accounts handles ERPNext tax invoices. If the order changes, reopen the preview and verify the new details.
+
+Order #103 → Review preview → Print at actual size · [Open walkthrough](https://admin.newsis.lk/app/guides?task=print-parcel-documents)
+
 ### Ship a parcel
 
 1. Open **Admin → Orders** and locate **Create shipment**.
