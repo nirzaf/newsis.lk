@@ -69,15 +69,15 @@ def library(stage):
             evaluationIntervalMinutes=max(1,window//5),consecutiveBreaches=consecutive,consecutiveHealthy=2,
             noData=no_data,renotifyMinutes=60,destinationIds=[]))
 
-    rule("Website down twice","availability",1,severity="critical")
-    rule("Loglane probe down twice","dashboard",1,severity="critical")
+    rule("Website down twice","availability",1,severity="critical",window=5)
+    rule("Loglane probe down twice","dashboard",1,severity="critical",window=5)
     rule("Checkout stock unavailable","checkout",0,"count",service="checkout-stock",severity="critical",outcome="error")
     rule("Repeated gateway failures","payment_gateway",2,"count",5,2,"medusa","critical","error")
     rule("Order sync stopped","last_sync",1800,window=5,service="sync-orders",severity="critical",no_data="alert")
     for title,op in [("Database down","postgres"),("Worker down","worker")]:
         rule(title,op,0,"count",severity="critical",outcome="error")
-    rule("Disk critical","disk",90,severity="critical")
-    rule("Disk warning","disk",80)
+    rule("Disk critical","disk",90,severity="critical",window=5)
+    rule("Disk warning","disk",80,window=5)
     rule("Sustained server errors","server_rate",1,window=5,service="medusa")
     rule("Slow API p95 ms","api_p95",1500,window=5,service="medusa")
     for op in ("cpu","memory"):
@@ -85,7 +85,7 @@ def library(stage):
     rule("Order sync delayed","last_sync",900,service="sync-orders")
     rule("Queue backlog","queue_depth",25,consecutive=3,service="sync-bridge")
     rule("Repeated exceptions","exception",4,"count",5,service=None)
-    rule("Certificate expiring","certificate",0,"count",outcome="error")
+    rule("Certificate expiring","certificate",0,"count",outcome="error",window=5)
     blocked = ["*password*", "*token*", "*cookie*", "*secret*", "*authorization*", "*session*",
                "*email*", "*phone*", "*address*", "*customer*", "*card*", "*bank*", "*latitude*",
                "*longitude*", "*gps*", "db.statement", "db.query.*", "url.*", "http.request.*",

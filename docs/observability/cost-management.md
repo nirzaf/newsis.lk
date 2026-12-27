@@ -1,6 +1,6 @@
 # Cost and retention
 
-No Cloudflare resources were added. The probe uses the existing VPS. Workers Paid starts at USD 5 per account per month. An existing subscription may cover the base fee. A second deployment consumes shared usage allowances. Budget separately for pipeline ingestion, Analytics Engine, D1, Durable Objects, queues, container execution, object operations, storage and queries. No monthly total is verified.
+The deployment shares the existing paid account. No plan change was made. The probe uses the existing VPS. Workers Paid starts at USD 5 per account per month. An existing subscription may cover the base fee. A second deployment consumes shared usage allowances. Budget separately for pipeline ingestion, Analytics Engine, D1, Durable Objects, queues, container execution, object operations, storage and queries. No monthly total is verified.
 
 Measure compressed input and stored bytes for at least a week in staging. For example, 100,000 events per day at 1 KB stored per event is about 3 GB for 30 days before metrics, spans, indexes and snapshots. Multiply actual service usage by [Cloudflare prices](https://developers.cloudflare.com/workers/platform/pricing/) and [R2 rates](https://developers.cloudflare.com/r2/pricing/). Set account alerts before increasing traffic.
 

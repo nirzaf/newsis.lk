@@ -1,6 +1,6 @@
 # Codex diagnostics
 
-The disabled Codex entry newsis_loglane uses https://logs.newsis.lk/mcp. See ops/observability/mcp.toml.example. Official loglane, loglane-cli and loglane-instrument skills were installed from the pinned checkout.
+On the deployment workstation newsis_loglane uses a local Python stdio adapter at `$HOME/newsis-observability/newsis_mcp.py` and the Windows user-bound DPAPI production reader key. It connects to https://logs.newsis.lk/mcp without redirects. Initialization, tool discovery and dashboard and telemetry reads passed. The following environment-based alternative is for other machines. See ops/observability/mcp.toml.example. Official loglane, loglane-cli and loglane-instrument skills were installed from the pinned checkout.
 
 After verifying TLS and authentication, create a dedicated read-only key in the NEWSIS workspace with telemetry read and only necessary diagnostic read scopes. Set NEWSIS_LOGLANE_READ_KEY through the user's secret manager in the Codex process environment. Never include its value in a shell argument. Change enabled to true for this entry only, restart Codex and check `codex mcp get newsis_loglane`.
 
