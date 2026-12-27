@@ -1,0 +1,452 @@
+/* Frappe loads this stylesheet on the Website Retail page. Keep it scoped
+   because Desk retains previously opened pages in the same document. */
+.newsis-retail {
+    --nr-accent: #056955;
+    --nr-wash: #eaf7f2;
+    --nr-bg: var(--card-bg, #fff);
+    --nr-ink: var(--text-color, #202629);
+    --nr-quiet: var(--text-muted, #59636b);
+    --nr-line: var(--border-color, #e4e8ea);
+    --nr-muted: color-mix(in srgb, var(--nr-ink) 3%, var(--nr-bg));
+    --nr-green: #087356;
+    --nr-red: #b43030;
+    --nr-blue: #255baa;
+    --nr-amber: #93500a;
+    container: retail / inline-size;
+    padding: 0 16px 28px;
+    min-width: 0;
+    color: var(--nr-ink);
+    font-size: 13px;
+    line-height: 1.45;
+    accent-color: var(--nr-accent);
+}
+[data-theme="dark"] .newsis-retail {
+    --nr-accent: #74dfbd;
+    --nr-wash: #173930;
+    --nr-green: #80e4bc;
+    --nr-red: #ffa6a6;
+    --nr-blue: #93bfff;
+    --nr-amber: #ffcb7d;
+    color-scheme: dark;
+}
+.newsis-retail [hidden] {display: none !important}
+.newsis-retail :is(button, input, select, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--nr-accent);
+    outline-offset: 2px;
+}
+.newsis-retail .nr-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.newsis-retail :is(.nr-btn, .nr-tab) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--nr-ink);
+    border-radius: 7px;
+    font: inherit;
+    font-weight: 500;
+    min-height: 34px;
+    cursor: pointer;
+    transition: background-color 140ms, color 140ms, border-color 140ms;
+}
+.newsis-retail .nr-btn {border-color: var(--nr-line)}
+.newsis-retail .nr-btn:hover:not(:disabled) {background: var(--nr-muted); border-color: var(--nr-quiet)}
+.newsis-retail .nr-btn:disabled {opacity: .5; cursor: default}
+.newsis-retail :is(.nr-nav, .nr-tabs, .nr-tools, .nr-actions, .nr-submit, .nr-footer, .nr-list-head, .nr-toolbar, .nr-chips, .nr-caption) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* Persistent tab rail and sliding indicator. */
+.newsis-retail .nr-nav {border-bottom: 1px solid var(--nr-line); gap: 16px}
+.newsis-retail .nr-viewport {
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nr-line) transparent;
+    min-width: 0;
+    overscroll-behavior-x: contain;
+    flex: 1;
+    mask-image: linear-gradient(to right, transparent, black var(--nr-left, 0px), black calc(100% - var(--nr-right, 0px)), transparent);
+}
+.newsis-retail .nr-left {--nr-left: 24px}
+.newsis-retail .nr-right {--nr-right: 24px}
+.newsis-retail .nr-tabs {position: relative; width: max-content; gap: 6px}
+.newsis-retail .nr-tab {
+    min-height: 52px;
+    padding: 0 10px;
+    color: var(--nr-quiet);
+    position: relative;
+    white-space: nowrap;
+}
+.newsis-retail .nr-tab:first-child {padding-left: 4px}
+.newsis-retail .nr-tab[aria-selected="true"] {color: var(--nr-accent); font-weight: 600}
+.newsis-retail .nr-tab:hover {color: var(--nr-accent); background: var(--nr-wash)}
+.newsis-retail .nr-tab:focus-visible {outline-offset: -4px}
+.newsis-retail .nr-ink {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    z-index: 1;
+    height: 3px;
+    background: var(--nr-accent);
+    border-radius: 3px 3px 0 0;
+    transition: transform 230ms cubic-bezier(.2,.8,.2,1), width 195ms ease-out;
+}
+.newsis-retail .nr-tools {flex: none; gap: 4px}
+.newsis-retail .nr-shortcuts {display: flex; justify-content: space-between; align-items: center}
+.newsis-retail .nr-jump, .newsis-retail .nr-date-only {display: none}
+.newsis-retail .nr-jump select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    cursor: pointer;
+}
+.newsis-retail .nr-jump:focus-within {outline: 2px solid var(--nr-accent); border-radius: 6px}
+.newsis-retail .nr-tools:empty {display: none}
+.newsis-retail .nr-tools .nr-btn {border-color: transparent; padding-inline: 8px}
+.newsis-retail .nr-tools .nr-btn:hover {background: var(--nr-muted); border-color: transparent}
+.newsis-retail .nr-panel {position: relative; min-height: 320px}
+.newsis-retail .nr-leave {animation: nr-exit 110ms ease-in forwards}
+@keyframes nr-exit {
+    to {opacity: 0; transform: translateX(calc(-1 * var(--nr-shift)))}
+}
+.newsis-retail .nr-enter {animation: nr-switch 190ms cubic-bezier(.18,.78,.25,1)}
+@keyframes nr-switch {
+    from {opacity: .5; transform: translateX(var(--nr-shift))}
+    to {opacity: 1; transform: none}
+}
+.newsis-retail .nr-panel[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 35%;
+    height: 2px;
+    background: var(--nr-accent);
+    opacity: 0;
+    animation: nr-progress 1100ms ease-in-out 180ms infinite;
+}
+@keyframes nr-progress {
+    0% {transform: translateX(0); opacity: 0}
+    40% {opacity: 1}
+    100% {transform: translateX(180%); opacity: 0}
+}
+.newsis-retail .nr-loading {
+    padding: 42px 16px;
+    text-align: center;
+    color: var(--nr-quiet);
+    animation: nr-show 130ms ease-out;
+}
+.newsis-retail .nr-loading::after {
+    content: "";
+    display: block;
+    border-radius: 10px;
+    height: 172px;
+    margin-top: 36px;
+    background: repeating-linear-gradient(var(--nr-muted) 0 46px, transparent 46px 58px);
+}
+@keyframes nr-show {from {opacity: 0} to {opacity: 1}}
+
+/* A short summary, with all remaining financial figures one click away. */
+.newsis-retail .nr-summary {display: flex; align-items: center; gap: 12px; padding: 22px 0}
+.newsis-retail .nr-metrics {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    flex: 1;
+    min-width: 0;
+}
+.newsis-retail .nr-metric {padding-inline: clamp(12px, 2cqi, 28px); overflow-wrap: anywhere}
+.newsis-retail .nr-metric:first-child {padding-left: 4px}
+.newsis-retail .nr-metric + .nr-metric {border-left: 1px solid var(--nr-line)}
+.newsis-retail .nr-caption {font-size: 12px; color: var(--nr-quiet); font-weight: 500; gap: 6px}
+.newsis-retail .nr-caption svg {color: var(--nr-accent); width: 15px}
+.newsis-retail .nr-metric strong {
+    display: block;
+    font-size: clamp(20px, 2cqi, 25px);
+    font-weight: 600;
+    letter-spacing: -.03em;
+    line-height: 1.24;
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+}
+.newsis-retail .nr-metric small {font-size: .58em; color: var(--nr-quiet); font-weight: 500; letter-spacing: 0}
+.newsis-retail .nr-totals {flex-direction: row-reverse; color: var(--nr-accent); border: 0}
+.newsis-retail .nr-totals[aria-expanded="true"] {background: var(--nr-wash)}
+.newsis-retail :is(.nr-totals,.nr-toggle) svg {transition: transform 180ms ease-out}
+.newsis-retail .nr-totals[aria-expanded="true"] svg {transform: rotate(180deg)}
+.newsis-retail .nr-fields {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+    gap: 14px 22px;
+    animation: nr-show 160ms ease-out;
+}
+.newsis-retail .nr-fields dt {color: var(--nr-quiet); font-size: 12px; font-weight: 400}
+.newsis-retail .nr-fields dd {margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 500}
+.newsis-retail .nr-breakdown {margin: -4px 0 20px; background: var(--nr-muted); border-radius: 10px; padding: 16px 18px}
+
+/* Query and results share one border and one set of column edges. */
+.newsis-retail .nr-list {background: var(--nr-bg); border: 1px solid var(--nr-line); border-radius: 12px}
+.newsis-retail .nr-list-head {padding: 16px 18px 0}
+.newsis-retail .nr-list-head h3 {font-size: 16px; font-weight: 600; margin: 0; letter-spacing: -.015em}
+.newsis-retail .nr-count {
+    display: inline-block;
+    padding: 1px 7px;
+    background: var(--nr-wash);
+    color: var(--nr-accent);
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 6px;
+}
+.newsis-retail .nr-form {padding: 14px 18px 12px; margin: 0}
+.newsis-retail .nr-form .nr-btn[aria-expanded=true] {color: var(--nr-accent); background-color: var(--nr-wash)}
+.newsis-retail .nr-toolbar {flex-wrap: wrap; gap: 10px}
+.newsis-retail .nr-form > .nr-submit {justify-content: flex-end; margin-top: 12px}
+.newsis-retail label {font-size: 12px; margin: 0; color: var(--nr-quiet)}
+.newsis-retail .nr-form :is(input,select) {
+    background: transparent;
+    color: var(--nr-ink);
+    font-family: inherit;
+    font-size: 13px;
+    min-width: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 34px;
+    border: 0;
+    border-radius: 6px;
+    box-shadow: none;
+}
+.newsis-retail .nr-search, .newsis-retail .nr-dates, .newsis-retail .nr-filters select {
+    display: flex;
+    align-items: center;
+    border-radius: 7px;
+    background: var(--nr-muted);
+    border: 1px solid var(--nr-line);
+    padding: 0 10px;
+    gap: 8px;
+}
+.newsis-retail .nr-form select {margin-top: 5px; appearance: auto; padding: 0 8px; background-color: var(--nr-bg)}
+.newsis-retail .nr-search {flex: 1; min-width: 200px}
+.newsis-retail .nr-search input::placeholder {color: var(--nr-quiet); opacity: 1}
+.newsis-retail .nr-search:focus-within {border-color: var(--nr-accent); outline: 1px solid var(--nr-accent)}
+.newsis-retail .nr-search input:focus-visible {outline: 0}
+.newsis-retail .nr-dates, .newsis-retail .nr-dates label {min-width: 0}
+.newsis-retail .nr-dates label {display: flex; align-items: center; gap: 8px; flex: 1}
+.newsis-retail .nr-dates label + label {border-left: 1px solid var(--nr-line); padding-left: 10px}
+.newsis-retail .nr-form input[type=date] {width: 126px}
+.newsis-retail .nr-apply {color: #fff; background-color: #076853; border-color: #076853}
+.newsis-retail .nr-apply:hover:not(:disabled) {background: #055543; border-color: #055543}
+.newsis-retail .nr-reset {color: var(--nr-quiet); border-color: transparent}
+.newsis-retail .nr-filters {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+    gap: 10px 14px;
+    animation: nr-show 160ms ease-out;
+}
+.newsis-retail .nr-hint {display: block; color: var(--nr-quiet); font-size: 12px; margin-top: 9px}
+.newsis-retail .nr-chips {flex-wrap: wrap}
+.newsis-retail .nr-chips:has(.nr-chip:not(.nr-date-only)) {margin-top: 12px}
+.newsis-retail .nr-chip {
+    flex-direction: row-reverse;
+    font-size: 12px;
+    min-height: 28px;
+    padding: 2px 7px;
+    overflow-wrap: anywhere;
+    color: var(--nr-accent);
+    background-color: var(--nr-wash);
+}
+
+.newsis-retail .nr-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    color: inherit;
+}
+.newsis-retail .nr-table :is(th,td) {
+    vertical-align: middle;
+    padding: 12px;
+    border: 0;
+    border-top: 1px solid var(--nr-line);
+    background: transparent;
+}
+.newsis-retail .nr-table th {
+    padding-block: 9px;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    color: var(--nr-quiet);
+    background-color: var(--nr-muted);
+}
+.newsis-retail .nr-table th.nr-number, .newsis-retail .nr-table td.nr-number {text-align: right}
+.newsis-retail .nr-row {transition: background 140ms}
+.newsis-retail .nr-row:has(.nr-toggle) {cursor: pointer}
+.newsis-retail .nr-row:hover {background: var(--nr-muted)}
+.newsis-retail .nr-row.nr-open {background: var(--nr-wash)}
+.newsis-retail .nr-table .nr-toggle-col {width: 42px; padding-inline: 10px 0}
+.newsis-retail th.nr-toggle-col {font-size: 0}
+.newsis-retail .nr-toggle {padding: 0; width: 32px; min-height: 32px; color: var(--nr-quiet); border: 0}
+.newsis-retail .nr-toggle[aria-expanded="true"] svg {transform: rotate(90deg); color: var(--nr-accent)}
+.newsis-retail .nr-row small {display: block; font-size: 12px; color: var(--nr-quiet); font-weight: 400; margin-top: 3px}
+.newsis-retail .nr-lead, .newsis-retail .nr-amount {font-weight: 600}
+.newsis-retail .nr-lead {min-width: 110px}
+.newsis-retail .nr-amount {font-variant-numeric: tabular-nums}
+.newsis-retail .nr-table a {color: var(--nr-accent); text-decoration: underline; text-underline-offset: 3px}
+.newsis-retail .nr-table .nr-action {width: 1%; white-space: nowrap; text-align: right; padding-right: 18px}
+.newsis-retail .nr-row .nr-date {display: inline-block; margin: 0 0 0 9px; white-space: nowrap}
+.newsis-retail .nr-reconcile {min-height: 30px; font-size: 12px; padding-inline: 10px; color: var(--nr-accent); background: var(--nr-bg)}
+.newsis-retail .nr-table .nr-extra td {padding: 18px 24px 20px 54px; background: var(--nr-muted)}
+.newsis-retail .nr-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 6px;
+    font-weight: 500;
+    font-size: 12px;
+    line-height: 1.35;
+    padding: 4px 8px;
+    background: color-mix(in srgb, currentColor 9%, var(--nr-bg));
+}
+.newsis-retail .nr-status::before {content: ""; width: 6px; height: 6px; flex: none; background: currentColor; border-radius: 50%}
+.newsis-retail .nr-green {color: var(--nr-green)}
+.newsis-retail .nr-blue {color: var(--nr-blue)}
+.newsis-retail .nr-amber {color: var(--nr-amber)}
+.newsis-retail .nr-red {color: var(--nr-red)}
+.newsis-retail .nr-neutral {color: var(--nr-quiet)}
+.newsis-retail .nr-footer {
+    padding: 13px 18px;
+    color: var(--nr-quiet);
+    border-top: 1px solid var(--nr-line);
+    font-variant-numeric: tabular-nums;
+}
+.newsis-retail .nr-footer > span {margin-right: auto}
+.newsis-retail .nr-next {flex-direction: row-reverse}
+.newsis-retail .nr-message {
+    padding: 46px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+    color: var(--nr-quiet);
+}
+.newsis-retail .nr-message strong {color: var(--nr-ink); font-size: 15px}
+.newsis-retail .nr-message > svg {width: 30px; height: 30px; margin-bottom: 5px; color: var(--nr-accent)}
+.newsis-retail .nr-message .nr-btn {margin-top: 8px}
+
+@container retail (max-width: 1080px) {
+    .newsis-retail .nr-tabs {gap: 0}
+    .newsis-retail .nr-tab {padding-inline: 9px}
+    .newsis-retail .nr-metric {padding-inline: 14px}
+    .newsis-retail .nr-table :is(th,td) {padding-inline: 8px}
+    .newsis-retail .nr-actions {gap: 6px}
+    .newsis-retail .nr-toolbar {gap: 8px}
+    .newsis-retail .nr-form .nr-btn {padding-inline: 9px}
+}
+@container retail (max-width: 915px) {
+    .newsis-retail .nr-nav {flex-wrap: wrap; gap: 0}
+    .newsis-retail .nr-viewport {flex-basis: 100%; scrollbar-width: none}
+    .newsis-retail .nr-shortcuts {width: 100%; order: -1; padding-top: 5px}
+    .newsis-retail .nr-shortcuts:not(.nr-overflow) {justify-content: flex-end}
+    .newsis-retail .nr-overflow .nr-jump {
+        position: relative;
+        display: inline-flex;
+        flex-direction: row-reverse;
+        align-items: center;
+        min-height: 40px;
+        gap: 6px;
+        color: var(--nr-ink);
+        font-size: 13px;
+        font-weight: 500;
+    }
+    .newsis-retail .nr-summary {padding: 16px 0; flex-wrap: wrap; gap: 7px}
+    .newsis-retail .nr-metrics {flex-basis: 100%}
+    .newsis-retail .nr-totals {margin-left: auto}
+    .newsis-retail .nr-form .nr-date-only {display: inline-flex}
+    .newsis-retail .nr-dates {flex-basis: 100%; order: 1}
+    .newsis-retail .nr-form:has(.nr-filters[hidden]) :is(.nr-dates, .nr-hint) {display: none}
+    .newsis-retail .nr-chips {margin-top: 10px}
+    .newsis-retail .nr-filters:empty {margin-top: 0}
+    .newsis-retail .nr-table .nr-action {padding-right: 10px}
+}
+@container retail (max-width: 720px) {
+    .newsis-retail .nr-table, .newsis-retail .nr-table tbody {display: block}
+    .newsis-retail .nr-table thead {position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)}
+    .newsis-retail .nr-table .nr-row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        align-items: start;
+        padding: 14px 16px;
+        border-top: 1px solid var(--nr-line);
+    }
+    .newsis-retail .nr-table .nr-row td {width: auto; padding: 0; border: none; min-width: 0; text-align: left}
+    .newsis-retail .nr-table .nr-row td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        color: var(--nr-quiet);
+        font-weight: 400;
+        font-size: 12px;
+        margin-bottom: 3px;
+    }
+    .newsis-retail .nr-table .nr-row .nr-lead {grid-column: 1 / -1; padding-right: 44px; font-size: 15px}
+    .newsis-retail .nr-lead > div {display: flex; gap: 0 12px; align-items: center; flex-wrap: wrap}
+    .newsis-retail .nr-row small {margin-top: 0}
+    .newsis-retail .nr-table td.nr-toggle-col {position: absolute; right: 12px; top: 15px}
+    .newsis-retail .nr-toggle {height: 40px; width: 40px; background: var(--nr-muted)}
+    .newsis-retail .nr-table .nr-row .nr-action {align-self: end; justify-self: start}
+    .newsis-retail .nr-action:empty {display: none}
+    .newsis-retail .nr-table .nr-extra {display: block}
+    .newsis-retail .nr-table .nr-extra td {display: block; padding: 16px}
+    .newsis-retail .nr-btn {min-height: 40px}
+    .newsis-retail .nr-form {padding: 12px 14px}
+    .newsis-retail .nr-list-head {padding: 14px 14px 0}
+    .newsis-retail .nr-form :is(input,select) {min-height: 38px}
+}
+@container retail (max-width: 665px) {
+    .newsis-retail .nr-metrics {grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px}
+    .newsis-retail .nr-metric:nth-child(odd) {padding-left: 0; border: 0}
+    .newsis-retail .nr-metric:nth-child(even) {padding-right: 0}
+    .newsis-retail .nr-metric strong {font-size: clamp(17px, 5cqi, 21px)}
+    .newsis-retail .nr-caption {align-items: flex-start}
+    .newsis-retail .nr-summary {padding-bottom: 8px}
+    .newsis-retail .nr-row .nr-date {margin: 0}
+    .newsis-retail .nr-form .nr-search {flex-basis: 100%}
+    .newsis-retail .nr-dates {flex-basis: 100%; padding: 6px 10px; gap: 6px}
+    .newsis-retail .nr-dates label {display: block}
+    .newsis-retail .nr-form input[type=date] {display: block; width: 100%; min-height: 32px; font-size: 13px}
+    .newsis-retail .nr-actions {flex-wrap: wrap; width: 100%}
+    .newsis-retail .nr-actions .nr-submit {flex: 2}
+    .newsis-retail .nr-actions button {flex: 1}
+    .newsis-retail .nr-form > .nr-submit button {flex: 1}
+    .newsis-retail .nr-search input, .newsis-retail .nr-filters select {font-size: 16px}
+    .newsis-retail .nr-filters {grid-template-columns: repeat(2, minmax(0, 1fr))}
+    .newsis-retail .nr-fields {grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px}
+    .newsis-retail .nr-fields > div:has(dd a) {grid-column: 1/-1}
+    .newsis-retail .nr-tab {min-height: 46px}
+    .newsis-retail .nr-footer {padding: 12px; flex-wrap: wrap}
+}
+@media (max-width: 768px) {
+    .newsis-retail {padding: 0 12px 76px}
+}
+@media (prefers-reduced-motion: reduce) {
+    .newsis-retail *, .newsis-retail *::after {transition: none !important; animation: none !important; scroll-behavior: auto !important}
+    .newsis-retail .nr-leave {opacity: 0}
+}
