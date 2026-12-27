@@ -3,6 +3,7 @@
 import base64
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 import json
 import re
 
@@ -856,6 +857,41 @@ def send_daily_reports():
     _queue_daily(datetime.now(COLOMBO), frappe.sendmail)
 
 
+def _daily_message(day, snapshot):
+    """Summarise the same workbook without including individual customer or employee details."""
+    sections = snapshot["sections"]
+    sales = sections["Sales"]["rows"]
+    receipts = sections["Collections"]["rows"]
+    submitted = sum(row[4] == "Submitted" for row in sales)
+    cancelled = sum(row[4] == "Cancelled" for row in sales)
+    collected = sum(cents(row[5]) for row in receipts)
+    rows = (
+        ("Customer visits", len(sections["Visits"]["rows"])),
+        ("Submitted sales invoices", submitted),
+        ("Cancelled invoices", cancelled),
+        ("Return credit notes", len(sections["Returns"]["rows"])),
+        ("Collections", f"LKR {Decimal(collected) / 100:,.2f}"),
+        ("Negative stock lines", len(sections["Negative stock"]["rows"])),
+        ("Invoices over credit limit", len(sections["Excess credit"]["rows"])),
+    )
+    details = "".join(
+        f'<tr><td>{label}</td><td align="right"><b>{value}</b></td></tr>'
+        for label, value in rows
+    )
+    return (
+        '<div style="max-width:580px;font:15px/1.5 Arial,sans-serif;color:#20332e">'
+        '<div style="background:#004f43;color:#fff;padding:14px;border-bottom:3px solid #c79a54">'
+        "<b>NEWSIS</b> · Field Sales</div>"
+        f"<h2>Daily report · {day:%d %b %Y}</h2>"
+        "<p>Completed business day in Sri Lanka. Collections include all recorded payment methods.</p>"
+        '<table width="100%" cellpadding="8" cellspacing="0" style="background:#edf6f1">'
+        f"{details}</table>"
+        "<p>Open the attached Excel workbook for representative performance and transaction details. "
+        "Check negative stock and credit exceptions first. Debt and stock balances reflect the time "
+        "the report was generated.</p></div>"
+    )
+
+
 def _queue_daily(now, queue):
     from .report_exports import render
     from .settings import effective, latest
@@ -877,7 +913,7 @@ def _queue_daily(now, queue):
     queued = queue(
         recipients=recipients,
         subject=f"NEWSIS Field Sales · {day}",
-        message="Completed Colombo business day. Current balances are shown separately.",
+        message=_daily_message(day, snapshot),
         attachments=[
             dict(fname=f"newsis-{day}.xlsx", fcontent=render(snapshot, "xlsx"))
         ],
