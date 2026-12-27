@@ -8,6 +8,7 @@ import frappe
 from frappe.utils.password import decrypt, encrypt
 
 from . import policy
+from .customer_scope import require_field_customer
 from .access import (
     FieldConflict,
     device_id,
@@ -293,6 +294,12 @@ def restore_pending(deviceId: str, eventId: str):
         raise frappe.PermissionError
     event = json.loads(decrypt(pending.sealed_event))
     require(event["id"] == pending.name and _body(event)[1] == pending.fingerprint)
+    payload = event["payload"]
+    customer = payload.get("customerId")
+    if payload.get("request") in ("shared_customer", "out_of_route", "customer_change"):
+        customer = payload.get("target")
+    if isinstance(customer, str) and customer.strip():
+        require_field_customer(customer.strip())
     event["deviceId"] = ctx.device
     return {"event": event, "state": pending.state}
 

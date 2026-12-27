@@ -17,6 +17,7 @@ from frappe.utils.password import decrypt, encrypt
 from pypdf import PdfWriter
 
 from .access import cents, require
+from .customer_scope import require_field_customer
 
 TABLE = "NEWSIS Customer SMS"
 ENDPOINT = "https://app.text.lk/api/v3/sms/send"
@@ -168,6 +169,7 @@ def balance(
         require(name and isinstance(name, str))
         frappe.get_doc(dt, name).check_permission("read")
     require(frappe.get_cached_value("Company", company, "default_currency") == "LKR")
+    require_field_customer(customer)
     total = current_balance(company, customer)
     require(total > 0, "This customer has no outstanding balance.")
     if phone is None:

@@ -20,6 +20,7 @@ from ..access import (
     cents,
     consistent,
 )
+from ..customer_scope import field_only, require_field_customer, route_stops
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
 from .. import catalog, operations, finance, notifications, policy, reporting, tour
 
@@ -241,6 +242,8 @@ def _apply_event(ctx, event, key, session_id, kind):
             and existing.state == "Synced",
             "Transaction ID conflict",
         )
+        if existing.customer:
+            require_field_customer(existing.customer)
         return {"reference": existing.reference}
     # Replay legacy receipts before enforcing new evidence requirements. An unsent
     # legacy transaction stays in the queue for review, never invent a GPS fix.
@@ -395,6 +398,11 @@ def attendance(sessionId: str):
     return result
 
 
+def _dashboard_rows(doctype, fields):
+    table = frappe.qb.DocType(doctype)
+    return frappe.qb.from_(table).select(*fields).where(field_only(table.customer)).run(as_dict=True)
+
+
 @frappe.whitelist(methods=["GET"])
 def dashboard():
     authorized(MANAGER, ACCOUNTS, STOCK)
@@ -418,6 +426,7 @@ def dashboard():
         routes=[],
         receivables=[],
     )
+    stops = route_stops() if finance_access else []
     if manager:
         for d in frappe.get_all(
             "Registered Mobile Device", fields=["name", "agent", "state", "modified"]
@@ -472,7 +481,7 @@ def dashboard():
                     status=d.state,
                 )
             )
-        for d in frappe.get_all(
+        for d in _dashboard_rows(
             "Customer Visit",
             fields=[
                 "agent",
@@ -517,7 +526,7 @@ def dashboard():
                 fields=["active_agent", "route"],
             )
         }
-        counts = Counter(frappe.get_all("Field Route Stop", pluck="route"))
+        counts = Counter(stop.route for stop in stops)
         for d in frappe.get_all(
             "Route Assignment",
             filters={"enabled": 1},
@@ -534,7 +543,7 @@ def dashboard():
                 )
             )
     if finance_access:
-        for d in frappe.get_all(
+        for d in _dashboard_rows(
             "Mobile Sync Transaction",
             fields=[
                 "name",
@@ -592,7 +601,7 @@ def dashboard():
                     status=d.state,
                 )
             )
-        for d in frappe.get_all(
+        for d in _dashboard_rows(
             "Cheque Register",
             fields=["name", "agent", "method", "amount", "payment_entry", "state"],
         ):
@@ -607,7 +616,7 @@ def dashboard():
                 )
             )
         balances = catalog.balances(
-            settings.company, frappe.get_all("Field Route Stop", pluck="customer")
+            settings.company, [stop.customer for stop in stops]
         )
         result["receivables"] = [
             dict(customerId=k, outstanding=v) for k, v in balances.items()

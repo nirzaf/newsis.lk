@@ -6,6 +6,7 @@ import frappe
 from .access import assigned_routes
 
 from .access import authorized, configuration, insert, integer, require, text
+from .customer_scope import WEBSITE_GROUP, field_only, route_stops
 from .install import MANAGER, REP
 
 FIELDS = ("cash_account", "bank_account", "damaged", "territory", "customer_group")
@@ -32,7 +33,7 @@ def _choices(s):
             "Account", account_type="Bank", account_currency="LKR", **common
         ),
         damaged=[w for w in names("Warehouse", **common) if w not in excluded],
-        customer_group=names("Customer Group", is_group=0),
+        customer_group=names("Customer Group", is_group=0, name=["!=", WEBSITE_GROUP]),
         territory=names("Territory", is_group=0),
     )
 
@@ -76,6 +77,22 @@ def portfolios():
     }
 
 
+def _customers(filters):
+    # Retain ERPNext's own Customer read and user permissions as well.
+    customer = frappe.qb.DocType("Customer")
+    return (
+        frappe.qb.get_query(
+            "Customer",
+            filters=filters,
+            fields=["name", "customer_name"],
+            order_by="customer_name asc",
+            ignore_permissions=False,
+        )
+        .where(field_only(customer.name))
+        .run(as_dict=True)
+    )
+
+
 def options():
     s = _settings()
     return dict(
@@ -88,18 +105,12 @@ def options():
         free=bool(s.free_issue_allowed),
         sellers=_sellers(s),
         assignments=portfolios(),
-        routeCounts=dict(Counter(frappe.get_all("Field Route Stop", pluck="route"))),
+        routeCounts=dict(Counter(s.route for s in route_stops())),
         vehicles=[w for w in (s.vehicle_one, s.vehicle_two) if w],
         routes=frappe.get_all(
             "Field Sales Route", filters=dict(enabled=1), pluck="name"
         ),
-        customers=frappe.get_list(
-            "Customer",
-            filters=dict(disabled=0),
-            fields=["name", "customer_name"],
-            order_by="customer_name asc",
-            limit=0,
-        )
+        customers=_customers(dict(disabled=0))
         if frappe.has_permission("Customer", "read")
         else [],
         posting=bool(
@@ -180,31 +191,31 @@ def assign(seller, vehicle, route, customers, create, additional=None, revision=
             and not frappe.db.exists("Vehicle Assignment", dict(warehouse=vehicle, enabled=1)),
             "Review existing assignments before replacing them",
         )
-    for name in chosen[1:] if create else chosen:
-        require(frappe.db.exists("Field Sales Route", dict(name=name, enabled=1))
-                and frappe.db.exists("Field Route Stop", dict(route=name)),
+    if create:
+        require(customers and not frappe.db.exists("Field Sales Route", route))
+        shops = _customers(dict(disabled=0, name=["in", customers]))
+        require(len(shops) == len(customers))
+    else:
+        require(not customers)
+    existing = chosen[1:] if create else chosen
+    stops = route_stops(existing) if existing else []
+    if existing:
+        enabled = frappe.get_all(
+            "Field Sales Route", filters={"name": ["in", existing], "enabled": 1}, pluck="name"
+        )
+        require(set(existing) == set(enabled) == {s.route for s in stops},
                 "Each route must be enabled and contain customers.")
     # Never let new assignments bypass the shared-customer review. Existing
     # portfolios may already contain approved shared stops and must remain usable.
     added = set(chosen) - set(assigned.get(user, {}).get("routes", []))
     if taken and added:
         candidates = set(customers)
-        candidates.update(frappe.get_all(
-            "Field Route Stop", filters={"route": ["in", sorted(added)]}, pluck="customer"
-        ))
+        candidates.update(s.customer for s in stops if s.route in added)
         if candidates:
             require(not frappe.db.exists("Field Route Stop", {
                 "route": ["in", sorted(taken)], "customer": ["in", sorted(candidates)],
             }), "Assign unshared outlets first. The salesperson must request approval to share an outlet.")
     if create:
-        require(customers and not frappe.db.exists("Field Sales Route", route))
-        shops = frappe.get_list(
-            "Customer",
-            filters=dict(disabled=0, name=["in", customers]),
-            fields=["name", "customer_name"],
-            limit=0,
-        )
-        require(len(shops) == len(customers))
         route = insert("Field Sales Route", route_name=route, enabled=1).name
         for shop in shops:
             insert(
@@ -213,8 +224,6 @@ def assign(seller, vehicle, route, customers, create, additional=None, revision=
                 customer=shop.name,
                 shop_name=shop.customer_name,
             )
-    else:
-        require(not customers)
     encoded = json.dumps(chosen[1:], ensure_ascii=False)
     if user in assigned:
         if assigned_routes(current) != chosen:

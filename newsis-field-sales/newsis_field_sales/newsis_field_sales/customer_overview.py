@@ -5,6 +5,7 @@ import base64
 import frappe
 
 from .access import text
+from .customer_scope import require_field_customer
 
 STOP = "Field Route Stop"
 
@@ -14,6 +15,7 @@ def outlet(customer: str):
     """Only return evidence the Desk user can read for this customer."""
     frappe.has_permission(STOP, "read", throw=True)
     shop = frappe.get_doc("Customer", text(customer), check_permission="read")
+    require_field_customer(shop.name)
     stops = frappe.get_list(
         STOP,
         filters={"customer": shop.name},

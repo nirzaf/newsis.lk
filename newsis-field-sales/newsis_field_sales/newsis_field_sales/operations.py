@@ -13,6 +13,7 @@ from .access import (
     cents,
 )
 from .catalog import inventory
+from .customer_scope import WEBSITE_GROUP, field_only, require_field_customer
 
 
 def vehicle_transfer(ctx, p, record):
@@ -203,6 +204,7 @@ def _duplicate_outlet(name, phone, mobile, email):
     if (
         frappe.qb.from_(stop)
         .select(stop.name)
+        .where(field_only(stop.customer))
         .where((Lower(stop.shop_name) == name.lower()) | stop.phone.regexp(pattern))
         .limit(1)
         .run()
@@ -225,7 +227,7 @@ def _duplicate_outlet(name, phone, mobile, email):
         .left_join(contact)
         .on(shop.customer_primary_contact == contact.name)
         .select(shop.name)
-        .where(duplicate)
+        .where(duplicate & field_only(shop.name))
         .limit(1)
         .run()
     )
@@ -314,6 +316,7 @@ def customer(ctx, p, record):
         not (duplicate or review) or options.get("duplicateApproval") is True,
         "Check the existing outlet with management before continuing",
     )
+    require(ctx.settings.customer_group != WEBSITE_GROUP, "Choose a field sales customer group")
     customer = insert(
         "Customer",
         customer_name=name,
@@ -321,6 +324,7 @@ def customer(ctx, p, record):
         customer_group=ctx.settings.customer_group,
         territory=ctx.settings.territory,
     )
+    require_field_customer(customer.name)
     if identity:
         insert(field_requests.IDENTITY, customer=customer.name, **identity)
     numbers = [

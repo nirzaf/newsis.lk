@@ -12,6 +12,7 @@ import frappe
 from frappe import _
 from PIL import Image
 
+from .customer_scope import require_field_customer
 from .install import ACCOUNTS, MANAGER, REP, STOCK
 
 
@@ -148,6 +149,8 @@ def photo(data, record, label):
 def insert(dt, **fields):
     # Only internal, server-constructed documents reach this helper. Do not expose it as RPC.
     doc = frappe.get_doc(doctype=dt, **fields)
+    if dt in ("Customer", "Sales Order", "Sales Invoice", "Payment Entry", "Delivery Note"):
+        doc.flags.newsis_field_sale = True
     doc.insert(ignore_permissions=True)
     return doc
 
@@ -300,6 +303,7 @@ def customer_id(ctx, value):
         "Field Route Stop", dict(customer=customer, route=ctx.route)
     ) or not frappe.db.exists("Customer", dict(name=customer, disabled=0)):
         raise frappe.PermissionError(_("Customer is not assigned to your route"))
+    require_field_customer(customer)
     return customer
 
 
@@ -317,6 +321,7 @@ def invoice(ctx, value, customer=None):
         and not doc.is_return
         and doc.currency == "LKR"
     )
+    if customer is not None:
+        require(doc.customer == customer, "Incorrect invoice customer")
     customer_id(ctx, doc.customer)
-    require(not customer or doc.customer == customer, "Incorrect invoice customer")
     return doc

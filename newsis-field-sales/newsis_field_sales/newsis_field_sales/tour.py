@@ -5,6 +5,7 @@ import json
 import re
 
 from .access import require, timestamp
+from .customer_scope import field_only
 from .policy import route_info
 
 
@@ -116,16 +117,19 @@ def route_permissions(ctx):
             "from": day.route,
             "to": day.pending_route,
         }
-    reviews = frappe.get_all(
-        "Field Approval",
-        filters=dict(
-            requester=ctx.user,
-            state="Approved",
-            creation=[">=", day.creation],
-            kind="out_of_route",
-        ),
-        fields=["subject", "data"],
-        order_by="modified desc",
+    approval = frappe.qb.DocType("Field Approval")
+    reviews = (
+        frappe.qb.from_(approval)
+        .where(
+            (approval.requester == ctx.user)
+            & (approval.state == "Approved")
+            & (approval.creation >= day.creation)
+            & (approval.kind == "out_of_route")
+            & field_only(approval.subject)
+        )
+        .select(approval.subject, approval.data)
+        .orderby(approval.modified, order=frappe.qb.desc)
+        .run(as_dict=True)
     )
     visited = (
         set(
@@ -156,6 +160,7 @@ def verify_sequence(ctx, record, payload, shop: str):
         .join(customer)
         .on(stops.customer == customer.name)
         .where((stops.route == ctx.route) & (customer.disabled == 0))
+        .where(field_only(stops.customer))
         .select(stops.customer.as_("id"))
         .orderby(stops.shop_name)
         .run(as_dict=True)

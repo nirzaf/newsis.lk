@@ -5,6 +5,7 @@ from uuid import uuid4
 import frappe
 
 from .access import authorized, configuration, insert, require, text
+from .customer_scope import website_customers
 from .install import ACCOUNTS, MANAGER, STOCK
 
 DT = "Field Approval"
@@ -91,7 +92,35 @@ def request(kind, subject, reason, data, *, key=None):
     return doc.name
 
 
+def _field_approvals():
+    """Resolve subjects by kind before paging. Refunds have their own request ID."""
+    approval = frappe.qb.DocType(DT)
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    receipt = frappe.qb.DocType("Cheque Register")
+    web = website_customers()
+    events = frappe.qb.from_(tx).select(tx.name).where(tx.customer.isin(web))
+    cheques = frappe.qb.from_(receipt).select(receipt.name).where(receipt.customer.isin(web))
+    customer_kinds = [
+        "customer_change", "shared_customer", "duplicate_customer", "out_of_route",
+        "discount", "overdue",
+    ]
+    return (
+        frappe.qb.from_(approval)
+        .where(approval.kind.notin(customer_kinds) | approval.subject.notin(web))
+        .where(approval.name.notin(events))
+        .where((approval.kind != "return_disbursement") | approval.subject.notin(events))
+        .where((approval.kind != "bounced_cheque") | approval.subject.notin(cheques))
+    )
+
+
+def _check_approval(row):
+    approval = frappe.qb.DocType(DT)
+    if not _field_approvals().where(approval.name == row.name).select(approval.name).run():
+        raise frappe.PermissionError
+
+
 def notices(user):
+    approval = frappe.qb.DocType(DT)
     return [
         dict(
             id=r.name,
@@ -100,12 +129,13 @@ def notices(user):
             reason=r.resolution or "",
             at=str(r.modified),
         )
-        for r in frappe.get_all(
-            DT,
-            filters=dict(requester=user),
-            fields=["name", "kind", "state", "resolution", "modified"],
-            order_by="modified desc",
-            limit=40,
+        for r in (
+            _field_approvals()
+            .where(approval.requester == user)
+            .select("name", "kind", "state", "resolution", "modified")
+            .orderby(approval.modified, order=frappe.qb.desc)
+            .limit(40)
+            .run(as_dict=True)
         )
     ]
 
@@ -128,26 +158,16 @@ def approval_inbox(status: str = "Pending", start: int = 0):
     ):
         roles = {MANAGER}
     kinds = [k for k, rs in allowed.items() if roles.intersection(rs)]
+    approval = frappe.qb.DocType(DT)
     rows = (
-        frappe.get_all(
-            DT,
-            filters={"kind": ["in", kinds], "state": status},
-            fields=[
-                "name",
-                "kind",
-                "subject",
-                "requester",
-                "reason",
-                "creation",
-                "state",
-                "history",
-                "result",
-                "data",
-            ],
-            order_by="creation asc, name asc",
-            start=start,
-            limit=51,
-        )
+        _field_approvals()
+        .where(approval.kind.isin(kinds) & (approval.state == status))
+        .select("name", "kind", "subject", "requester", "reason", "creation",
+                "state", "history", "result", "data")
+        .orderby(approval.creation, approval.name)
+        .offset(start)
+        .limit(51)
+        .run(as_dict=True)
         if kinds
         else []
     )
@@ -199,9 +219,9 @@ def _summary(row):
             f"{sku} {delta:+d}" for sku, delta in data.get("variance", {}).items()
         )
     if row.kind == "duplicate_customer":
-        from .field_requests import outlet_identity
+        from .field_requests import masked_identity
 
-        masked = outlet_identity(row.subject)
+        masked = masked_identity(row.subject)
         return " · ".join(f"{k.upper()} {v}" for k, v in masked.items() if v)
     return ""
 
@@ -213,6 +233,7 @@ def approval_evidence(id: str):
     authorized(MANAGER, STOCK)
     row = frappe.get_doc(DT, text(id))
     authorized(*_effective_roles()[row.kind])
+    _check_approval(row)
     if row.kind == "duplicate_customer":
         dt, name, label = "Field Route Stop", json.loads(row.data)["stop"], "shop"
     else:
@@ -264,6 +285,7 @@ def decide_request(id: str, decision: str, reason: str = ""):
     reason = text(reason, 500, decision == "Approved")
     row = frappe.get_doc(DT, text(id), for_update=True)
     authorized(*_effective_roles()[row.kind])
+    _check_approval(row)
     if row.requester == user:
         raise frappe.PermissionError("A different officer must review this request.")
     if row.state != "Pending":
