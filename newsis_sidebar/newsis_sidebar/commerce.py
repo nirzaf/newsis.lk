@@ -118,6 +118,21 @@ def record(
     return doc
 
 
+def retail_active():
+    # Release installs the additive channel schema before activating its dedicated page.
+    return frappe.db.exists("Page", "website-retail") and frappe.db.has_column(
+        "Customer", "custom_newsis_channel"
+    )
+
+
+def check_buyer(doc):
+    if retail_active() and (
+        doc.customer_group != "Website Retail"
+        or doc.get("custom_newsis_channel") != "Website"
+    ):
+        raise ValueError("Website identity requires review")
+
+
 def customer(c):
     email = (c.get("email") or "").strip().lower()
     if not email or not frappe.utils.validate_email_address(email):
@@ -136,6 +151,7 @@ def customer(c):
     prior = mapped or by_email
     if prior:
         doc = frappe.get_doc("Customer", prior.target)
+        check_buyer(doc)
         if doc.disabled:
             raise ValueError("Disabled customer")
     else:
@@ -147,16 +163,15 @@ def customer(c):
         ):
             raise ValueError("Customer match requires review")
         doc = frappe.get_doc(
-            dict(
-                doctype="Customer",
-                customer_name=name,
-                customer_type="Individual",
-                customer_group="RETAIL",
-                territory="Sri Lanka",
-                email_id=email,
-                mobile_no=c.get("phone"),
-            )
+            doctype="Customer",
+            customer_name=name,
+            customer_type="Individual",
+            customer_group="Website Retail" if retail_active() else "RETAIL",
+            territory="Sri Lanka",
+            email_id=email,
+            mobile_no=c.get("phone"),
         )
+        doc.flags.newsis_verified_retail = True
         doc.insert()
     # Keep an existing Contact linked. Never replace a verified address on a different customer.
     if mapped and (doc.email_id or "").lower() != email:
@@ -298,6 +313,7 @@ def shipping_address(address, buyer):
 
 
 def new_sale(o, buyer):
+    check_buyer(buyer)
     company = frappe.db.get_value("Company", {"abbr": "NCH"}, "name")
     original = o.get("summary", {}).get("original_order_total", o["total"])
     so = frappe.get_doc(
@@ -374,6 +390,14 @@ def sync_order(o, returns):
     if o["currency_code"].lower() != "lkr":
         raise ValueError("Unexpected currency")
     prior = lookup("order-" + oid)
+    location = o.get("shipping_address") or {}
+    metadata = dict(
+        city=location.get("city"),
+        district=(location.get("metadata") or {}).get("district"),
+        display_id=o.get("display_id"),
+        fulfillment_status=o.get("fulfillment_status"),
+        payment_status=o.get("payment_status"),
+    )
     so = frappe.get_doc("Sales Order", prior.target) if prior and prior.target else None
     if o["status"] == "canceled":
         if so and so.docstatus == 1:
@@ -385,7 +409,7 @@ def sync_order(o, returns):
                         dn.cancel()
                     record(link.name, "Delivery", f["id"], "Canceled", oid, dn)
             so.cancel()
-        record("order-" + oid, "Order", oid, "Canceled", oid, so)
+        record("order-" + oid, "Order", oid, "Canceled", oid, so, details=metadata)
         record("cancel-" + oid, "Cancellation", oid, "Applied", oid, so)
         return
     address = o.get("shipping_address") or {}
@@ -433,7 +457,7 @@ def sync_order(o, returns):
         oid,
         so,
         float(money(so.grand_total)),
-        {"lines": mapping},
+        {"lines": mapping, **metadata},
     )
     movements(so, o, returns, mapping)
     if not prior and "newsis_field_sales" in frappe.get_installed_apps():

@@ -80,6 +80,16 @@ def get_context(context):
     employee = (roles.intersection({"Employee", "Employee Self Service"}) and "hrms" in frappe.get_installed_apps()
                 and frappe.db.exists("Employee", {"user_id": frappe.session.user, "status": "Active"}))
     areas = build_areas(roles, desk, menu, readable, employee)
+    if desk:
+        from newsis_sidebar.retail import access_level, WHOLESALE_ROLES
+        if roles.intersection(WHOLESALE_ROLES) and frappe.db.exists("Page", "wholesale-desk"):
+            areas.insert(1, dict(key="wholesale", title="Wholesale & Distribution", links=[
+                dict(title="Open Wholesale & Distribution", url="/desk/wholesale-desk")
+            ]))
+        if access_level() and frappe.db.exists("Page", "website-retail"):
+            areas.insert(1, dict(key="retail", title="Website Retail", links=[
+                dict(title="Open Website Retail", url="/desk/website-retail")
+            ]))
     active = next((a for a in areas if a["key"] == frappe.form_dict.get("area")), areas[0])
     stats, recent = [], []
     for link in active["links"][:3]:

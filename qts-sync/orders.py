@@ -22,7 +22,7 @@ from newsis_sidebar.commerce import (
     qty,
 )
 
-FIELDS = "+cart.id,+payment_status,+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
+FIELDS = "+cart.id,+fulfillment_status,+payment_status,+email,+customer_id,+currency_code,+is_draft_order,*fulfillments,*fulfillments.items,*items,*items.detail,*shipping_address,*payment_collections,*payment_collections.payments,*payment_collections.payments.captures,*payment_collections.payments.refunds"
 API = "http://medusa-app-1:9000/admin/"
 CACHE = "qts:projection"
 WAKE = "qts:wake"
