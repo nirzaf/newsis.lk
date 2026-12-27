@@ -1,3 +1,4 @@
+import Offers from "@/components/centre-offers"
 import {
   CartLineItem,
   CartSummary,
@@ -40,6 +41,7 @@ const Cart = () => {
 
   return (
     <div className="shop-width cart-page pt-32 pb-12">
+      <Offers location="cart" />
       {cartLoading ? (
         <Loading />
       ) : cartItems.length === 0 ? (

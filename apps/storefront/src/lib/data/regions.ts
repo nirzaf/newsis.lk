@@ -1,3 +1,4 @@
+import { queryOptions } from "@tanstack/react-query"
 import { sdk } from "@/lib/utils/sdk"
 import { HttpTypes } from "@medusajs/types"
 import { cachedOnServer } from "@/lib/utils/server-cache"
@@ -18,6 +19,12 @@ export const listRegions = async ({
   )
   return regions
 }
+
+// Root and child loaders share one complete region read, including legacy theme and policy metadata.
+export const storefrontRegions = queryOptions({
+  queryKey: ["regions"],
+  queryFn: () => listRegions({ fields: "id, name, currency_code, metadata, *countries" }),
+})
 
 export const retrieveRegion = async ({
   id,

@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router"
-import { listRegions } from "@/lib/data/regions"
+import { storefrontRegions } from "@/lib/data/regions"
 import { categoryOptions } from "@/lib/hooks/use-categories"
 import { useCartRegionSync } from "@/lib/hooks/use-cart-region-sync"
 
@@ -9,10 +9,7 @@ export const Route = createFileRoute("/$countryCode")({
     const { queryClient } = context
 
     // Get all regions to validate country code
-    const regions = await queryClient.ensureQueryData({
-      queryKey: ["regions"],
-      queryFn: () => listRegions({ fields: "currency_code, *countries" }),
-    })
+    const regions = await queryClient.ensureQueryData(storefrontRegions)
 
     // Check if country code is valid
     const isValidCountry = regions.some(

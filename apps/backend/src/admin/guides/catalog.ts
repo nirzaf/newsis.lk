@@ -275,22 +275,66 @@ export const areas: Area[] = [
   },
 ]
 
-export const lessons = areas.flatMap(area =>
+const buildLessons = (topics: Area[]) => topics.flatMap(area =>
   area.tasks.map(([title, control, instruction, check, example]) => ({
     area, title, control, instruction, check, example,
     key: title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, ""),
   }))
 )
+export const lessons = buildLessons(areas)
 export type Lesson = (typeof lessons)[number]
 export const sections = Array.from(new Set(areas.map(area => area.section)))
+
+// Storefront is one custom page with its own area selector, separate from the native page widgets.
+function storefront(section: string, area: string, ...tasks: Area["tasks"]): Area {
+  return { section, path: "/storefront?area=" + area, name: "Storefront", tasks }
+}
+
+export const storefrontLessons = buildLessons([
+  storefront("Planning", "overview",
+    ["Check what is live","Overview","Check your role and revision. Compare Active and Scheduled in the Campaign calendar, then look for Unpublished changes.","Save draft keeps the whole draft for your team. A marketing manager or administrator can publish it.",["Campaign calendar","Active · Scheduled","Review draft"]],
+  ),
+  storefront("Homepage", "media",
+    ["Upload a video and choose a poster","Media Library","Choose files and upload an MP4 or WebM up to 20 MiB and two minutes. Open the video, pause on a clear frame and choose Use current frame as poster.","Save changes. In Hero Banners, choose the video and use its poster. Check the still image with motion off.",["Choose files","Pause on a clear frame","Save changes"]],
+  ),
+  storefront("Homepage", "heroes",
+    ["Change a homepage banner","Hero Banners","Open a banner or choose New hero banner. Set desktop and mobile media, Alternative text, Title and Destination. Remove both videos to switch to still images.","Enable the banner. Use Apply & preview to check the crop and button on Mobile and Desktop, then Save draft.",["Banner media","Apply & preview","Save draft"]],
+  ),
+  storefront("Homepage", "sections",
+    ["Reorder homepage sections","Homepage Sections","Clear search and choose Current. Drag the grip or choose Move up or Move down from the row menu. Check Priority when items appear out of order.","Save draft. Check the order on Desktop and Mobile. For a missing section, check Enabled, its dates and Show on mobile.",["Current","Move up","Check mobile order"]],
+  ),
+  storefront("Promotions", "offers",
+    ["Create a promotional offer","Promotional Offers","Choose New promotional offer. Set the copy and Display locations. For a discount, find and link a promotion or use Create promotion. Create and link creates Medusa records immediately.","Check the copied dates and targets. Test eligible and ineligible baskets in a test store. Artwork alone gives no discount.",["New promotional offer","Link a promotion","Check basket totals"]],
+  ),
+  storefront("Promotions", "flash",
+    ["Schedule a flash sale","Flash Sales","Choose New flash sale. Link a percentage or fixed item discount for selected products or categories. Check Start and End against the promotion in Colombo time.","Preview before, during and at the end. Enable the sale and publish the draft before it starts. A saved draft cannot start a sale.",["New flash sale","Start 09:00 · End 12:00","Check at 12:00"]],
+  ),
+  storefront("Promotions", "announcements",
+    ["Publish an announcement","Announcement Bar","Choose New announcement. Enter the message, select Audience, Display locations and devices. Set End for a countdown and choose how long dismissal lasts.","Enable the notice, preview and publish the full draft. Check the intended pages and audience. A displayed coupon needs a valid promotion.",["New announcement","Audience · Guests","Check as a guest"]],
+  ),
+  storefront("Appearance", "themes",
+    ["Change theme colours","Theme & Appearance","Open a theme and edit Brand colours. Use the colour picker or six-digit hex values. Check Colour contrast and adjust any failing pairs.","Enable the theme and preview text, buttons and links. Reset design resets this draft theme. Restore original pauses custom themes.",["Brand colours","Colour contrast","Check buttons and links"]],
+  ),
+  storefront("Appearance", "seasonals",
+    ["Plan a seasonal campaign","Seasonal Campaigns","Choose New seasonal campaign. Set its dates, Theme and Decorative effect. Link enabled items in Campaign content. Make sure their dates overlap.","Check Enable seasonal campaigns and effects. Simulate the start and end, including the return to the regular theme.",["New seasonal campaign","Campaign content","Check end time"]],
+  ),
+  storefront("Publishing", "preview",
+    ["Preview a draft on three devices","Preview & Publishing","Select Current draft. Switch between Desktop, Tablet and Mobile. Simulate time in Colombo to check scheduled content and use Now to return.","Compare with Published content or a Scheduled publication. Switching the preview source never changes which draft you publish.",["Current draft","Mobile · Tablet","Compare with published"]],
+    ["Publish now or schedule a release","Preview & Publishing","Review the whole current draft, including unsaved edits. Add a Change note. Confirm Publish now or set Publication time in Colombo and choose Schedule publication.","Check Published content or Scheduled publication. Later edits stay out of a scheduled copy. Cancel publication before replacing it.",["Review all changes","Schedule publication","Check scheduled copy"]],
+    ["Return to the original storefront","Preview & Publishing","Save or discard unsaved edits. To remove all published customisations and cancel the scheduled publication, choose Unpublish and confirm.","Check Published content for the original Newsis design. Your saved draft remains available. For one earlier revision, use Activity History.",["Save draft","Unpublish","Original storefront"]],
+  ),
+  storefront("Publishing", "history",
+    ["Restore an earlier draft","Activity History","Save or discard unsaved edits. Find the earlier revision, choose View changes and compare Draft changes. Confirm Restore draft to replace the shared draft.","Live and scheduled content stay unchanged. Check any queued publication, preview the restored draft and publish it to roll back the public site.",["View changes","Restore draft","Preview before publish"]],
+  ),
+])
 
 export const forPath = (path: string) =>
   areas.filter(area => path === area.path || path.startsWith(area.path + "/"))
     .sort((a,b) => b.path.length - a.path.length)[0]
 
-export function filterLessons(query: string, section?: string, path?: string) {
+export function filterLessons(query: string, section?: string, path?: string, source = lessons) {
   const words = query.trim().toLowerCase().split(/\s+/)
-  return lessons.filter(item => {
+  return source.filter(item => {
     if (section && item.area.section !== section) return false
     if (path && item.area.path !== path) return false
     const text = [item.title, item.area.name, item.area.section, item.control, item.instruction, item.check]

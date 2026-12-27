@@ -1,6 +1,7 @@
 import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
 import { MedusaError } from "@medusajs/framework/utils"
 import { StepResponse } from "@medusajs/framework/workflows-sdk"
+import { validateCentreDeals } from "../../lib/centre-deal-checkout"
 import { begin, emit } from "../../lib/telemetry"
 
 type Hold = { cart: string; lease: string }
@@ -21,8 +22,9 @@ async function stock(path: string, body: object) {
 
 // The private ERP bridge serializes competing carts. Medusa still performs
 // its native reservation and compensates this lease on checkout failure.
-completeCartWorkflow.hooks.validate(async ({ cart }) => {
+completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   if (cart.completed_at) return new StepResponse(undefined, null)
+  await validateCentreDeals(container, cart)
   const lines = cart.items.map(item => ({
     sku: item.variant_sku, quantity: Number(item.quantity),
   }))

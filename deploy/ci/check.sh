@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cmp apps/backend/src/centre/types.ts apps/storefront/src/lib/centre/types.ts
+node --check deploy/ci/centre-schema.cjs
 shellcheck deploy/ci/*.sh
 python3 -m compileall -q qts-sync newsis_sidebar apps/mail deploy/ci
 python3 -B -m unittest discover -s deploy/ci -v

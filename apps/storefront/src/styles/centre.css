@@ -1,0 +1,141 @@
+/* Overrides exist only on a published theme. The unconfigured shop keeps its original rules. */
+html[data-centre-theme] :is(#shop-main, .series) {background:var(--centre-background, white)}
+html[data-centre-theme] .mast {background:var(--centre-header,white);color:var(--centre-nav,var(--ink))}
+html[data-centre-theme~=nav] .bar button[aria-label=Account] {color:inherit}
+html[data-centre-theme] .bar .shop-actions .search-trigger {color:var(--centre-muted,#625a63)}
+html[data-centre-theme~=accent] :is(.series svg, .heart[aria-pressed=true]) {color:var(--centre-accent)}
+html[data-centre-theme~=accent] #filters input {accent-color:var(--centre-accent)}
+html[data-centre-theme~=link] :is(.series, .category-title, .crumbs, .shop-panel) a {color:var(--centre-link)}
+html[data-centre-theme~=nav] .top-links a {color:var(--centre-nav)}
+html[data-centre-theme] :is(.top-links, .series, .category-title, .crumbs, .shop-panel) a:is(:hover,[aria-current]) {color:var(--centre-hover,var(--berry))}
+html[data-centre-theme] .store-footer {background:var(--centre-footer,#38162f);color:var(--centre-footerText,white)}
+html[data-centre-theme] .store-footer a {color:var(--centre-footerText,#f6e9f1)}
+html[data-centre-theme~=card] :is(.catalog-card, .purchase-active, .shop-panel) {background:var(--centre-card,white);border-color:var(--line)}
+html[data-centre-theme~=category] :is(.directory, .category-title, .centre-shelf:has(.directory)) {background:var(--centre-category)}
+html[data-centre-theme~=text] :is(.catalog-info h3, .product-page h1, .product-page .text-neutral-700) {color:var(--centre-text)}
+html[data-centre-theme~=muted] :is(.catalog-info small, .crumbs, .catalog-bar, .purchase-active>p) {color:var(--centre-muted)}
+html[data-centre-theme~=price] :is(.catalog-price, .product-page form .text-zinc-900)>span {color:var(--centre-price)}
+html[data-centre-theme~=salePrice] :is(.catalog-price, .product-page form .text-zinc-900)>p+span {color:var(--centre-salePrice)}
+html[data-centre-theme~=cardRadius] :is(.catalog-card,.directory a,.collections a,.editorial img,.cart-summary,.purchase-review,.purchase-active) {
+  border-radius:var(--centre-cardRadius,10px)
+}
+html:is([data-centre-theme~=button],[data-centre-theme~=buttonText]) :is(.shop-link,.shop-panel form button,.account-form button[type=submit],.purchase-coupon button,.campaign-copy span) {
+  color:var(--centre-buttonText,white);background:var(--centre-button,var(--plum))
+}
+html[data-centre-theme~=cart] :is(.catalog-card form .card-action,[data-testid=add-product-button]) {
+  color:var(--centre-buttonText,white);background:var(--centre-cart,var(--centre-button,var(--plum)));border-color:transparent
+}
+html[data-centre-theme~=checkout] :is(.purchase-checkout.shop-link,.purchase-active button[type=submit],button[data-testid=submit-payment-button]) {
+  color:var(--centre-buttonText,white);background:var(--centre-checkout,var(--centre-button,var(--plum)))
+}
+html[data-centre-theme~=buttonRadius] :is(.shop-link, .card-action, .campaign-copy span, .account-form button[type=submit], .purchase-active button[type=submit], .purchase-coupon button, [data-testid=add-product-button],button[data-testid=submit-payment-button]) {
+  border-radius:var(--centre-buttonRadius,5px)
+}
+html[data-centre-theme~=buttonHover] :is(.shop-link,.shop-panel form button,.card-action,.account-form button[type=submit],.purchase-active button[type=submit],.purchase-coupon button,[data-testid=add-product-button],button[data-testid=submit-payment-button]):hover,
+html[data-centre-theme~=buttonHover] .campaign a:hover .campaign-copy span {background:var(--centre-buttonHover,var(--berry));color:var(--centre-buttonText,white)}
+html[data-centre-theme~=font] #shop-main :is(h1,h2,h3,.directory span) {font-family:var(--centre-font,Georgia,serif)}
+html[data-centre-theme~=sectionGap] .boutique>.shop-width>:is(section,.shelf-title,.category-title) {margin-block-start:var(--centre-sectionGap)}
+html[data-centre-theme~=bannerGap] .boutique>.campaign {margin-block:var(--centre-bannerGap)}
+.wordmark[data-custom=both] {filter:none;object-fit:contain;max-height:60px}
+.store-footer img[data-custom] {max-height:90px;object-fit:contain}
+html[data-motion=off] *,html[data-motion=off] *::before,html[data-motion=off] *::after,
+html[data-seasonal-motion=off] :is(.festive-lights,.festive-sky,.festive-wish) {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+:is(html[data-motion=off], html[data-seasonal-motion=off]) :is(.festive-lights,.festive-sky)::before,
+:is(html[data-motion=off], html[data-seasonal-motion=off]) :is(.festive-lights,.festive-sky)::after {animation:none!important}
+
+/* The bar stays in normal flow. Its measured height offsets a sticky navigation bar even with wrapped copy. */
+.centre-notice~.mast {top:calc(var(--notice-both,0px) + var(--notice-desktop,0px) + var(--notice-mobile,0px))}
+.centre-notice {display:flex;align-items:center;justify-content:center;position:relative;z-index:41;min-width:0;
+  padding-inline:clamp(4px,2vw,32px);min-height:44px;font-size:14px;line-height:1.45;text-align:center;
+  background:var(--centre-announcement,var(--plum));color:var(--centre-announcementText,white)}
+.centre-notice[data-sticky] {position:sticky;top:0}
+.centre-messages {display:grid;min-width:0;overflow:hidden auto;max-width:100%;max-height:30dvh}
+.centre-message {grid-area:1/1;display:flex;flex-wrap:wrap;gap:0 14px;justify-content:center;align-items:center;min-width:0;padding:3px 8px;overflow-wrap:anywhere}
+.centre-message[aria-hidden=true] {visibility:hidden;pointer-events:none;max-height:7rem;overflow:hidden}
+.centre-message-text {padding-block:5px;max-width:100%;text-wrap:balance}
+.centre-notice svg,.centre-coupon svg,.centre-countdown svg {width:18px;height:18px;flex-shrink:0}
+.centre-message-text svg {display:inline;vertical-align:-4px;margin-right:8px}
+.centre-message a {display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px}
+.centre-notice button,.centre-paging button,.centre-coupon button {
+  flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;min-width:44px;cursor:pointer;border-radius:var(--centre-buttonRadius,5px)
+}
+:is(.centre-notice,.centre-offers) :is(a,button,summary,ul):focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+:is(.centre-notice,.centre-paging,.centre-coupon) button:enabled:hover {background:color-mix(in srgb,currentColor 12%,transparent)}
+.centre-coupon,.centre-countdown {display:inline-flex;align-items:center;gap:6px;vertical-align:middle;font-weight:600;max-width:100%;flex-wrap:wrap}
+.centre-countdown {font-variant-numeric:tabular-nums}
+.centre-coupon button {color:inherit;max-width:100%;border:1px dashed currentColor;padding:0 10px}
+.centre-coupon button span {user-select:all;overflow-wrap:anywhere}
+.centre-coupon [role=status]:empty {display:none}
+.centre-coupon [role=status] {font-size:13px;font-weight:400}
+
+/* Campaign art, server quotes and a native, keyboard-scrollable product rail. */
+.centre-offers-page {padding-bottom:64px;min-height:50vh}
+.centre-empty:not([hidden]) {text-align:center;margin-top:30px;padding:clamp(32px,6vw,80px) 18px;background:var(--soft);border-radius:var(--centre-cardRadius,10px)}
+.centre-empty .shop-link {margin-bottom:0}
+.centre-offers {display:grid;grid-template-columns:minmax(0,1fr);margin-block:var(--centre-bannerGap,28px);gap:var(--centre-bannerGap,24px)}
+.centre-offer {background:var(--soft);color:var(--ink);overflow:hidden;overflow-wrap:anywhere;border-radius:var(--centre-cardRadius,10px)}
+.centre-offer[data-flash] {background:var(--centre-flash,var(--soft));color:var(--centre-flashText,var(--ink))}
+.centre-offer-intro {display:flex;align-items:stretch;justify-content:space-between}
+.centre-offer-intro>div {padding:clamp(20px,3vw,42px);align-self:center;min-width:0;flex:1}
+.centre-offer-intro>img {width:42%;height:auto;aspect-ratio:3/2;object-fit:cover;object-position:center}
+#shop-main .centre-offer h2 {display:inline;color:inherit;font:normal clamp(24px,3vw,36px)/1.15 var(--centre-font,Georgia,serif);letter-spacing:-.025em;text-wrap:balance}
+#shop-main .centre-offer[data-featured] h2 {font-size:clamp(28px,4vw,46px)}
+.centre-offer p {margin-top:10px;max-width:65ch;line-height:1.6;white-space:pre-line}
+.centre-badge {display:inline-block;vertical-align:4px;margin:6px 0 0 12px;padding:5px 10px;font-size:12px;font-weight:600;
+  background:var(--centre-badge,var(--plum));color:var(--centre-badgeText,white);border-radius:var(--centre-buttonRadius,5px);max-width:100%}
+.centre-offer .centre-countdown {display:flex;margin-top:14px}
+.centre-offer .centre-rule {font-size:14px}
+.centre-offer summary {cursor:pointer;min-height:44px;padding-top:12px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.centre-offer details p {font-size:14px;margin-top:0}
+.centre-offer .shop-link {margin:18px 0 0}
+.centre-offers[data-compact] .centre-offer-intro>div {padding:16px 22px;font-size:14px}
+#shop-main .centre-offers[data-compact] h2 {font-size:22px}
+.centre-offers[data-compact] .centre-offer-intro>img {width:22%;max-height:180px}
+.centre-carousel {padding:0 clamp(18px,3vw,42px) clamp(18px,3vw,42px)}
+.centre-carousel ul {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(192px,calc((100% - 48px)/4));gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin}
+.centre-carousel ul:has(>li:only-child) {grid-auto-columns:100%}
+@media(min-width:761px) {
+  .centre-carousel ul:has(>li:nth-child(2):last-child) {grid-auto-columns:calc((100% - 16px)/2)}
+  .centre-carousel ul:has(>li:nth-child(3):last-child) {grid-auto-columns:calc((100% - 32px)/3)}
+  .centre-offer:has(li:only-child):not(:has(.centre-offer-intro>img)) {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,40%);align-items:center}
+  .centre-offer:not(:has(.centre-offer-intro>img)) .centre-carousel:has(li:only-child) {padding-top:clamp(18px,3vw,42px)}
+}
+.centre-carousel li {background:var(--centre-card,white);color:var(--ink);border-radius:var(--centre-cardRadius,10px);scroll-snap-align:start}
+.centre-carousel a {display:flex;height:100%;flex-direction:column;gap:7px;padding:16px;font-size:14px}
+.centre-carousel a:hover strong {text-decoration:underline;text-underline-offset:4px}
+.centre-carousel img {width:100%;max-height:200px;aspect-ratio:1;height:auto;object-fit:contain}
+.centre-carousel strong {margin-bottom:auto}
+.centre-prices {font-variant-numeric:tabular-nums;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}
+.centre-prices del {color:var(--centre-price,var(--ink));font-size:13px}
+.centre-prices b,.centre-saving {color:var(--centre-salePrice,var(--berry))}
+.centre-saving {font-size:13px;font-weight:500}
+.centre-paging {display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px}
+.centre-paging button {border:1px solid currentColor;border-radius:50%}
+.centre-paging button:disabled {opacity:.4;cursor:default}
+@media (prefers-reduced-motion:no-preference) {
+  .centre-carousel ul {scroll-behavior:smooth}
+  .centre-message[data-style=fade] {animation:centre-fade .4s ease-out}
+  .centre-message[data-style=slide] {animation:centre-slide .4s ease-out}
+  .centre-message[data-style=ticker] .centre-message-text {animation:centre-scroll 16s linear infinite}
+  .centre-notice[data-paused] .centre-message-text {animation-play-state:paused}
+}
+@keyframes centre-fade {from {opacity:0}}
+@keyframes centre-slide {from {opacity:0;transform:translateY(12px)}}
+@keyframes centre-scroll {0%,15% {transform:translateX(0)} 55% {transform:translateX(-110%);opacity:1} 56% {opacity:0} 57% {transform:translateX(110%);opacity:0} 58% {opacity:1} 100% {transform:translateX(0)}}
+@media(min-width:761px) {
+  .centre-notice[data-viewport=mobile], .centre-empty[data-mobile-only]:not([hidden]) {display:none}
+}
+@media(max-width:760px) {
+  .centre-notice[data-viewport=desktop], .centre-offer[data-desktop], .centre-offers:not(:has(.centre-offer:not([data-desktop]))) {display:none}
+  .wordmark[data-custom] {filter:none;object-fit:contain;max-height:50px}
+  .centre-notice {font-size:13px}
+  .centre-message {padding-inline:0;gap:0 8px}
+  .centre-offer-intro {flex-direction:column-reverse}
+  .centre-offer-intro>div {width:100%}
+  .centre-offer-intro>img, .centre-offers[data-compact] .centre-offer-intro>img {width:100%;max-height:240px}
+  .centre-carousel ul {grid-auto-columns:min(78%,220px);gap:12px}
+}
+@media(min-width:1151px) and (max-width:1300px) {
+  .bar:has(.top-links a[href$="/offers"]) .shop-actions .search-trigger {background:none;justify-content:center;padding:0;margin:0}
+  .bar:has(.top-links a[href$="/offers"]) .search-trigger span {display:none}
+}

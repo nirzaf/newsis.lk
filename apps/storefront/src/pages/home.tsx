@@ -1,186 +1,117 @@
-import { ArrowRight, ChevronLeft, ChevronRight } from "@medusajs/icons"
 import { useLoaderData } from "@tanstack/react-router"
-import { useEffect, useRef, useState } from "react"
-import ProductCard from "@/components/product-card"
-import { department } from "@/lib/utils/catalog"
+import type { ReactNode } from "react"
+import Campaign from "@/components/centre-home/campaign"
+import Editorial from "@/components/centre-home/editorial"
+import { Categories, Collections, Featured, Gallery, Products } from "@/components/centre-home/shelves"
+import { destination, mobileQuery, useMedia, visible } from "@/components/centre-home/model"
+import Offers from "@/components/centre-offers"
+import { useCentre } from "@/lib/centre/context"
+import { placedOffers } from "@/lib/centre/presentation"
+import { colour } from "@/lib/centre/snapshot"
+import type { Content, Section } from "@/lib/centre/types"
 import { useCategories } from "@/lib/hooks/use-categories"
-import { useFestive } from "@/lib/hooks/use-festive"
-import { homeProductsQuery, useProducts } from "@/lib/hooks/use-products"
-
-const campaigns = [
-  ["rose", "Rose", "Hair Tonic", "rose-tonic"],
-  ["earth", "Earth", "Shaving Gel", "shaving-gel-earth"],
-]
-const categoryPhotos = new Set(["hair", "skin", "shave", "wellness"])
-
-function Campaign({ root }: { root: string }) {
-  const [slide, setSlide] = useState(0)
-  const festive = useFestive()
-  const video = useRef<HTMLVideoElement>(null)
-  const [paused, setPaused] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const manualPause = useRef(false)
-  useEffect(() => {
-    const player = video.current
-    if (!player) return
-    const mobile = matchMedia("(max-width: 760px)")
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)")
-    function update() {
-      if (!player) return
-      setFailed(false)
-      setPaused(true)
-      player.muted = true
-      player.src = mobile.matches ? "/hero/rose-mobile.mp4" : "/hero/rose-desktop.mp4"
-      if (!manualPause.current && !reduced.matches) {
-        void player.play().catch(() => setPaused(player.paused))
-      }
-    }
-    update()
-    mobile.addEventListener("change", update)
-    reduced.addEventListener("change", update)
-    return () => {
-      mobile.removeEventListener("change", update)
-      reduced.removeEventListener("change", update)
-      player.pause()
-    }
-  }, [slide])
-  const start = useRef({ x: 0, y: 0 })
-  const [photo, name, type, handle] = campaigns[slide]
-  function move(direction: number) {
-    setSlide(i => (i + direction + campaigns.length) % campaigns.length)
-  }
-  return <section aria-label="Featured products" className="campaign" data-slide={photo} aria-roledescription="carousel"
-    onKeyDown={event => {
-      if (event.key === "ArrowRight") move(1)
-      if (event.key === "ArrowLeft") move(-1)
-    }}
-    onTouchStart={e => {
-      const touch = e.touches[0]
-      start.current = { x: touch.clientX, y: touch.clientY }
-    }}
-    onTouchEnd={e => {
-      const touch = e.changedTouches[0]
-      const delta = start.current.x - touch.clientX
-      if (Math.abs(delta) > Math.max(45, Math.abs(start.current.y - touch.clientY))) move(Math.sign(delta))
-    }}>
-    <a href={root + "/products/" + handle} aria-live="polite">
-      {photo === "rose" ? <>
-        <picture>
-          <source media="(max-width: 760px)" srcSet="/hero/rose-mobile.jpg"/>
-          <img src="/hero/rose-desktop.jpg" alt="" fetchPriority="high"/>
-        </picture>
-        <video ref={video} muted loop playsInline preload="none" aria-hidden="true"
-          onPlaying={() => setPaused(false)} onPause={() => setPaused(true)}
-          onError={() => setFailed(true)} hidden={failed}/>
-      </> : <img src="/images/earth.jpg" alt="" fetchPriority="high"/>}
-      {festive && <div className="festive-sky" aria-hidden="true"/>}
-      <div className="campaign-copy">
-        <p>{festive === "christmas" ? "Merry Christmas" : festive === "newyear" ? "Happy New Year 2027" : photo === "rose" ? "The hair care collection" : "The shaving collection"}</p>
-        <h1><em>{name}</em> {type}</h1>
-        <div>{photo === "rose" ? "A fragrant rose tonic for your daily scalp massage." : "A clear gel for a smooth, precise shave."}</div>
-        <span>Shop now <ArrowRight aria-hidden/></span>
-      </div>
-    </a>
-    {photo === "rose" && !failed && <button type="button" className="hero-motion"
-      aria-label={paused ? "Play animation" : "Pause animation"}
-      onClick={() => {
-        const player = video.current
-        if (!player) return
-        manualPause.current = !player.paused
-        if (player.paused) void player.play().catch(() => setPaused(true))
-        else player.pause()
-      }}>
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d={paused ? "M7 4v16l13-8z" : "M6 4h4v16H6zm8 0h4v16h-4z"}/>
-      </svg>
-    </button>}
-    <button className="prev" aria-label="Previous campaign" onClick={() => move(-1)}><ChevronLeft/></button>
-    <button className="next" aria-label="Next campaign" onClick={() => move(1)}><ChevronRight/></button>
-    <div className="dots">{campaigns.map(([key, label], i) =>
-      <button key={key} aria-label={label} aria-pressed={i === slide} onClick={() => setSlide(i)}/>
-    )}</div>
-  </section>
-}
-
-function Favourites({ root, regionId }: { root: string; regionId?: string }) {
-  const { data, isLoading, isError, refetch, isFetching } = useProducts(homeProductsQuery(regionId))
-  const products = data?.pages.flatMap(page => page.products) ?? []
-  const rail = useRef<HTMLDivElement>(null)
-  const [edges, setEdges] = useState({ start: true, end: true })
-  useEffect(() => {
-    const el = rail.current
-    if (!el) return
-    function update() {
-      if (!el) return
-      const start = el.scrollLeft <= 1
-      const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1
-      setEdges(prev => prev.start === start && prev.end === end ? prev : { start, end })
-    }
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    el.addEventListener("scroll", update)
-    return () => {
-      observer.disconnect()
-      el.removeEventListener("scroll", update)
-    }
-  }, [products.length])
-
-  function scroll(direction: number) {
-    const el = rail.current
-    if (el) el.scrollBy({ left: direction * (el.clientWidth + parseFloat(getComputedStyle(el).columnGap)) })
-  }
-
-  return <section aria-labelledby="daily-title">
-    <div className="shelf-title">
-      <h2 id="daily-title">Daily favourites</h2>
-      {!(edges.start && edges.end) && <div>
-        <button aria-label="Previous products" disabled={edges.start} onClick={() => scroll(-1)}><ChevronLeft/></button>
-        <button aria-label="Next products" disabled={edges.end} onClick={() => scroll(1)}><ChevronRight/></button>
-      </div>}
-    </div>
-    {products.length ? <div className="rail" ref={rail}>
-      {products.map(product => <ProductCard key={product.id} product={product} quickAdd/>)}
-    </div> : <div className="catalog-message" role="status">
-      {isLoading ? "Loading products…" : isError ? <>We couldn’t load these products.
-        <button disabled={isFetching} onClick={() => refetch()}>Try again</button>
-      </> : "No featured products available."}
-    </div>}
-    <a className="shop-link" href={root + "/store"}>View all products <ArrowRight aria-hidden/></a>
-  </section>
-}
+import { useProducts } from "@/lib/hooks/use-products"
+import "@/styles/centre-home.css"
 
 export default function Home() {
   const { countryCode, region } = useLoaderData({ from: "/$countryCode/" })
   const root = "/" + countryCode
-  const { data, isLoading } = useCategories()
-  const categories = data?.filter(c => !c.parent_category_id)
-  const featured = categories?.filter(c => c.handle === "hair" || c.handle === "skin")
+  const { document } = useCentre()
+  const mobile = useMedia(mobileQuery)
+  const sections = visible(document.sections, !!mobile)
+  const slides = visible(document.heroes, !!mobile)
+  const { data: categories = [], isLoading: loading } = useCategories()
+  const seasonal = document.seasonalEnabled && document.seasonals.find(item => item.productIds?.length)
+  const motion = document.themes[0]?.motion !== false
+
+  // Resolve targets without an explicit path in a single catalogue request.
+  const targets = [...slides, ...sections.filter(item =>
+    ["image", "tips", "video", "testimonials", "gallery"].includes(item.kind))]
+  const ids = Array.from(new Set(targets.flatMap(item => item.href ? [] : item.productIds?.slice(0, 1) ?? [])))
+  const { data } = useProducts({
+    region_id: ids.length ? region?.id : undefined,
+    query_params: { id: ids, limit: ids.length, fields: "id,handle" },
+  })
+  function link(item: Content) {
+    if (item.href) return destination(item.href, root)
+    const product = data?.pages[0].products.find(p => p.id === item.productIds?.[0])
+    if (product?.handle) return root + "/products/" + encodeURIComponent(product.handle)
+    const category = categories.find(c => c.id === item.categoryIds?.[0])
+    if (category?.handle) return root + "/categories/" + encodeURIComponent(category.handle)
+  }
+
+  function block(section: Section) {
+    const props = { section, root, href: destination(section.href, root) }
+    switch (section.kind) {
+      case "categories":
+        return <Categories key={section.id} {...props} categories={categories} loading={loading}/>
+      case "featured":
+        if (section.productIds?.length) return <Products key={section.id} {...props} regionId={region?.id}/>
+        return <Featured key={section.id} {...props} categories={categories} loading={loading}/>
+      case "collections":
+        if (section.productIds?.length) return <Products key={section.id} {...props} regionId={region?.id}/>
+        if (section.categoryIds?.length) return <Featured key={section.id} {...props} categories={categories} loading={loading}/>
+        return <Collections key={section.id} {...props}/>
+      case "bestsellers":
+        // There is no public sales ranking. Only show an editor's explicit selection.
+        return section.productIds?.length ? <Products key={section.id} {...props} regionId={region?.id}/> : null
+      case "new":
+      case "favourites": {
+        const curated = section.kind === "favourites" && !section.productIds?.length && !section.categoryIds?.length && seasonal
+        return <Products key={section.id} {...props} regionId={region?.id}
+          section={curated ? { ...section, productIds: curated.productIds } : section}/>
+      }
+      case "offers":
+      case "flash": {
+        const flash = section.kind === "flash"
+        if (!placedOffers(visible(document.offers, !!mobile), { location: "home", flash }).length) return null
+        return <section key={section.id} className="centre-home-offers" data-mobile={section.mobile}
+          data-layout={section.layout}
+          style={{ backgroundColor: colour(section.background), color: colour(section.color) }}>
+          <h2 style={{ color: colour(section.color) }}>{section.title}</h2>
+          {section.subtitle && <p>{section.subtitle}</p>}
+          {section.description && <p>{section.description}</p>}
+          <Offers location="home" flash={flash}/>
+          {props.href && section.cta && <a className="shop-link" href={props.href}>{section.cta}</a>}
+        </section>
+      }
+      case "gallery":
+        return <Gallery key={section.id} {...props} href={link(section)}/>
+      case "tips":
+      case "image":
+      case "video":
+      case "testimonials":
+      case "newsletter":
+        return <Editorial key={section.id} {...props} href={link(section)}/>
+      default: return null
+    }
+  }
+
+  // A hero is full bleed wherever it is placed. Keep adjacent shop sections
+  // together so the original vertical margins and width are unchanged.
+  const rows: ReactNode[] = []
+  let group: ReactNode[] = []
+  let hasHero = false
+  function flush() {
+    if (group.length) rows.push(<div className="shop-width" key={"shop:" + rows.length}>{group}</div>)
+    group = []
+  }
+  for (const section of sections) {
+    if (section.kind === "hero") {
+      const campaign = slides.slice(0, section.limit)
+      if (!campaign.length) continue
+      flush()
+      rows.push(<Campaign key={section.id} slides={campaign} section={section}
+        mobile={mobile} motion={motion} link={link} priority={!rows.length} primary={!hasHero}/>)
+      hasHero = true
+    } else {
+      const content = block(section)
+      if (content) group.push(content)
+    }
+  }
+  flush()
   return <div className="boutique">
-    <Campaign root={root}/>
-    <div className="shop-width">
-      <div className="category-title"><h2>Shop by category</h2>
-        <a href={root + "/store"}>All products <ArrowRight aria-hidden/></a>
-      </div>
-      <nav className="directory" aria-label="Shop by category">
-        {!isLoading && !categories?.length && <a href={root + "/store"}>Shop all <ChevronRight aria-hidden/></a>}
-        {categories?.map(({ id, handle, name }) =>
-          <a key={id} href={root + "/categories/" + handle}>
-            {categoryPhotos.has(handle) && <img src={"/images/categories/" + handle + ".jpg"} alt="" width={320} height={320}/>}
-            <span>{department(name)} <ArrowRight aria-hidden/></span>
-          </a>
-        )}
-      </nav>
-      <Favourites root={root} regionId={region?.id}/>
-      {!!featured?.length && <section className="collections" aria-label="Featured collections">
-        {featured.map(({ handle, name }) => <a key={handle} href={root + "/categories/" + handle} data-category={handle}>
-          <div><em>Discover</em><h2>{name} Care</h2><span>Shop now <ArrowRight aria-hidden/></span></div>
-          <img src={"/images/" + handle + ".jpg"} alt="" loading="lazy"/>
-        </a>)}
-      </section>}
-      <section className="editorial">
-        <img src="/images/range.jpg" alt="Newsis personal care range" loading="lazy"/>
-        <div><em>The Newsis Journal</em><h2>Everyday grooming</h2><p>From a closer shave to caring for your hair, explore our step-by-step guides.</p><a className="shop-link" href={root + "/blog"}>Read the guides</a></div>
-      </section>
-    </div>
+    {!hasHero && <h1 className="sr-only">Newsis</h1>}
+    {rows}
   </div>
 }

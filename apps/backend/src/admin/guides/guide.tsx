@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { Button, Container, Input, Text } from "@medusajs/ui"
 import { ArrowUpRightMini, CheckCircle, ChevronRight, MagnifyingGlass } from "@medusajs/icons"
-import { filterLessons, lessons, sections, type Area, type Lesson } from "./catalog"
+import { filterLessons, lessons, sections, storefrontLessons, type Area, type Lesson } from "./catalog"
 import "./guide.css"
 import "./icons.css"
 
@@ -10,16 +10,16 @@ function Tile({ path }: { path: string }) {
   return <span aria-hidden className="qt-tile" data-to={path}/>
 }
 
-const storageKey = "qts.guide.read.v1"
-function readProgress(): string[] {
+function readProgress(storageKey: string, items: Lesson[]): string[] {
   try {
     const keys = JSON.parse(localStorage.getItem(storageKey) || "[]")
-    return lessons.filter(l => Array.isArray(keys) && keys.includes(l.key)).map(l => l.key)
+    return items.filter(l => Array.isArray(keys) && keys.includes(l.key)).map(l => l.key)
   } catch { return [] }
 }
 
-function useProgress() {
-  const [read, setRead] = useState(readProgress)
+function useProgress(items = lessons) {
+  const storageKey = items === storefrontLessons ? "qts.guide.storefront.read.v1" : "qts.guide.read.v1"
+  const [read, setRead] = useState(() => readProgress(storageKey, items))
   function toggle(key: string) {
     const next = read.includes(key) ? read.filter(k => k !== key) : [...read, key]
     setRead(next)
@@ -75,7 +75,8 @@ function Walkthrough({ item, progress, inline }: { item: Lesson; progress: Progr
   const read = progress.read.includes(item.key)
   const erp = item.control.startsWith("ERPNext") || item.control === "QTS Sync Record"
   const destination = item.area.path.startsWith("/settings/") ? "Settings → " + item.area.name : item.area.name
-  const start = erp ? "Start in ERPNext. Search for “" + item.control.split(" · ").at(-1) + "”." :
+  const start = item.area.name === "Storefront" ? "Open Storefront → " + item.control + ". On a phone, use the Storefront area menu." :
+    erp ? "Start in ERPNext. Search for “" + item.control.split(" · ").at(-1) + "”." :
     "Open " + destination + ". Choose the relevant record if needed. Look for “" + item.control + "” or the section menu."
   const labels = ["Find it", "What to do", "Check"]
   return <section className="qt-lesson" aria-label={item.title}>
@@ -105,7 +106,7 @@ function Walkthrough({ item, progress, inline }: { item: Lesson; progress: Progr
           {read ? "Mark unread" : "Mark as read"}</Button>}
     </div>
     {!inline && <div className="qt-footer">
-      <Link to={item.area.path}>Open {item.area.name} <ArrowUpRightMini/></Link>
+      <Link to={item.area.path}>Open {item.area.name === "Storefront" ? item.control : item.area.name} <ArrowUpRightMini/></Link>
       <small>Guide only · No store changes</small>
     </div>}
   </section>
@@ -124,7 +125,7 @@ function LessonList({ items, current, select, read }: {
   }, [current])
   return <div ref={list} className="qt-list" aria-label="Tasks">
     {items.map(i => <button key={i.key} type="button" aria-pressed={current === i} onClick={() => select(i)}>
-      <div><small>{i.area.name}</small><Text size="small" leading="compact" weight="plus">{i.title}</Text></div>
+      <div><small>{i.area.name === "Storefront" ? i.control : i.area.name}</small><Text size="small" leading="compact" weight="plus">{i.title}</Text></div>
       {read.includes(i.key) ? <CheckCircle aria-label="Read" className="qt-read"/> : <ChevronRight/>}
     </button>)}
   </div>
@@ -157,13 +158,23 @@ export function ContextGuide({ area }: { area: Area }) {
 
 const docs = "https://github.com/nirzaf/newsis.lk/blob/main/docs/release-notes"
 
+const storefrontSections = Array.from(new Set(storefrontLessons.map(item => item.area.section)))
+
 export function GuideLibrary() {
+  const [params] = useSearchParams()
+  const storefront = params.get("book") === "storefront"
+  return <Library key={storefront ? "storefront" : "commerce"} storefront={storefront}/>
+}
+
+function Library({ storefront }: { storefront: boolean }) {
+  const items = storefront ? storefrontLessons : lessons
+  const topics = storefront ? storefrontSections : sections
   const [params,setParams] = useSearchParams()
   const [query,setQuery] = useState("")
   const [section,setSection] = useState("")
-  const progress = useProgress()
+  const progress = useProgress(items)
   const [status,setStatus] = useState("All")
-  const results = filterLessons(query,section).filter(lesson =>
+  const results = filterLessons(query,section,undefined,items).filter(lesson =>
     status === "All" || progress.read.includes(lesson.key) === (status === "Read")
   )
   const search = useRef<HTMLInputElement>(null)
@@ -183,13 +194,18 @@ export function GuideLibrary() {
     <div className="qt-hero">
       <div>
         <div className="qt-brand"><Tile path="/guides"/> QTS Commerce</div>
-        <h1>Commerce guides</h1>
-        <Text size="small" leading="compact">{lessons.length} step-by-step walkthroughs for your store.</Text>
-        <div className="qt-progress"><progress value={progress.read.length} max={lessons.length} aria-label="Reading progress"/>{progress.read.length} read on this device</div>
+        <h1>{storefront ? "Storefront guide" : "Commerce guides"}</h1>
+        <Text size="small" leading="compact">{items.length} step-by-step walkthroughs for your store.</Text>
+        <div className="qt-progress"><progress value={progress.read.length} max={items.length} aria-label="Reading progress"/>{progress.read.length} read on this device</div>
       </div>
       <Parcel/>
     </div>
-    <nav className="qt-release" aria-label="Release Notes">
+    <nav className="qt-release" aria-label="Guides and release notes">
+      <Link to={storefront ? "/guides" : "/guides?book=storefront"}>
+        {storefront ? "Commerce guides" : "Storefront guide"} <ChevronRight/>
+      </Link>
+      {storefront && <a className="qt-manual" href="https://github.com/nirzaf/newsis.lk/blob/main/docs/storefront-centre.md"
+        target="_blank" rel="noopener noreferrer">Illustrated guide <ArrowUpRightMini/></a>}
       <a href={docs + "/README.md"} target="_blank" rel="noopener noreferrer">Release Notes <ArrowUpRightMini/></a>
       <a className="qt-manual" href={docs + "/user-guide/README.md"} target="_blank" rel="noopener noreferrer">User Guide <ArrowUpRightMini/></a>
       <a href={docs + "/user-guide/feature-index.md"} target="_blank" rel="noopener noreferrer">Feature index <ArrowUpRightMini/></a>
@@ -206,9 +222,9 @@ export function GuideLibrary() {
         </div>
       </div>
       <div className="qt-filters" role="group" aria-label="Guide topics">
-        {["",...sections].map(s => <button key={s} type="button" aria-pressed={section===s}
+        {["",...topics].map(s => <button key={s} type="button" aria-pressed={section===s}
           onClick={() => setSection(s)}>
-          <Tile path={lessons.find(l => l.area.section === s)?.area.path || "/guides"}/>
+          <Tile path={items.find(l => l.area.section === s)?.area.path || "/guides"}/>
           {s || "All guides"}</button>)}
       </div>
     </div>

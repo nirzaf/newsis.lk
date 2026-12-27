@@ -1,0 +1,187 @@
+.nc-root {
+  --nc-plum: #522044;
+  --nc-soft: #faf4f8;
+  --nc-edge: var(--border-base);
+  color: var(--fg-base);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container: centre / inline-size;
+}
+.dark .nc-root { --nc-plum: #fac6e6; --nc-soft: #412738; color-scheme: dark }
+.nc-root :where(a, button, summary, label[for]) { cursor: pointer }
+.nc-root :where(button:disabled, [data-disabled]) { cursor: default }
+.nc-root :where(a, button, summary, input[type=color]):focus-visible {
+  outline: 2px solid var(--border-interactive);
+  outline-offset: 2px;
+}
+.nc-root :where(fieldset, input, textarea, img, video, select) { min-width: 0; max-width: 100% }
+.nc-root :where(fieldset) { margin: 0; padding: 0; border: 0 }
+.nc-root :where(h1, h2, h3) { letter-spacing: -.025em; font-weight: 600 }
+.nc-root :where(h1) { font-size: 20px; line-height: 1.3 }
+.nc-root :where(h2) { font-size: 17px; line-height: 1.45 }
+.nc-root :where(summary) { font-weight: 500; padding-block: 6px }
+.nc-root :where(summary)::marker { color: var(--fg-subtle) }
+.nc-root :where(pre) {
+  font-size: 12px;
+  padding: 12px;
+  white-space: pre-wrap;
+  border: 1px solid var(--nc-edge);
+  border-radius: 6px;
+  max-height: 280px;
+  overflow: auto;
+  background: var(--bg-base);
+}
+.nc-root ::selection { background: var(--nc-plum); color: var(--nc-soft) }
+.nc-root .nc-row, .nc-between, .nc-chip, .nc-nav a, .nc-tabs, .nc-devices, .nc-emblem, .nc-thumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nc-root .nc-row, .nc-between, .nc-tabs, .nc-devices { flex-wrap: wrap }
+.nc-between { justify-content: space-between; gap: 12px }
+.nc-stack, .nc-field, .nc-empty, .nc-live { display: flex; flex-direction: column; min-width: 0; gap: 16px }
+.nc-field { gap: 6px }
+.nc-root .nc-end { align-items: end }
+.nc-end .nc-field { flex: 1 1 196px; max-width: 275px }
+.nc-pair, .nc-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; min-width: 0 }
+.nc-pair > *, .nc-between > *, .nc-row > * { min-width: 0 }
+.nc-row > button.nc-chip { max-width: 100%; white-space: normal }
+.nc-toggle { min-height: 32px }
+.nc-toggle > button { flex: none }
+.nc-toggle > .nc-row { flex: 1 }
+.nc-pad { padding: 24px }
+.nc-panel { padding: 16px; background: var(--bg-subtle); border-radius: 9px }
+.nc-divider { height: 1px; background: var(--nc-edge) }
+.nc-empty { align-items: center; justify-content: center; padding: 36px 12px; color: var(--fg-subtle); text-align: center }
+.nc-loading > div { height: 42px; background: var(--bg-subtle); border-radius: 8px }
+.nc-root.nc-centre { padding: 0; overflow: hidden; min-width: 0 }
+.nc-head { padding: 18px 24px; border-bottom: 1px solid var(--nc-edge) }
+.nc-head > .nc-row:first-child { gap: 12px }
+.nc-emblem { justify-content: center; width: 42px; height: 42px; background: var(--nc-plum); color: var(--nc-soft); border-radius: 12px }
+.nc-emblem svg { width: 23px; height: 23px }
+.nc-layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 535px }
+.nc-nav { padding: 18px 10px; border-right: 1px solid var(--nc-edge) }
+.nc-nav a { gap: 10px; padding: 10px; border-radius: 7px; font-weight: 500; color: var(--fg-subtle); line-height: 1.35 }
+.nc-nav a + a { margin-top: 2px }
+.nc-nav a:nth-child(2), .nc-nav a:nth-child(6), .nc-nav a:nth-child(10) { margin-top: 12px }
+.nc-nav a svg, .nc-campaign > svg, .nc-chip svg { flex: none }
+.nc-nav a:hover, .nc-campaign:hover, .nc-record:hover, .nc-chip:hover { background: var(--bg-base-hover); color: var(--fg-base) }
+.nc-nav [aria-current=page], .nc-nav [aria-current=page]:hover { color: var(--nc-plum); background: var(--nc-soft); font-weight: 600 }
+.nc-main { padding: 24px; gap: 20px; container: content / inline-size }
+.nc-mobile { display: none }
+.nc-main > .nc-between:first-child > div { flex: 1 1 240px }
+.nc-main h2 { margin-bottom: 4px }
+.nc-tools { grid-template-columns: minmax(0, 1fr) minmax(120px, 28%); align-items: end }
+.nc-tools .nc-field > .nc-row { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
+.nc-tabs { border-bottom: 1px solid var(--nc-edge); gap: 4px 18px }
+.nc-tabs button { padding: 7px 0; border-bottom: 2px solid transparent; font-weight: 500; color: var(--fg-subtle) }
+.nc-tabs button[aria-pressed=true] { color: var(--nc-plum); border-color: currentColor }
+.nc-tabs button span { margin-left: 4px; font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--bg-subtle) }
+.nc-tabs button[aria-pressed=true] span { background: var(--nc-soft) }
+.nc-campaign, .nc-record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  padding: 14px 4px;
+}
+.nc-campaign + .nc-campaign, .nc-record + .nc-record, .nc-history { border-top: 1px solid var(--nc-edge) }
+.nc-campaign { padding: 12px 8px }
+.nc-campaign > svg, .nc-dates { color: var(--fg-subtle) }
+.nc-dates { font-size: 12px }
+.nc-history { padding-top: 16px }
+.nc-thumb {
+  width: 74px;
+  height: 46px;
+  flex: none;
+  gap: 0;
+  object-fit: cover;
+  object-position: 67% center;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  color: var(--fg-subtle);
+  justify-content: center;
+}
+.nc-campaign .nc-thumb { width: 122px; height: 66px }
+.nc-thumb span { height: 100%; flex: 1 }
+.nc-subject { flex: 1; min-width: 0 }
+.nc-subject > :first-child { margin-bottom: 3px }
+.nc-name { font-weight: 550; text-align: left }
+.nc-name:hover, .nc-tabs button:hover { text-decoration: underline; text-underline-offset: 3px }
+.nc-grip { touch-action: none; user-select: none; color: var(--fg-subtle); padding: 10px 3px; cursor: grab !important }
+.nc-record[data-drop=true] { background: var(--nc-soft); outline: 1px dashed var(--nc-plum); border-radius: 8px }
+.nc-chip { border: 1px solid var(--nc-edge); border-radius: 6px; font-size: 12px; padding: 4px 6px; text-align: left }
+.nc-selection, .nc-wide { margin-inline: auto; max-width: 760px; padding: 28px 24px 48px }
+.nc-wide { max-width: 1220px }
+.nc-selection > p:first-child, .nc-wide > p:first-child { margin-bottom: 20px }
+.nc-editor, .nc-split { container: editor / inline-size }
+.nc-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start }
+.nc-live { position: sticky; top: 16px; gap: 8px }
+.nc-block { border-top: 1px solid var(--nc-edge) }
+.nc-block > summary { font-weight: 550; font-size: 14px; padding: 13px 0 3px }
+.nc-block > summary:hover { color: var(--nc-plum) }
+.nc-block[open] > summary { margin-bottom: 12px }
+.nc-block .nc-pair label.nc-row { min-height: 30px }
+.nc-colour { display: grid; gap: 6px; grid-template-columns: 32px minmax(0, 1fr) 28px; align-items: center }
+.nc-colour input[type=color] { appearance: none; padding: 1px; border: 1px solid var(--border-strong); width: 32px; height: 32px; cursor: pointer; border-radius: 7px }
+.nc-colour input::-webkit-color-swatch-wrapper { padding: 0 }
+.nc-colour input::-webkit-color-swatch { border: 0; border-radius: 5px }
+.nc-media { display: grid; align-items: center; gap: 14px; grid-template-columns: 35% minmax(0, 1fr) }
+.nc-media > :is(img, video, svg) { background: var(--bg-subtle); border-radius: 8px; width: 100%; height: 100px; object-fit: contain }
+.nc-media > svg { padding: 36px 12px; color: var(--fg-subtle); height: 96px }
+.nc-media > div > p { margin-bottom: 8px }
+.nc-actions { width: 100%; max-width: 1172px; margin: auto; gap: 8px }
+.nc-errors { max-height: 18vh; overflow: auto }
+.nc-devices { background: var(--bg-subtle); border-radius: 8px; padding: 3px; gap: 2px }
+.nc-devices button { padding: 5px 10px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--fg-subtle) }
+.nc-devices button[aria-pressed=true] { background: var(--bg-base); color: var(--fg-base); box-shadow: 0 1px 3px var(--border-strong) }
+.nc-canvas { min-width: 0; background: var(--bg-subtle); border-radius: 10px; padding: 14px }
+.nc-canvas > div { position: relative; min-height: 165px }
+.nc-screen { margin-inline: auto; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 10px var(--border-strong) }
+.nc-screen iframe { transform-origin: top left; max-width: none; border: 0; display: block }
+.nc-cover { position: absolute; inset: 0; background: var(--bg-subtle); display: flex; flex-direction: column; gap: 10px;
+  justify-content: center; align-items: center; text-align: center; overflow: auto; padding: 12px }
+@container centre (max-width: 810px) {
+  .nc-layout { display: block; min-height: 0 }
+  .nc-nav { display: none }
+  .nc-mobile { display: block; padding: 16px 20px 0 }
+  .nc-main { padding: 20px }
+  .nc-head { padding: 16px 20px }
+  .nc-split { grid-template-columns: minmax(0, 1fr); gap: 24px }
+  .nc-live { position: static }
+}
+@container content (max-width: 560px) {
+  .nc-record, .nc-campaign { flex-wrap: wrap; gap: 8px }
+  .nc-record .nc-thumb { width: 54px; height: 40px }
+  .nc-campaign .nc-thumb { width: 80px; height: 48px }
+  .nc-record .nc-subject { flex-basis: calc(100% - 110px) }
+  .nc-record .nc-buttons { margin-left: auto }
+  .nc-dates { width: 100%; order: 2 }
+  .nc-tools, .nc-pair { grid-template-columns: minmax(0, 1fr) }
+  .nc-tabs { gap: 4px 12px }
+}
+@container centre (max-width: 480px) {
+  .nc-head, .nc-main, .nc-pad { padding: 14px }
+  .nc-mobile { padding: 14px 14px 0 }
+  .nc-selection, .nc-wide { padding: 18px 14px 32px }
+  .nc-pair { grid-template-columns: minmax(0, 1fr) }
+  .nc-actions > .nc-between { gap: 6px }
+  .nc-root :is(input, textarea, select) { font-size: 16px }
+  .nc-root input { min-height: 40px }
+  .nc-root :where(button:not([role=switch],[role=checkbox]), summary) { min-height: 44px }
+  .nc-canvas { padding: 6px }
+  .nc-devices button { padding-inline: 7px }
+}
+@container editor (max-width: 442px) {
+  .nc-pair { grid-template-columns: minmax(0, 1fr) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nc-nav a, .nc-campaign, .nc-record { transition: background-color .15s ease-out, color .15s ease-out }
+  .nc-loading > div { animation: nc-pulse 1.6s ease-in-out infinite alternate }
+  @keyframes nc-pulse { to { background: var(--bg-base-pressed) } }
+}

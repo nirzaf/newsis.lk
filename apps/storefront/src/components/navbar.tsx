@@ -1,3 +1,7 @@
+import Announcements from "@/components/centre-announcements"
+import { Logo } from "@/components/centre-logo"
+import { useCentre } from "@/lib/centre/context"
+import { placedOffers } from "@/lib/centre/presentation"
 import { department } from "@/lib/utils/catalog"
 import { SignatureSeries } from "@/components/signature-series"
 import { AccountDropdown } from "@/components/account-dropdown"
@@ -16,6 +20,7 @@ export function Navbar() {
   const {data} = useCategories()
   const dialog = useRef<HTMLDialogElement>(null)
   const [panel,setPanel] = useState("")
+  const offers = placedOffers(useCentre().document.offers, { location: "offers" })
   const saved = useSaved()
   const festive = useFestive()
   useEffect(() => {
@@ -25,6 +30,7 @@ export function Navbar() {
     }
   },[panel])
   const links = [["Home", ""], ["About us", "/about"], ["Grooming tips", "/blog"], ["Gallery", "/gallery"], ["Contact", "/contact"]]
+  if (offers.length) links.splice(1, 0, ["Offers", "/offers"])
   const departments = [["All products", "/store", "All"], ...(data ?? []).filter(c => !c.parent_category_id)
     .map(c => [department(c.name), "/categories/" + c.handle, c.name])]
   const link = ([title, url, short]: string[]) => <a key={url} aria-label={title} aria-current={path === root + url ? "page" : undefined}
@@ -32,6 +38,7 @@ export function Navbar() {
   const active = new URLSearchParams(searchStr).get("type") || undefined
   return <>
     <a className="skip-shop" href="#shop-main">Skip to content</a>
+    <Announcements />
     <header className="mast">
     {festive && <div className="festive-lights" aria-hidden="true"/>}
     <div className="shop-width bar">
@@ -39,7 +46,7 @@ export function Navbar() {
         <button aria-label="Menu" onClick={()=>setPanel("Menu")}><BarsThree/></button>
         <button aria-label="Search" onClick={()=>setPanel("Search")}><MagnifyingGlass/></button>
       </div>
-      <a href={root} aria-label="Newsis home"><img className="wordmark" src="/images/wordmark.png" alt="Newsis"/></a>
+      <a href={root} aria-label="Newsis home"><Logo header /></a>
       <nav aria-label="Main" className="top-links">{links.map(link)}</nav>
       <div className="shop-actions">
         <button className="search-trigger" aria-label="Search" onClick={()=>setPanel("Search")}>

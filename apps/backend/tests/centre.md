@@ -1,0 +1,23 @@
+# Storefront Centre test procedure
+
+Run in `apps/backend` with the pinned pnpm dependencies, FFmpeg and ffprobe. Use a disposable PostgreSQL database called `isolated` at `127.0.0.1:55749` and a separate local Redis instance. Set `DATABASE_URL`, `REDIS_URL`, disposable `JWT_SECRET` and `COOKIE_SECRET` and no mail, ERP or telemetry variables. Never reuse live configuration.
+
+```sh
+export NEWSIS_CENTRE_LOCAL=1 NODE_ENV=development
+export NEWSIS_TEST_FIXTURE="$(mktemp -d)/roles.json"
+node_modules/.bin/medusa db:migrate
+node_modules/.bin/medusa exec ./tests/centre-fixture.cjs
+node_modules/.bin/medusa develop --host localhost --port 9000
+```
+
+Run the following from a second shell with the same fixture path. The tests save and publish in the disposable store, restore the original content, exercise concurrent writes and test a short-lived automatic campaign. Do not run them concurrently. The private fixture contains generated credentials. Never upload it.
+
+```sh
+node tests/centre-http.cjs "$NEWSIS_TEST_FIXTURE"
+node tests/centre-deals-http.cjs "$NEWSIS_TEST_FIXTURE"
+node -r ts-node/register/transpile-only --test tests/centre-deals.cjs tests/centre-media.cjs tests/centre-schedule.cjs src/admin/centre/admin.test.cjs
+```
+
+For a browser check, start the local Vite shop at `http://localhost:5194` with its local public key and the backend URL `http://localhost:9000`. Open `/app/storefront` in the disposable Admin. Follow the [illustrated guide](../../../docs/storefront-centre.md) using the built-in Rose video and Earth image. Verify a draft is absent in a separate tab before publication, check a timed theme and offer across both clock boundaries with the tab open, and verify media after a restart. Confirm keyboard navigation, reduced motion, dismissal and the cart drawer on small screens.
+
+The release integration suite separately tests stock and financial posting on private ERP fixtures in both posting modes.

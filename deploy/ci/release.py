@@ -70,9 +70,47 @@ def receipt(number, attempt, result):
     atomic(assets / f"newsis-release-{number}-{attempt}.txt", (result + "\n").encode())
 
 
+# The operator installs this controller separately. A checkout cannot create
+# this receipt or apply a migration. Recheck the actual database as well.
+CENTRE_SCHEMA = (
+    "apps/backend/src/modules/storefront/migrations/Migration20261227154120.ts",
+    "apps/backend/src/modules/storefront/migrations/.snapshot-storefront-centre.json",
+    "apps/backend/src/modules/centre-media/migrations/Migration20261227154240.ts",
+    "apps/backend/src/modules/centre-media/migrations/.snapshot-centre-media.json",
+)
+
+
+def centre_applied(src):
+    if src is None:
+        return False
+    for name in CENTRE_SCHEMA:
+        candidate = src / name
+        reviewed = ROOT / "verified-schema" / name
+        if any(not p.is_file() or p.resolve() != p.absolute() for p in (candidate, reviewed)):
+            return False
+        if reviewed.read_bytes() != candidate.read_bytes():
+            return False
+    return read(
+        "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
+        "-Atc", """SELECT count(distinct name) = 2
+            AND to_regclass('public.storefront_access') IS NOT NULL
+            AND to_regclass('public.storefront_revision') IS NOT NULL
+            AND to_regclass('public.centre_asset') IS NOT NULL
+            FROM mikro_orm_migrations WHERE name IN
+            ('Migration20261227154120','Migration20261227154240')"""
+    ) == "t"
+
+
 def components(files, src=None):
     selected = set()
+    files = tuple(files)
+    if any(name in CENTRE_SCHEMA for name in files):
+        if not centre_applied(src):
+            raise ValueError("Operator-managed Storefront Centre migration not verified")
+        selected.add("backend")
     for name in files:
+        if name in CENTRE_SCHEMA:
+            continue
         path = Path(name)
         # An operator must already have installed this exact proxy policy.
         # Never install a proxy change from the repository.

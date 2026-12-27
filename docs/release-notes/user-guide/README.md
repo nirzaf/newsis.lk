@@ -4,6 +4,8 @@
 
 **New starter?** Choose [your role](roles/README.md), [sign in](01-getting-started/README.md) and practise a [complete business scenario](21-end-to-end-workflows/README.md). Use [the alphabetical index](feature-index.md) to find a command, or [the glossary](glossary.md) to decode a term.
 
+**Managing the website?** Open the [Storefront Centre guide](../../storefront-centre.md) to prepare media, set up a promotion, preview it and publish.
+
 ## Which system should I use?
 
 | Task | Start here | What to verify |

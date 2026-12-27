@@ -1,5 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 ENV MEDUSA_DISABLE_TELEMETRY=true NODE_OPTIONS=--max-old-space-size=4096
 RUN corepack enable && corepack prepare pnpm@10.34.10 --activate
 COPY package.json .npmrc ./
