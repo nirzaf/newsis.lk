@@ -227,10 +227,42 @@ def restricted(user):
     )
 
 
+_LOOKUPS = frozenset(
+    {
+        "frappe.desk.search.search_link",
+        "frappe.desk.search.search_widget",
+        "erpnext.controllers.queries.party_query",
+        "frappe.desk.reportview.get",
+        "frappe.desk.reportview.get_list",
+        "frappe.desk.reportview.get_count",
+        "frappe.client.get_list",
+        "frappe.client.get_count",
+    }
+)
+
+
+def _desk_lookup():
+    # v1 sets cmd, whereas v2 dispatches directly from the RPC path.
+    request = getattr(frappe.local, "request", None)
+    if request and request.path.startswith("/api/v2/method/"):
+        return request.path.removeprefix("/api/v2/method/") in _LOOKUPS
+    return (frappe.form_dict or {}).get("cmd") in _LOOKUPS
+
+
 def conditions(user=None, doctype=None):
-    # Narrow existing native permissions only. Dedicated roles use curated RPCs.
-    if not restricted(user) or not frappe.db.has_column("Customer", CHANNEL):
+    # Hide retail identities in ordinary Desk lookups even for managers.
+    # Keep internal accounting queries and direct document permissions intact.
+    lookup = doctype in ("Customer", "Address", "Contact") and _desk_lookup()
+    if not lookup and not restricted(user):
         return ""
+    if not frappe.db.has_column("Customer", CHANNEL):
+        return ""
+    if doctype == "QTS Sync Record":
+        return "1=0"
+    return _outside_retail(doctype)
+
+
+def _outside_retail(doctype):
     customer = frappe.qb.DocType("Customer")
     buyers = (
         frappe.qb.from_(customer)
@@ -241,8 +273,6 @@ def conditions(user=None, doctype=None):
         )
     )
     table = frappe.qb.DocType(doctype)
-    if doctype == "QTS Sync Record":
-        return "1=0"
     if doctype == "Customer":
         return table.name.notin(buyers)
     if doctype in ("Address", "Contact"):
@@ -264,6 +294,31 @@ def conditions(user=None, doctype=None):
             | table.party.isnull()
         )
     return table.customer.notin(buyers)
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def global_search(text: str, start: int = 0, limit: int = 20, doctype: str = ""):
+    # The global index uses document access, not list query conditions. Filter
+    # only the matches Frappe has already authorized, preserving their ranking.
+    from frappe.utils.global_search import search
+
+    rows = search(text, start=start, limit=limit, doctype=doctype)
+    if not rows or not frappe.db.has_column("Customer", CHANNEL):
+        return rows
+    hidden = set()
+    for dt in (*DOCUMENTS, "Contact", "Address"):
+        names = {row.name for row in rows if row.doctype == dt}
+        if not names:
+            continue
+        table = frappe.qb.DocType(dt)
+        visible = (
+            frappe.qb.from_(table)
+            .select(table.name)
+            .where(table.name.isin(names) & _outside_retail(dt))
+            .run(pluck=True)
+        )
+        hidden.update((dt, name) for name in names.difference(visible))
+    return [row for row in rows if (row.doctype, row.name) not in hidden]
 
 
 def allowed(doc, user=None, **kwargs):

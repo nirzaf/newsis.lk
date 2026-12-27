@@ -37,3 +37,6 @@ for _dt in _channels:
 _private = (*_channels, "Contact", "Address", "QTS Sync Record")
 permission_query_conditions = {dt: "newsis_sidebar.retail.conditions" for dt in _private}
 has_permission = {dt: "newsis_sidebar.retail.allowed" for dt in _private}
+override_whitelisted_methods = {
+    "frappe.utils.global_search.search": "newsis_sidebar.retail.global_search",
+}

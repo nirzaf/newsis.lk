@@ -1,6 +1,8 @@
 # NEWSIS retail and wholesale
 
-In ERPNext open Selling, Accounts or Stock and choose **Website Retail**. Staff on the portal can also open the page from their assigned workspaces. Use **Wholesale & Distribution** for the existing trade customer lists and balances. Standard native lists for authorized managers remain consolidated. Search for a page by name if it is absent from a personalized sidebar.
+In ERPNext open Selling, Accounts or Stock and choose **Website Retail**. Staff on the portal can also open the page from their assigned workspaces. Use **Wholesale & Distribution** for the existing trade customer lists and balances. Search for a page by name if it is absent from a personalized sidebar.
+
+Find online buyers in **Website Retail → Customers** with an authorized role. The ordinary Customer list, Customer and Party pickers, and Desk global search exclude website buyers even for administrators. The same separation covers their linked contacts and addresses. Global search also omits website vouchers that could reveal a buyer. Authorized users can still open records directly, and native accounting reports retain their existing permissions and balances.
 
 ## Access and daily work
 

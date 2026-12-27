@@ -1,6 +1,9 @@
 """Run on a disposable seeded sales-test.local with commerce and retail setup installed."""
 
+from unittest.mock import patch
+
 import frappe
+from frappe.desk.search import search_link, search_widget
 from frappe.tests.classes.context_managers import set_user
 
 from newsis_sidebar import (
@@ -10,6 +13,59 @@ from newsis_sidebar import (
     retail_finance,
     retail_reports,
 )
+
+
+def check_search(buyer, order):
+    """Privileged users find website profiles only in the dedicated search."""
+    shop = frappe.db.get_value("Customer", {"customer_name": "Training Shop 1"})
+    assert shop
+    linked = frappe.get_all(
+        "Dynamic Link",
+        filters={
+            "link_doctype": "Customer",
+            "link_name": buyer.name,
+            "parenttype": ["in", ["Address", "Contact"]],
+        },
+        fields=["parenttype", "parent"],
+    )
+    assert {link.parenttype for link in linked} == {"Address", "Contact"}
+    with patch.dict(frappe.form_dict, cmd="frappe.desk.search.search_link"):
+        for query in (None, "erpnext.controllers.queries.party_query"):
+            assert not search_link("Customer", buyer.name, query=query)
+            assert shop in {
+                r["value"] for r in search_link("Customer", shop, query=query)
+            }
+        frappe.form_dict.cmd = "frappe.desk.search.search_widget"
+        assert not search_widget("Customer", buyer.name)
+        frappe.form_dict.cmd = "frappe.desk.reportview.get"
+        assert frappe.get_list(
+            "Customer", filters={"name": ["in", [buyer.name, shop]]}, pluck="name"
+        ) == [shop]
+        for link in linked:
+            assert not frappe.get_list(link.parenttype, filters={"name": link.parent})
+        assert frappe.get_list("Sales Order", filters={"name": order})
+    # Keep the real filtering and hook resolution. Full-text indexes only see
+    # committed rows, while this fixture must roll back every new voucher.
+    search = frappe.get_attr(
+        frappe.override_whitelisted_method("frappe.utils.global_search.search")
+    )
+    trade = frappe._dict(doctype="Customer", name=shop)
+    unrelated = frappe._dict(doctype="Item", name="N045")
+    matches = [
+        frappe._dict(doctype="Customer", name=buyer.name),
+        *(frappe._dict(doctype=link.parenttype, name=link.parent) for link in linked),
+        trade,
+        frappe._dict(doctype="Sales Order", name=order),
+        unrelated,
+    ]
+    with patch("frappe.utils.global_search.search", return_value=matches):
+        assert search("integration") == [trade, unrelated]
+    assert frappe.has_permission("Customer", doc=buyer.name)
+    assert frappe.get_list("Customer", filters={"name": buyer.name}, pluck="name")
+    result = retail_dashboard.get_dashboard(
+        view="customers", search=buyer.customer_name
+    )
+    assert result["count"] == 1
 
 
 def check():
@@ -75,6 +131,7 @@ def check():
         assert frappe.db.count("Sales Order") == before["Sales Order"] + 1
         so = commerce.lookup("order-" + order["id"]).target
         assert frappe.db.get_value("Sales Order", so, retail.CHANNEL) == "Website"
+        check_search(buyer, so)
         assert not retail_reports.wholesale("Customers", "Retail integration")["rows"]
         assert not retail_reports.wholesale("Orders", so)["rows"]
         page = retail_dashboard.get_dashboard(
