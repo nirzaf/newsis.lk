@@ -1,8 +1,10 @@
 # NEWSIS Sales Android pilot
 
-Training 1.9 (version code 10) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 2.0 (version code 11) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Test a printer before check-in
+
+The app sends printable English text in ESC/POS text mode. The Android logo, QR code and lines with unsupported characters use bitmap graphics. Android negotiates larger BLE packets where supported. For an upgrade check, time the sample from tapping Print until the final feed, check both balances and scan the QR. Verify that Sinhala and Tamil names are legible on a synthetic receipt. Never repeat a real sale to measure printing speed.
 
 Sign in to NEWSIS Sales and open **More → Printer**. If posting is disabled, expand Printer on the browse screen.
 
@@ -41,7 +43,7 @@ A debug APK is for an isolated test device. Never put real customer, credential 
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.2 (code 13), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.3 (code 14), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 

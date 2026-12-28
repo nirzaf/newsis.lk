@@ -63,6 +63,16 @@ internal object BlePrinter {
 
     // Exactly one operation in flight. A disconnect, timeout or failed write ends the job.
     private class Link : BluetoothGattCallback() {
+        private val negotiated = CountDownLatch(1)
+        @Volatile private var payload = 20
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) payload = (mtu - 3).coerceIn(20,182)
+            negotiated.countDown()
+        }
+        fun packetSize(gatt: BluetoothGatt): Int {
+            if (!gatt.requestMtu(185)) return 20
+            return if (negotiated.await(2,TimeUnit.SECONDS)) payload else 20
+        }
         private val events = LinkedBlockingQueue<String>()
         fun await(event: String) {
             if (events.poll(12,TimeUnit.SECONDS) != event)
@@ -98,11 +108,12 @@ internal object BlePrinter {
             } ?: throw FieldError("Unsupported BLE printer. Try Bluetooth Classic.")
             val mode = if (rx.properties and acknowledged != 0) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            val packetSize = link.packetSize(gatt)
             val stream = object : OutputStream() {
                 override fun write(value: Int) = write(byteArrayOf(value.toByte()),0,1)
                 override fun write(data: ByteArray, off: Int, len: Int) {
-                    for (i in off until off+len step 20) {
-                        val packet = data.copyOfRange(i,minOf(i+20,off+len))
+                    for (i in off until off+len step packetSize) {
+                        val packet = data.copyOfRange(i,minOf(i+packetSize,off+len))
                         val accepted = if (Build.VERSION.SDK_INT >= 33) {
                             gatt.writeCharacteristic(rx,packet,mode) == BluetoothStatusCodes.SUCCESS
                         } else {

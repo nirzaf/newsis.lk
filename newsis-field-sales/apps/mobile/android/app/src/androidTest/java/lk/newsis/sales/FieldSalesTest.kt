@@ -221,25 +221,31 @@ class FieldSalesTest {
             Receipt.write(app,JSONObject().put("width",width).put("text","සිංහල தமிழ் NEWSIS")
                 .put("qr","N-Test").put("duplicate",true),bytes)
             val output = bytes.toByteArray()
-            assertArrayEquals(byteArrayOf(27,64,29,118,48,0),output.copyOfRange(0,6))
-            assertEquals(if(width==58)48 else 72,output[6].toInt())
-            assertTrue(output.size > 10000)
-            assertTrue(output.count { it.toInt() != 0 } > 400)
-            // Decode the emitted thermal-printer bytes, independent of Canvas drawing.
+            assertArrayEquals(byteArrayOf(27,64,27,97,1,29,118,48,0,12,0,96,0),output.copyOfRange(0,13))
+            val unicode = 13 + 12*96 + 3 + "*** DUPLICATE ***\n".length
+            val stride = if (width == 58) 48 else 72
+            assertArrayEquals(byteArrayOf(29,118,48,0,stride.toByte(),0),output.copyOfRange(unicode,unicode+6))
+            val end = output.size - 7
+            val qr = end - 16*128
+            assertTrue(output.sliceArray(unicode+8 until qr-11).count { it.toInt() != 0 } > 50)
+            assertArrayEquals(byteArrayOf(29,118,48,0,16,0,-128,0),output.copyOfRange(qr-8,qr))
             val paper = ByteArrayOutputStream()
-            var offset = 2
-            val cols = if (width == 58) 384 else 576
-            while (output[offset].toInt() == 29) {
-                val rows = output[offset+6].toInt() and 255
-                offset += 8
-                repeat(rows*cols/8) {
-                    val value = output[offset++].toInt()
-                    for (bit in 7 downTo 0) paper.write(if ((value and (1 shl bit)) != 0) 0 else 255)
-                }
+            for (i in qr until end) {
+                val value = output[i].toInt()
+                for (bit in 7 downTo 0) paper.write(if ((value and (1 shl bit)) != 0) 0 else 255)
             }
-            val height = paper.size()/cols
-            val image = PlanarYUVLuminanceSource(paper.toByteArray(),cols,height,0,height-192,cols,192,false)
+            val image = PlanarYUVLuminanceSource(paper.toByteArray(),128,128,0,0,128,128,false)
             assertEquals("N-Test",QRCodeReader().decode(BinaryBitmap(HybridBinarizer(image))).text)
         }
+    }
+
+    @Test fun fastTextDoesNotExecuteControlBytes() {
+        val bytes = ByteArrayOutputStream()
+        Receipt.write(app,JSONObject().put("width",80).put("text","Net 2,403.00\nCustomer \u001b@\n" + "X".repeat(42)),bytes)
+        val printed = bytes.toString("US-ASCII")
+        assertTrue(printed.contains("Net 2,403.00\n"))
+        assertFalse(printed.contains("Customer \u001b@"))
+        assertTrue(printed.contains("X".repeat(42)))
+        assertTrue(bytes.size() < 9000)
     }
 }

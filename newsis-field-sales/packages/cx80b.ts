@@ -56,53 +56,67 @@ async function selectPrinter() {
   }
 }
 
-// Render text as pixels so customer text cannot be interpreted as printer commands.
-// Small bands avoid clipping long bills and limit peak memory on inexpensive phones.
-export function* raster(text: string, qr: string, roll: 58 | 80) {
-  const width = roll === 58 ? 384 : 576
+// Only printable ASCII can enter text mode. Render other lines as pixels so
+// customer data can never issue a cut, drawer or printer configuration command.
+function* imageLine(text: string, width: number) {
   const canvas = document.createElement('canvas')
   canvas.width = width
-  canvas.height = 128
+  canvas.height = 40
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) throw new ThermalError('Cannot render this receipt on this device.')
-  const font = roll === 58 ? 19 : 21
-  ctx.font = font + 'px monospace'
-  ctx.textBaseline = 'top'
-  const lines: string[] = []
-  for (const line of text.split('\n')) {
-    let row = ''
-    for (const char of line) {
-      if (row && ctx.measureText(row + char).width > width - 16) {
-        lines.push(row)
-        row = ''
-      }
-      row += char
-    }
-    lines.push(row)
-  }
-  const lineHeight = font + 8
-  const matrix = new QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 192, 192, new Map())
-  const top = 16 + lines.length * lineHeight
-  const height = top + matrix.getHeight()
-  yield new Uint8Array([27, 64])
-  for (let y = 0; y < height; y += 128) {
-    const rows = Math.min(128, height - y)
-    ctx.fillStyle = 'white'
-    ctx.fillRect(0, 0, width, rows)
-    ctx.fillStyle = 'black'
-    for (let i = Math.max(0, Math.floor((y - 8) / lineHeight)); i < lines.length && i * lineHeight < y + rows; i++)
-      ctx.fillText(lines[i], 8, 8 + i * lineHeight - y)
-    for (let j = Math.max(0, y - top); j < Math.min(matrix.getHeight(), y + rows - top); j++)
-      for (let x = 0; x < matrix.getWidth(); x++)
-        if (matrix.get(x, j)) ctx.fillRect(Math.floor((width - matrix.getWidth()) / 2) + x, top + j - y, 1, 1)
-    const pixels = ctx.getImageData(0, 0, width, rows).data
-    const band = new Uint8Array(8 + (width / 8) * rows)
-    band.set([29, 118, 48, 0, width / 8, 0, rows, 0])
-    for (let i = 0; i < width * rows; i++)
+  ctx.font = (width === 384 ? 19 : 21) + 'px monospace'
+  ctx.textBaseline = 'middle'
+  function render(row: string, context: CanvasRenderingContext2D) {
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, width, 40)
+    context.fillStyle = 'black'
+    context.fillText(row, 8, 20)
+    const pixels = context.getImageData(0, 0, width, 40).data
+    const band = new Uint8Array(8 + width * 5)
+    band.set([29, 118, 48, 0, width / 8, 0, 40, 0])
+    for (let i = 0; i < width * 40; i++)
       if (pixels[4 * i] < 160) band[8 + (i >> 3)] |= 128 >> (i % 8)
-    yield band
+    return band
   }
-  yield new Uint8Array([10, 10, 10, 10])
+  let row = ''
+  for (const char of text) {
+    if (row && ctx.measureText(row + char).width > width - 16) {
+      yield render(row, ctx)
+      row = ''
+    }
+    row += char
+  }
+  yield render(row, ctx)
+}
+
+export function* thermalData(text: string, qr: string, roll: 58 | 80) {
+  const matrix = new QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 128, 128, new Map())
+  const bytes = Math.ceil(matrix.getWidth() / 8)
+  const rows = matrix.getHeight()
+  const code = new Uint8Array(8 + bytes * rows)
+  code.set([29, 118, 48, 0, bytes, 0, rows, 0])
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < matrix.getWidth(); x++)
+      if (matrix.get(x, y)) code[8 + y * bytes + (x >> 3)] |= 128 >> (x % 8)
+
+  yield new Uint8Array([27, 64])
+  const encoder = new TextEncoder()
+  const columns = roll === 58 ? 30 : 42
+  let pending = ''
+  for (const line of text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·–—]/g, '-').split('\n')) {
+    if (/^[ -~]*$/.test(line)) {
+      for (let i = 0; i < Math.max(1, line.length); i += columns)
+        pending += line.slice(i, i + columns) + '\n'
+    } else {
+      if (pending) yield encoder.encode(pending)
+      pending = ''
+      yield* imageLine(line, roll === 58 ? 384 : 576)
+    }
+  }
+  if (pending) yield encoder.encode(pending)
+  yield new Uint8Array([27, 97, 1])
+  yield code
+  yield new Uint8Array([27, 97, 0, 10, 10, 10, 10])
 }
 
 export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, mark?: () => void) {
@@ -113,7 +127,7 @@ export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, ma
   try {
     if (ble) {
       function* bands() {
-        for (const page of pages) yield* raster(page, qr, roll)
+        for (const page of pages) yield* thermalData(page, qr, roll)
       }
       return await writeBle(ble.server, bands(), mark)
     }
@@ -125,7 +139,7 @@ export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, ma
     try {
       let started = false
       for (const text of pages) {
-        for (const band of raster(text, qr, roll)) {
+        for (const band of thermalData(text, qr, roll)) {
           if (!started) {
             mark?.()
             started = true
