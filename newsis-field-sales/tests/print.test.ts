@@ -38,6 +38,23 @@ function fixture() {
   if (!data.state.policy) throw Error('Missing training policy')
   return { data, id: sale.id, policy: data.state.policy }
 }
+it('prints only the ERPNext number once confirmed and retains the offline ID internally', () => {
+  const { data, id } = fixture()
+  for (const output of [receipt(data, id), invoiceHtml(data, id)]) {
+    expect(output).toContain('PROVISIONAL')
+    expect(output).toContain('TEMP')
+  }
+  data.queue.push({ id, status: 'Synced', reference: 'INV-123' })
+  const before = JSON.stringify(data)
+  for (const copy of [false, true]) {
+    for (const output of [receipt(data, id, copy, 58), receipt(data, id, copy, 80), invoiceHtml(data, id, copy)]) {
+      expect(output).toContain('INV-123')
+      expect(output).not.toMatch(/Local ref|TEMP/)
+    }
+  }
+  expect(JSON.stringify(data)).toBe(before)
+})
+
 it('chooses a single paired CX80B without guessing between nearby units', () => {
   const printer = { address: 'fixture', name: 'CX-80B' }
   expect(defaultPrinter([printer, { name: 'other', address: 'x' }])).toBe('fixture')
@@ -276,6 +293,8 @@ it('Q119 allows minimal confirmed summaries only for an assigned customer with p
   data.state = apply(data.state, payment)
   expect(show(payment.id)).toBeNull()
   data.queue.push({ id: payment.id, status: 'Synced', reference: 'REC-1' })
+  expect(receipt(data, payment.id, true)).not.toContain('Local ref')
+  expect(receipt(data, payment.id, true)).not.toContain(payment.id)
   clickShare(payment.id)
   expect(share.mock.calls[1][0]).toEqual({
     title: 'NEWSIS receipt',

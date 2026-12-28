@@ -90,7 +90,6 @@ function record({ state, queue }: Snapshot, id: string) {
     ['Customer Tel', phone],
     [term ? 'Inv Date' : 'Date', date],
     [term ? 'Inv. No' : 'Receipt No', official || local],
-    ...(official && official !== local ? [['Local ref', local]] : []),
     ...(term ? [['Credit Term', term]] : []),
   ]
   const previous = event.previousBalance
@@ -345,7 +344,7 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false, sample = f
         k,
       ) => `<article class="bill"><header><div><b>${company}</b><br>No. 406/2 A, Batugoda, Kandy, Sri Lanka<br>${contact} &nbsp; info@newsis.lk</div><h1>Invoice</h1></header>
  <aside>${sample ? 'SAMPLE - NO COMMERCIAL VALUE' : (!production ? training + ' · ' : '') + (copy ? 'COPY · DUPLICATE' : 'Original')}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : r.projected ? ' · PROVISIONAL · ADJUSTMENT PENDING' : ''} <span>${k + 1} / ${pages.length}</span></aside>
- <main><section>${field('Customer', r.customer.name) + field('Address', r.customer.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
+ <main><section>${field('Customer', r.customer.name) + field('Address', r.customer.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}</section></main>
  <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Discount</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
  ${k + 1 === pages.length ? footer : '<footer>Continued on next page</footer>'}</article>`,
     )
