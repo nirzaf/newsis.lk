@@ -79,16 +79,10 @@ export function invoiceCreditBlock(policy: State['policy'], unpaid: number) {
 export function creditCheck(
   s: State,
   customer: Customer,
-  lines: Line[],
   amount: number,
-  today = businessDay(),
 ) {
   if (amount <= 0) return ''
-  if (!(customer.creditApproved ?? customer.creditLimit > 0))
-    return 'Credit needs an approved credit limit. Use cash.'
   if (customer.bouncedCheque) return 'Credit on hold after a bounced cheque. Contact finance or pay cash.'
-  if (overdue(s, customer, today) && !grant(customer, lines, 'overdue'))
-    return 'Overdue invoices. Request approval or pay cash.'
   if (s.online === false) {
     const max = s.policy?.offlineCreditLimit ?? 0
     if (amount > max || customer.outstanding + amount > customer.creditLimit)

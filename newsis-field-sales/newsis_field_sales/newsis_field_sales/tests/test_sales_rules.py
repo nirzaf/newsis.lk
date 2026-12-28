@@ -239,6 +239,17 @@ class TestApprovedSales(IntegrationTestCase):
             self.assertEqual(cents(doc.total_taxes_and_charges), tax)
             self.assertEqual(cents(doc.grand_total), sale["total"])
 
+    def test_online_without_individual_credit_limit(self):
+        frappe.set_user("Administrator")
+        buyer = frappe.get_doc("Customer", self.customer)
+        buyer.set("credit_limits", [])
+        buyer.save()
+        frappe.set_user(pilot.REP_USER)
+        sale = self.sale(2)
+        self.send("order", self.order(sale))
+        self.send("sale", sale)
+        self.assertFalse(frappe.db.exists("Field Approval", dict(kind="overdue")))
+
     def test_online_exposure_and_term(self):
         frappe.set_user("Administrator")
         buyer = frappe.get_doc("Customer", self.customer)
@@ -458,7 +469,8 @@ class TestApprovedSales(IntegrationTestCase):
         )
         frappe.set_user(pilot.REP_USER)
         sale = self.sale(2)
-        self.rejected(self.event("sale", sale), FieldConflict)
+        self.send("sale", sale)
+        self.send("order", self.order(sale))
         self.send("sale", self.sale(1))
         key, ref = self.send("order", self.order(sale, review="overdue"))
         self.assertEqual(key, ref)
@@ -467,7 +479,7 @@ class TestApprovedSales(IntegrationTestCase):
         )
         self.decision(key)
         self.rejected(self.event("sale", self.sale(3) | dict(creditApproval=key)))
-        self.send("sale", sale | dict(creditApproval=key))
+        self.send("sale", self.sale(2) | dict(creditApproval=key))
         self.rejected(self.event("sale", self.sale(2) | dict(creditApproval=key)))
         customer = next(
             c

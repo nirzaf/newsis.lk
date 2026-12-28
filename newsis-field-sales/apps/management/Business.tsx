@@ -63,7 +63,7 @@ const tabs = (
       ShoppingCart,
       'Orders & credit',
       'orders submitOrders defaultTransaction creditDays',
-      'Online sales above the credit limit show a warning. Overdue debt and bounced cheques require clearance.',
+      'Credit sales and Pre Orders need no prior limit online. Overdue balances show a warning. Bounced cheques still require finance clearance.',
     ],
     [
       Wallet,

@@ -127,7 +127,6 @@ def _check_credit(company, customer, exposure, offline):
     from .payments import credit_blocked
 
     limit, outstanding, overdue = locked_credit(company, customer)
-    require(limit > 0, "Credit needs an approved individual limit. Collect cash.")
     consistent(
         not credit_blocked(customer),
         "Bounced cheque. Finance must release this customer's credit hold.",
@@ -155,15 +154,13 @@ def check_terms(ctx, p, customer, record, exposure, *, exceptional=False):
         ctx.settings.company, customer, exposure, offline
     )
     projected = outstanding + exposure
-    if overdue:
-        consistent(
-            p.get("creditApproval"),
-            "Overdue invoices. Request approval or collect cash.",
-        )
+    # Preserve one-use validation for already queued transactions with a grant.
+    if overdue and p.get("creditApproval"):
         _claim(ctx, p, customer, record, "overdue")
     audit(
         record,
         offline=offline,
+        overdue=bool(overdue),
         credit=dict(
             outstanding=outstanding,
             limit=limit,

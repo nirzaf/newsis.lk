@@ -1,7 +1,7 @@
 import { validLocation } from './locations'
 import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
-import { businessDay, creditCheck, grant, invoiceCreditBlock, needsDiscount, overdue } from './sale-rules'
+import { businessDay, creditCheck, grant, invoiceCreditBlock, needsDiscount } from './sale-rules'
 import { reportSchema } from './reporting'
 import {
   collectable,
@@ -238,10 +238,7 @@ export function newEvent<K extends Kind>(
     p.offline = s.online === false
     if (shop && !('review' in p && p.review)) {
       const discount = grant(shop, p.lines, 'discount')
-      const credit = grant(shop, p.lines, 'overdue')
       if (discount && !('special' in p && p.special)) p.discountApproval = discount
-      if (credit && overdue(s, shop) && (!('cash' in p) || p.total > p.cash + (p.returnCredit?.amount ?? 0)))
-        p.creditApproval = credit
     }
   }
   const buyer =
@@ -691,10 +688,8 @@ export function apply(s: State, e: FieldEvent): State {
         const restriction = invoiceCreditBlock(s.policy, owing - tender)
         requireRule(!restriction, restriction)
       }
-      const blocked = creditCheck(e.payload.offline ? { ...s, online: false } : s, c, lines, owing, day)
+      const blocked = creditCheck(e.payload.offline ? { ...s, online: false } : s, c, owing)
       requireRule(!blocked, blocked)
-      if (owing > 0 && overdue(s, c, day))
-        requireRule(e.payload.creditApproval, 'Overdue credit requires an approved request')
       for (const [kind, id] of [
         ['discount', e.payload.discountApproval],
         ['overdue', e.payload.creditApproval],

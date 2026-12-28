@@ -287,9 +287,9 @@ it('allows over-limit online sales, blocks independent credit holds and preserve
   expect(button(/Confirm sale/).disabled).toBe(false)
   fireEvent.click(button(/Confirm sale/))
   expect(dispatch).toHaveBeenCalledTimes(1)
-  for (const hold of [{ overdue: true }, { bouncedCheque: true }]) {
+  {
     const s = shift()
-    Object.assign(s.customers[0], hold)
+    s.customers[0].bouncedCheque = true
     expect(() => apply(s, newEvent(s, 'sale', sale))).toThrow()
     expect(apply(s, newEvent(s, 'sale', { ...sale, cash: sale.total })).invoices[0].paid).toBe(sale.total)
   }
