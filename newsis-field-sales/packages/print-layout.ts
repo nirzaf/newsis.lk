@@ -258,7 +258,12 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80, sa
     '',
     'Authorized Signature __________',
     '',
-    note,
+    ...note.split(' ').reduce<string[]>((rows, word) => {
+      const i = rows.length - 1
+      if (i < 0 || rows[i].length + 1 + word.length > n) rows.push(word)
+      else rows[i] += ' ' + word
+      return rows
+    }, []),
   )
   if (sample) out.push(rule, center('SAMPLE - NO COMMERCIAL VALUE'))
   return out.join('\n')

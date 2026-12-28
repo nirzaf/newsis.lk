@@ -1,6 +1,5 @@
 import { chooseBle, ThermalError, writeBle } from './ble-printer'
 export { ThermalError }
-import { BarcodeFormat, QRCodeWriter } from '@zxing/library'
 
 // The CX80B exposes the standard Bluetooth Classic Serial Port Profile.
 const spp = '00001101-0000-1000-8000-00805f9b34fb'
@@ -70,7 +69,7 @@ function* imageLine(text: string, width: number) {
     context.fillStyle = 'white'
     context.fillRect(0, 0, width, 40)
     context.fillStyle = 'black'
-    context.fillText(row, 8, 20)
+    context.fillText(row, inset, 20)
     const pixels = context.getImageData(0, 0, width, 40).data
     const band = new Uint8Array(8 + width * 5)
     band.set([29, 118, 48, 0, width / 8, 0, 40, 0])
@@ -78,9 +77,10 @@ function* imageLine(text: string, width: number) {
       if (pixels[4 * i] < 160) band[8 + (i >> 3)] |= 128 >> (i % 8)
     return band
   }
+  const inset = width === 384 ? 12 : 36
   let row = ''
   for (const char of text) {
-    if (row && ctx.measureText(row + char).width > width - 16) {
+    if (row && ctx.measureText(row + char).width > width - 2 * inset) {
       yield render(row, ctx)
       row = ''
     }
@@ -89,24 +89,17 @@ function* imageLine(text: string, width: number) {
   yield render(row, ctx)
 }
 
-export function* thermalData(text: string, qr: string, roll: 58 | 80) {
-  const matrix = new QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 128, 128, new Map())
-  const bytes = Math.ceil(matrix.getWidth() / 8)
-  const rows = matrix.getHeight()
-  const code = new Uint8Array(8 + bytes * rows)
-  code.set([29, 118, 48, 0, bytes, 0, rows, 0])
-  for (let y = 0; y < rows; y++)
-    for (let x = 0; x < matrix.getWidth(); x++)
-      if (matrix.get(x, y)) code[8 + y * bytes + (x >> 3)] |= 128 >> (x % 8)
-
+export function* thermalData(text: string, roll: 58 | 80) {
   yield new Uint8Array([27, 64])
   const encoder = new TextEncoder()
   const columns = roll === 58 ? 30 : 42
+  // Font A fits 32 or 48 characters. Center the entire fixed-width table.
+  const margin = roll === 58 ? ' ' : '   '
   let pending = ''
   for (const line of text.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·–—]/g, '-').split('\n')) {
     if (/^[ -~]*$/.test(line)) {
       for (let i = 0; i < Math.max(1, line.length); i += columns)
-        pending += line.slice(i, i + columns) + '\n'
+        pending += (line ? margin : '') + line.slice(i, i + columns) + '\n'
     } else {
       if (pending) yield encoder.encode(pending)
       pending = ''
@@ -114,12 +107,10 @@ export function* thermalData(text: string, qr: string, roll: 58 | 80) {
     }
   }
   if (pending) yield encoder.encode(pending)
-  yield new Uint8Array([27, 97, 1])
-  yield code
-  yield new Uint8Array([27, 97, 0, 10, 10, 10, 10])
+  yield new Uint8Array([10, 10, 10, 10])
 }
 
-export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, mark?: () => void) {
+export async function sendThermal(pages: string[], roll: 58 | 80, mark?: () => void) {
   if (busy || selecting) throw new ThermalError('Wait for the current receipt to finish.')
   busy = true
   let port: Port | undefined
@@ -127,7 +118,7 @@ export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, ma
   try {
     if (ble) {
       function* bands() {
-        for (const page of pages) yield* thermalData(page, qr, roll)
+        for (const page of pages) yield* thermalData(page, roll)
       }
       return await writeBle(ble.server, bands(), mark)
     }
@@ -139,7 +130,7 @@ export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, ma
     try {
       let started = false
       for (const text of pages) {
-        for (const band of thermalData(text, qr, roll)) {
+        for (const band of thermalData(text, roll)) {
           if (!started) {
             mark?.()
             started = true

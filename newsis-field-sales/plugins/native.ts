@@ -45,7 +45,6 @@ export interface FieldSalesNative {
     address: string
     width: 58 | 80
     text: string
-    qr?: string
     duplicate?: boolean
   }): Promise<void>
 }

@@ -22,8 +22,8 @@ android {
         buildConfigField "String", "SALES_API_BASE", "\"https://${salesHost}/api/method/\""
         manifestPlaceholders = [salesLabel: live ? "@string/live_app_name" : "@string/app_name"]
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode = live ? 14 : 11
-        versionName = live ? "2.3" : "2.0"
+        versionCode = live ? 15 : 12
+        versionName = live ? "2.4" : "2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -63,7 +63,6 @@ dependencies {
     implementation "androidx.work:work-runtime-ktx:2.12.0"
     implementation "net.zetetic:sqlcipher-android:4.22.0"
     implementation "androidx.sqlite:sqlite:2.7.1"
-    implementation "com.google.zxing:core:3.6.0"
     implementation "com.squareup.okhttp3:okhttp:5.5.1"
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')

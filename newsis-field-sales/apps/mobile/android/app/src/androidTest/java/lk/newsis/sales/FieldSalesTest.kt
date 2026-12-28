@@ -3,10 +3,6 @@ package lk.newsis.sales
 import android.content.ContextWrapper
 import android.graphics.Paint
 import android.graphics.Typeface
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -222,20 +218,18 @@ class FieldSalesTest {
                 .put("qr","N-Test").put("duplicate",true),bytes)
             val output = bytes.toByteArray()
             assertArrayEquals(byteArrayOf(27,64,27,97,1,29,118,48,0,12,0,96,0),output.copyOfRange(0,13))
-            val unicode = 13 + 12*96 + 3 + "*** DUPLICATE ***\n".length
+            val margin = if (width == 58) 1 else 3
+            val unicode = 13 + 12*96 + 3 + margin + "*** DUPLICATE ***\n".length
             val stride = if (width == 58) 48 else 72
             assertArrayEquals(byteArrayOf(29,118,48,0,stride.toByte(),0),output.copyOfRange(unicode,unicode+6))
-            val end = output.size - 7
-            val qr = end - 16*128
-            assertTrue(output.sliceArray(unicode+8 until qr-11).count { it.toInt() != 0 } > 50)
-            assertArrayEquals(byteArrayOf(29,118,48,0,16,0,-128,0),output.copyOfRange(qr-8,qr))
-            val paper = ByteArrayOutputStream()
-            for (i in qr until end) {
-                val value = output[i].toInt()
-                for (bit in 7 downTo 0) paper.write(if ((value and (1 shl bit)) != 0) 0 else 255)
-            }
-            val image = PlanarYUVLuminanceSource(paper.toByteArray(),128,128,0,0,128,128,false)
-            assertEquals("N-Test",QRCodeReader().decode(BinaryBitmap(HybridBinarizer(image))).text)
+            val end = unicode + 8 + stride * (output[unicode+6].toInt() and 255)
+            assertTrue(output.sliceArray(unicode+8 until end).count { it.toInt() != 0 } > 50)
+            // Even a legacy request containing a QR reference ends right after the text.
+            assertArrayEquals(byteArrayOf(10,10,10,10),output.copyOfRange(end,output.size))
+            val aligned = ByteArrayOutputStream()
+            Receipt.write(app,JSONObject().put("width",width).put("text","Name\n" + "-".repeat(if(width==58)30 else 42)),aligned)
+            val indent = " ".repeat(margin)
+            assertTrue(aligned.toString("US-ASCII").contains(indent + "Name\n" + indent + "-"))
         }
     }
 

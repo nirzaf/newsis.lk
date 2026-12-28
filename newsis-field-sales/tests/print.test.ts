@@ -114,7 +114,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('Q113–115, Q118 prints one original, marks subsequent roll copies and only encodes the document reference', async () => {
+it('Q113–115, Q118 prints one original, marks subsequent roll copies without a thermal QR', async () => {
   native.isAndroid = true
   const { data, id } = fixture()
   localStorage.setItem('ns-printer', 'printer-fixture')
@@ -125,12 +125,12 @@ it('Q113–115, Q118 prints one original, marks subsequent roll copies and only 
       width: 80,
       duplicate: false,
       text: expect.stringContaining('PROVISIONAL'),
-      qr: 'TEMP',
     }),
   )
   data.queue.push({ id, status: 'Synced', reference: 'INV-9' })
   await printEvent(data, id)
-  expect(native.Native.print.mock.calls[1][0]).toMatchObject({ duplicate: true, qr: 'INV-9' })
+  expect(native.Native.print.mock.calls[1][0]).toMatchObject({ duplicate: true, text: expect.stringContaining('INV-9') })
+  expect(native.Native.print.mock.calls[1][0]).not.toHaveProperty('qr')
   expect(native.Native.print.mock.calls[1][0].text).not.toContain('PROVISIONAL')
   await printEvent(data, id, false, 'invoice')
   expect(native.Native.invoice.mock.calls[0][0].html).toContain('COPY · DUPLICATE')
@@ -327,7 +327,8 @@ it('prints isolated demo sales and collections on Android without touching real 
       await printSample(kind, width)
       const job = native.Native.print.mock.calls.at(-1)?.[0]
       expect(job).toMatchObject({ width, address: 'fixture', duplicate: false })
-      expect(job.qr).toMatch(/^TEST-/)
+      expect(job).not.toHaveProperty('qr')
+      expect(job.text).toMatch(/TEST-/)
       expect(job.text).toContain('SAMPLE - NO COMMERCIAL VALUE')
       expect(job.text).not.toMatch(/Original|PROVISIONAL/)
       expect(job.text).toContain('-'.repeat(width === 58 ? 30 : 42))

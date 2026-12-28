@@ -1,10 +1,10 @@
 # NEWSIS Sales Android pilot
 
-Training 2.0 (version code 11) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 2.1 (version code 12) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Test a printer before check-in
 
-The app sends printable English text in ESC/POS text mode. The Android logo, QR code and lines with unsupported characters use bitmap graphics. Android negotiates larger BLE packets where supported. For an upgrade check, time the sample from tapping Print until the final feed, check both balances and scan the QR. Verify that Sinhala and Tamil names are legible on a synthetic receipt. Never repeat a real sale to measure printing speed.
+The app sends printable English text in ESC/POS text mode. The Android logo and lines with unsupported characters use bitmap graphics. Android negotiates larger BLE packets where supported. For an upgrade check, time the sample from tapping Print until the final feed, check both balances and compare the left and right margins. Verify that Sinhala and Tamil names are legible on a synthetic receipt. Never repeat a real sale to measure printing speed.
 
 Sign in to NEWSIS Sales and open **More → Printer**. If posting is disabled, expand Printer on the browse screen.
 
@@ -12,14 +12,14 @@ Sign in to NEWSIS Sales and open **More → Printer**. If posting is disabled, e
 - **Bluetooth Low Energy** — select **Find BLE printer** and choose your own powered printer. Android scans for six seconds. Allow Nearby devices on Android 12+, or location on older Android. Browsers need Web Bluetooth over HTTPS. Chrome selections last for this page session. The chooser can include non-printers. Only select a trusted device.
 - Select 58 or 80 mm to match the roll. Print a demo before sending customer data. BLE requires a supported writable serial service and ESC/POS raster support. Common service and receive pairs include 18F0/2AF1, FF00/FF02, FFE0/FFE1, FFF0/FFF2, AE30/AE01 and Nordic UART RX. A Bluetooth name alone does not establish compatibility.
 
-**Print receipt** sends text and QR graphics directly to the thermal printer even when the default sheet printer is Epson. No PDF viewer or print service is involved. If printing fails, check the paper for a partial receipt before reprinting. Only the Epson sheet actions use the system print dialog.
+**Print receipt** sends centered receipt content without a QR code directly to the thermal printer even when the default sheet printer is Epson. No PDF viewer or print service is involved. If printing fails, check the paper for a partial receipt before reprinting. Only the Epson sheet actions use the system print dialog.
 
 - Choose 80 mm for the CX80B or 58 mm for a narrow roll. **Print demo receipt** includes two items, one free unit, a discount and a partial payment. Check the net value of LKR 2,403.00 and balance of LKR 1,403.00.
 - **Print sample collection receipt** shows LKR 500.00 against a simulated invoice and LKR 903.00 remaining.
 - Use **Print sample invoice** or **Print sample collection on sheet** with the Epson LQ-310. Use blank 5.5 × 11 inch stock, portrait, actual size, headers and footers off.
 - Managers can open **Business settings → Printing & sharing** to run the same tests without publishing settings.
 
-Check the sample warning, columns, signatures and QR code on paper. The QR contains only a test reference. One copy is generated per request without using customer data, recording an event, or marking any real document as printed.
+Check the sample warning, columns and signatures on paper. Only sheet samples include a QR code. One copy is generated per request without using customer data, recording an event, or marking any real document as printed.
 
 ## Build and install
 
@@ -37,13 +37,13 @@ adb -s "$TEST_EMULATOR" install -r app/build/outputs/apk/androidTest/debug/app-d
 adb -s "$TEST_EMULATOR" shell am instrument -w lk.newsis.sales.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Set `TEST_EMULATOR` to the serial of an isolated development emulator. Never install instrumentation on a sales handset. Run `bun run sync` after each web build to include the new SPA and regenerate portable dependency paths. Verify that `app/src/main/assets/public/index.html` matches the new `dist/client/index.html` before distribution. Android dependencies include Capacitor Android and Core 9.2.0, App 9.0.2, Camera and Geolocation 9.0.1, SQLCipher 4.22.0, SQLite 2.7.1, WorkManager 2.12.0, AndroidX Biometric 1.4.0, ZXing 3.6.0 and OkHttp 5.5.1.
+Set `TEST_EMULATOR` to the serial of an isolated development emulator. Never install instrumentation on a sales handset. Run `bun run sync` after each web build to include the new SPA and regenerate portable dependency paths. Verify that `app/src/main/assets/public/index.html` matches the new `dist/client/index.html` before distribution. Android dependencies include Capacitor Android and Core 9.2.0, App 9.0.2, Camera and Geolocation 9.0.1, SQLCipher 4.22.0, SQLite 2.7.1, WorkManager 2.12.0, AndroidX Biometric 1.4.0 and OkHttp 5.5.1.
 
 A debug APK is for an isolated test device. Never put real customer, credential or financial data into a debug build. Never uninstall an existing field application to resolve a signing mismatch.
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.3 (code 14), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.4 (code 15), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 
@@ -110,6 +110,6 @@ The original pilot opened to sign-in in airplane mode. In the sample route, Sell
 | Area | Remaining verification |
 | --- | --- |
 | Handset | Test the actual handset, WebView, camera, GPS accuracy, scanner, biometric enrollment and cancellation. |
-| Printing | Record printer model, firmware, paper width and character legibility in English, Sinhala and Tamil. Scan QR on paper. Exercise power loss, failed transfers and duplicate labeling. No physical printer has been certified. |
+| Printing | Record printer model, firmware, paper width and character legibility in English, Sinhala and Tamil. Verify thermal margins and scan the QR on Epson sheets. Exercise power loss, failed transfers and duplicate labeling. No physical printer has been certified. |
 | Background processing | With a non-production ERPNext account, interrupt a push, reboot offline and restore connectivity with the WebView closed. Check one invoice, one stock deduction and one payment in ERPNext. Repeat under battery restrictions and after device revocation. |
 | Release | Verify approved signing and in-place upgrade with pending work. Complete ERPNext access, payment and end-of-day reconciliation tests before field use. |

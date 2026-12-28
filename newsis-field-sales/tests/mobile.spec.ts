@@ -526,11 +526,11 @@ test('thermal output isolates control bytes and multilingual lines from printer 
   const bands = await page.evaluate(async () => {
     const source = '/packages/cx80b.ts'
     const { thermalData } = await import(source)
-    return [...thermalData('SAFE\n\u001b@UNTRUSTED\nසිංහල தமிழ்\nEND', 'TEST', 80)]
+    return [...thermalData('SAFE\n\u001b@UNTRUSTED\nසිංහල தமிழ்\nEND', 80)]
       .map((part: Uint8Array) => [...part.slice(0, 8)])
   })
-  expect(bands[1]).toEqual([83,65,70,69,10])
+  expect(bands[1]).toEqual([32,32,32,83,65,70,69,10])
   expect(bands[2]).toEqual([29,118,48,0,72,0,40,0])
   expect(bands[3]).toEqual([29,118,48,0,72,0,40,0])
-  expect(bands[4]).toEqual([69,78,68,10])
+  expect(bands[4]).toEqual([32,32,32,69,78,68,10])
 })

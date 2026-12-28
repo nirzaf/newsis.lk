@@ -10,8 +10,6 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStream
@@ -50,7 +48,7 @@ internal object Receipt {
         }
     }
 
-    // Do not send whitespace to the left and right of the logo and QR as pixels.
+    // Do not send whitespace to the left and right of the logo as pixels.
     private fun image(out: OutputStream, width: Int, height: Int, black: (Int, Int) -> Boolean) {
         val stride = (width + 7) / 8
         val data = ByteArray(stride * height)
@@ -91,9 +89,6 @@ internal object Receipt {
         }
         val text = request.getString("text")
         require(text.isNotBlank() && text.length <= 32000)
-        val qr = request.optString("qr")
-        require(qr.length <= 512)
-        val code = if (qr.isBlank()) null else QRCodeWriter().encode(qr,BarcodeFormat.QR_CODE,128,128)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = if (width == 384) 19f else 21f
             color = Color.BLACK
@@ -107,6 +102,9 @@ internal object Receipt {
         } finally { logo.recycle() }
         out.write(byteArrayOf(27,97,0))
         val columns = if (width == 384) 30 else 42
+        // 12-dot Font A, 30 of 32 or 42 of 48 columns used by the receipt.
+        val margin = if (width == 384) " " else "   "
+        val inset = margin.length * 12
         val title = if (request.optBoolean("duplicate")) "*** DUPLICATE ***\n" else ""
         val body = (title + text).replace('“','"').replace('”','"').replace('‘',39.toChar())
             .replace('’',39.toChar()).replace('·','-').replace('–','-').replace('—','-')
@@ -117,23 +115,18 @@ internal object Receipt {
                 if (bold) out.write(byteArrayOf(27,69,1))
                 if (line.isEmpty()) out.write(10)
                 for (row in line.chunked(columns)) {
-                    out.write(row.toByteArray(Charsets.US_ASCII))
+                    out.write((margin + row).toByteArray(Charsets.US_ASCII))
                     out.write(10)
                 }
                 if (bold) out.write(byteArrayOf(27,69,0))
             } else {
-                val layout = StaticLayout.Builder.obtain(line,0,line.length,paint,width-16)
+                val layout = StaticLayout.Builder.obtain(line,0,line.length,paint,width-2*inset)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(3f,1f).build()
                 raster(out,width,layout.height) { canvas ->
-                    canvas.translate(8f,0f)
+                    canvas.translate(inset.toFloat(),0f)
                     layout.draw(canvas)
                 }
             }
-        }
-        if (code != null) {
-            out.write(byteArrayOf(27,97,1))
-            image(out,code.width,code.height) { x,y -> code[x,y] }
-            out.write(byteArrayOf(27,97,0))
         }
         out.write(byteArrayOf(10,10,10,10))
         out.flush()

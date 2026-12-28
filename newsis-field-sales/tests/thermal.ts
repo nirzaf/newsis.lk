@@ -24,11 +24,8 @@ export async function pairPrinter(page: Page) {
 export async function checkReceipt(page: Page, job: number, width: 58 | 80) {
   await expect.poll(() => page.evaluate(({ index, width }) => {
     const bytes = (window as unknown as { thermalJobs: number[][] }).thermalJobs[index]
-    if (!bytes || bytes.slice(-7).join() !== '27,97,0,10,10,10,10') return null
-    const end = bytes.length - 7
-    const qr = end - (128 * 16 + 8)
-    const prefix = bytes.slice(qr - 3, qr + 8)
-    const body = bytes.slice(2, qr - 3)
+    if (!bytes || bytes.slice(-4).join() !== '10,10,10,10') return null
+    const body = bytes.slice(2, -4)
     let text = ''
     for (let i = 0; i < body.length;) {
       if (body[i] === 29) {
@@ -38,8 +35,9 @@ export async function checkReceipt(page: Page, job: number, width: 58 | 80) {
       } else text += String.fromCharCode(body[i++])
     }
     if (!text.includes('Newsis Ceylon Herbal') || !text.includes('-'.repeat(width === 80 ? 42 : 30))) return null
-    if (text.split('\n').some(row => row.length > (width === 80 ? 42 : 30))) return null
-    if (bytes.slice(qr + 8, end).filter(x => x).length < 300) return null
-    return [...bytes.slice(0, 2), ...prefix]
-  }, { index: job, width })).toEqual([27, 64, 27, 97, 1, 29, 118, 48, 0, 16, 0, 128, 0])
+    const margin = width === 80 ? 3 : 1
+    if (text.split('\n').some(row => row && (!row.startsWith(' '.repeat(margin)) ||
+      row.length > (width === 80 ? 45 : 31)))) return null
+    return bytes.slice(0, 2)
+  }, { index: job, width })).toEqual([27, 64])
 }

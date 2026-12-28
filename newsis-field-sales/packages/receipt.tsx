@@ -69,7 +69,7 @@ export async function printEvent(
   const confirmed = data.queue.find((q) => q.id === id && q.status === 'Synced')?.reference
   const qr = confirmed || (sale ? event.payload.reference : id)
   if (!sheet && !isAndroid) {
-    return sendThermal(pages, qr, settings.width, () => localStorage.setItem(key, '1'))
+    return sendThermal(pages, settings.width, () => localStorage.setItem(key, '1'))
   }
   if (!sheet && isAndroid) {
     let address = settings.address
@@ -81,7 +81,7 @@ export async function printEvent(
     // Never retry a partially printed set as another original.
     localStorage.setItem(key, '1')
     for (const [index, text] of pages.entries())
-      await Native.print({ address, width: settings.width, text, duplicate: copy || index > 0, qr })
+      await Native.print({ address, width: settings.width, text, duplicate: copy || index > 0 })
     return
   }
   const width = sheet && !isAndroid ? (policy?.paperWidth ?? 80) : settings.width
@@ -211,11 +211,11 @@ export async function printSample(kind: SampleKind, roll: 58 | 80, paperWidth?: 
   const sheet = kind === 'invoice' || kind === 'sheet-collection'
   const width = sheet && !isAndroid ? (paperWidth ?? 80) : roll
   const { text, qr } = samplePage(kind, width)
-  if (!sheet && !isAndroid) return sendThermal([text], qr, roll)
+  if (!sheet && !isAndroid) return sendThermal([text], roll)
   if (isAndroid && !sheet) {
     const address = config().address || defaultPrinter((await Native.printers()).printers)
     requireRule(address, 'Choose a paired printer or use Find BLE printer first.')
-    await Native.print({ address, width: roll, text, duplicate: false, qr })
+    await Native.print({ address, width: roll, text, duplicate: false })
     return
   }
   const html = printMarkup(text, kind === 'invoice', width, qr, sheet)
@@ -235,7 +235,7 @@ export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?:
     setError('')
     try {
       await printSample(kind, roll ?? width, paperWidth)
-      setMessage('Check the printed sample for clear text, aligned totals and a complete QR code.')
+      setMessage('Check the printed sample for clear text, aligned totals and even margins.')
     } catch (failure) {
       setError(failure instanceof ThermalError ? failure.message : (kind === 'sale' || kind === 'collection')
         ? 'Select a compatible printer. Check Bluetooth permissions, power and paper for a partial receipt before retrying.'
