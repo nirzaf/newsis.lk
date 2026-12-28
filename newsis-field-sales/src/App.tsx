@@ -1,3 +1,4 @@
+import { AndroidRelease } from './AndroidRelease'
 import { production } from '../packages/environment'
 import { signal } from '../packages/observability'
 import { Button } from '../packages/ui/button'
@@ -141,6 +142,7 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
               Forgot password?
             </a>
           )}
+          {production && <AndroidRelease />}
           {!production && (
             <div className="try">
               <button

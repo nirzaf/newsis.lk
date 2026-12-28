@@ -37,7 +37,7 @@ A debug APK is for an isolated test device. Never put real customer, credential 
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.0 (code 11), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.1 (code 12), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 
@@ -49,6 +49,8 @@ CI builds and checks both apps. The Live web build, Capacitor sync and Gradle re
 3. Download only the **NEWSIS-Sales-Live-signed** artifact and verify its enclosed SHA-256 checksum and signature using `apksigner verify --verbose --print-certs NEWSIS-Sales-Live.apk`. The one-day internal unsigned input only transfers the candidate between isolated jobs. A failed signing step produces no signed release. Initial installation requires the existing production signer and Android user approval.
 
 ### Live automatic updates from 2.0 (code 11)
+
+In a browser, open https://sales.newsis.lk/ and select **Download Android app**. The button reads the current signed release manifest on each click. Check the installed version on the Live sign-in screen or under **More → Check for updates** from 2.1 onward. Android Settings → Apps → NEWSIS Sales Live also shows the version.
 
 Install the signed Live APK once over the existing app. Never uninstall or clear data. Live checks on launch and on resume after an hour. More → Check for updates retries on demand. A newer APK downloads privately from https://sales.newsis.lk/assets/android/ and must match the installed signer, package, release version, size and SHA-256. Finish drafts and sync all users before installing. Allow updates from NEWSIS Sales Live when prompted and confirm in Android. Later defers optional prompts for 24 hours. Training and browser users do not install these packages.
 

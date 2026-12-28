@@ -1,3 +1,4 @@
+import { useInstalledVersion } from "../../../src/AndroidRelease";
 import { production } from "../../../packages/environment";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
@@ -110,6 +111,7 @@ function BiometricUnlock() {
 	);
 }
 function More() {
+	const installed = useInstalledVersion();
 	const { state, go, run, logout, queue, busy, printerSettings, demo } =
 		useDesk();
 	return (
@@ -155,7 +157,7 @@ function More() {
 					onClick={() => go("Sync")}
 				/>
 				{isAndroid && production && (
-					<Row label="Check for updates" icon={RefreshCw}
+					<Row label="Check for updates" icon={RefreshCw} detail={installed}
 						onClick={() => run(() => Native.checkForUpdates())} />
 				)}
 				{printerSettings && (
