@@ -4,7 +4,6 @@ import json
 from collections import defaultdict
 
 import frappe
-from frappe.utils import today
 
 from . import approvals
 from .access import (
@@ -42,15 +41,12 @@ class FieldCredit:
             return super().check_overdue_billing_threshold()
 
     def before_submit(self):
-        if (
-            self.doctype == "Sales Order"
-            and self.flags.get("field_credit") is not _AUTHORISED
-        ):
+        if self.doctype == "Sales Order":
             require(
                 not frappe.db.exists(
                     "Field Approval", dict(kind="special_order", subject=self.name)
                 ),
-                "Use the Field Sales approval centre to submit this special order",
+                "This legacy draft cannot be submitted",
             )
         hook = getattr(super(), "before_submit", None)
         if hook:
@@ -127,7 +123,7 @@ def _claim(ctx, p, customer, record, kind):
 
 
 def _check_credit(company, customer, exposure, offline):
-    """Caller holds Customer through submission. Recheck at special-order approval too."""
+    """Caller holds Customer through submission."""
     from .payments import credit_blocked
 
     limit, outstanding, overdue = locked_credit(company, customer)
@@ -260,39 +256,6 @@ def request_cancel(ctx, p, record):
     )
 
 
-def request_special(ctx, p, record, doc):
-    data = dict(
-        revision=str(doc.modified),
-        customer=doc.customer,
-        total=p["total"],
-        warehouse=ctx.warehouse,
-        delivery=p["delivery"],
-        lines=_quote(p["lines"]),
-    )
-    replaces = p.get("replaces")
-    if replaces:
-        original = _original(replaces, ctx.user, doc.customer, ctx.warehouse, "order")
-        require(
-            frappe.db.exists(
-                "Field Approval",
-                dict(
-                    name=original.name,
-                    kind="special_order",
-                    subject=original.reference,
-                    requester=ctx.user,
-                    state="Rejected",
-                ),
-            )
-            and not json.loads(original.details).get("replacedBy"),
-            "Select a rejected order",
-        )
-        audit(original, replacedBy=record.name)
-        original.save(ignore_permissions=True)
-        data["replaces"] = original.name
-    detail = f"{doc.customer} · LKR {p['total'] / 100:.2f} · {p['delivery']} · {p['reason'].strip()}"
-    approvals.request("special_order", doc.name, detail, data, key=record.name)
-
-
 def decide(row, approved: bool, reason: str) -> str:
     """Invoked by the role-checked approval centre while holding the approval row lock."""
     from .api.v1 import _posting_ready
@@ -303,6 +266,7 @@ def decide(row, approved: bool, reason: str) -> str:
         return ""
     if row.kind in ("discount", "overdue"):
         return row.name
+    require(row.kind in CANCEL, "Legacy requests can only be rejected with a reason")
     settings = configuration()
     _posting_ready(settings)
     data = json.loads(row.data)
@@ -313,63 +277,28 @@ def decide(row, approved: bool, reason: str) -> str:
         and tx.agent == row.requester
         and tx.customer == data["customer"]
     )
-    if row.kind in CANCEL:
-        event, dt = CANCEL[row.kind]
-        source = _original(data["targetId"], tx.agent, tx.customer, tx.warehouse, event)
-        require(source.reference == row.subject)
-        if event == "sale":
-            from .payments import reservations
+    event, dt = CANCEL[row.kind]
+    source = _original(data["targetId"], tx.agent, tx.customer, tx.warehouse, event)
+    require(source.reference == row.subject)
+    if event == "sale":
+        from .payments import reservations
 
-            # Unsettled allocations have no Payment Entry link for ERPNext to inspect.
-            # Lock in the same order as collection and clearance to close the race.
-            frappe.get_doc("Customer", tx.customer, for_update=True)
-            require(
-                not reservations(tx.customer).get(row.subject),
-                "Finance must resolve the pending cheque or transfer before invoice cancellation.",
-            )
-        doc = frappe.get_doc(dt, row.subject, for_update=True)
+        # Unsettled allocations have no Payment Entry link for ERPNext to inspect.
+        # Lock in the same order as collection and clearance to close the race.
+        frappe.get_doc("Customer", tx.customer, for_update=True)
         require(
-            doc.docstatus == 1
-            and doc.customer == tx.customer
-            and doc.company == settings.company
-            and doc.currency == "LKR"
+            not reservations(tx.customer).get(row.subject),
+            "Finance must resolve the pending cheque or transfer before invoice cancellation.",
         )
-        doc.flags.ignore_permissions = True
-        doc.cancel()  # Native linked-payment, fulfilment and accounting restrictions still apply.
-        return doc.name
+    doc = frappe.get_doc(dt, row.subject, for_update=True)
     require(
-        row.kind == "special_order"
-        and tx.reference == row.subject
-        and config()["orders"]
-        and config()["specialOrders"]
-    )
-    doc = frappe.get_doc("Sales Order", row.subject, for_update=True)
-    require(
-        doc.docstatus == 0
+        doc.docstatus == 1
         and doc.customer == tx.customer
         and doc.company == settings.company
         and doc.currency == "LKR"
-        and doc.selling_price_list == settings.price_list
-        and str(doc.modified) == data["revision"]
-        and cents(doc.grand_total) == data["total"]
-        and str(doc.delivery_date) >= today(),
-        "Draft changed or delivery expired. Reject for resubmission.",
     )
-    # The decision covers the original draft only. Recheck holds before turning it into a live order.
-    buyer = frappe.get_doc("Customer", tx.customer, for_update=True)
-    require(not buyer.disabled, "Customer is disabled")
-    details = json.loads(tx.details)
-    _, _, overdue = _check_credit(
-        settings.company, tx.customer, data["total"], details.get("offline", False)
-    )
-    if overdue:
-        require(details.get("overdueApproval"), "Overdue credit needs approval")
     doc.flags.ignore_permissions = True
-    submit_checked(doc)
-    require(
-        doc.docstatus == 1 and cents(doc.grand_total) == data["total"],
-        "ERP order changed",
-    )
+    doc.cancel()  # Native linked-payment, fulfilment and accounting restrictions still apply.
     return doc.name
 
 
@@ -412,6 +341,8 @@ def progress(ctx, customers):
             approval.state,
             approval.resolution,
             order.status,
+            order.docstatus,
+            order.transaction_date,
             order.per_delivered,
             order.per_billed,
             order.delivery_date,
@@ -441,6 +372,8 @@ def progress(ctx, customers):
             entry["lines"] = _quote(details["lines"])
         if r.status:
             entry.update(
+                docstatus=r.docstatus,
+                orderDate=str(r.transaction_date),
                 delivered=min(10000, max(0, cents(r.per_delivered))),
                 billed=min(10000, max(0, cents(r.per_billed))),
                 delivery=str(r.delivery_date),

@@ -51,6 +51,7 @@ class TestPaymentFlow(IntegrationTestCase):
         options = dict(
             checkoutMethods=["Bank", "Cheque", "Card"],
             cardMode="Test terminal",
+            creditSales=False,
             splitPayments=False,
         )
         with patch.dict(frappe.conf, field_sales_mobile=options):
@@ -65,6 +66,11 @@ class TestPaymentFlow(IntegrationTestCase):
             )
             self.assertEqual(frappe.db.count("Payment Entry"), 0)
             self.assertEqual(frappe.db.count("Cheque Register"), 0)
+            partial = sale | dict(payments=[cheque, transfer | dict(amount=self.rate - 1)])
+            self.rejected(self.event("sale", partial))
+            with patch.object(payments, "credit_blocked", return_value=True):
+                self.rejected(self.event("sale", sale))
+            self.assertEqual(frappe.db.count("Sales Invoice"), 0)
             parent, invoice = self.send("sale", sale)  # sends the same event twice
             held = [str(uuid5(UUID(parent), method)) for method in ("Cheque", "Bank")]
             for event_id in (parent, *held):

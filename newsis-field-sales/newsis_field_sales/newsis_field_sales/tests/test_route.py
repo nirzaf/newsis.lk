@@ -394,15 +394,10 @@ class TestRoute(IntegrationTestCase):
             self.assertEqual(
                 frappe.db.get_value("Sales Order", submitted, "docstatus"), 1
             )
-            _, special = self.send(
-                "order", dict(order, special=True, reason="Office approval")
-            )
-            self.assertEqual(
-                frappe.db.get_value("Sales Order", special, "docstatus"), 0
-            )
+            self.rejected(self.event("order", dict(order, special=True)))
             statuses = v1.bootstrap(self.device, "2")["report"]["orders"]
-            self.assertEqual(len(statuses), 2)
-            self.assertIn("Draft", statuses.values())
+            self.assertEqual(len(statuses), 1)
+            self.assertNotIn("Draft", statuses.values())
             self.assertEqual(frappe.db.count("Sales Invoice"), 0)
             self.assertEqual(frappe.db.count("Payment Entry"), 0)
 
@@ -413,14 +408,16 @@ class TestRoute(IntegrationTestCase):
         order = self.sale(1)
         del order["reference"], order["cash"]
         order.update(
-            delivery=frappe.utils.today(), special=True, reason="Office review"
+            delivery=frappe.utils.today(), special=False, reason="Office review"
         )
         with patch.dict(frappe.conf, field_sales_mobile=dict(orders=False, specialOrders=False)):
             self.rejected(self.event("order", order))
         with patch.dict(
             frappe.conf, field_sales_mobile=dict(orders=True, specialOrders=True, submitOrders=False)
         ):
-            self.rejected(self.event("order", dict(order, reason="")))
+            for invalid in (dict(special=True), dict(replaces=key()), dict(cash=1),
+                            dict(payments=[]), dict(returnCredit={}), dict(special=0)):
+                self.rejected(self.event("order", order | invalid))
             self.rejected(
                 self.event("order", dict(order, customerId="Training Shop 3")),
                 frappe.PermissionError,
@@ -431,8 +428,8 @@ class TestRoute(IntegrationTestCase):
                     dict(order, lines=[dict(order["lines"][0], caseSize=99999)]),
                 )
             )
-            for special in (True, False):
-                _, reference = self.send("order", dict(order, special=special))
+            for reason in ("", "Office review"):
+                _, reference = self.send("order", dict(order, reason=reason))
                 saved = frappe.get_doc("Sales Order", reference)
                 self.assertEqual(saved.docstatus, 0)
                 self.assertEqual(saved.customer, self.customer)

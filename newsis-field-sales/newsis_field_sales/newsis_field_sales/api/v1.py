@@ -403,6 +403,18 @@ def _dashboard_rows(doctype, fields):
     return frappe.qb.from_(table).select(*fields).where(field_only(table.customer)).run(as_dict=True)
 
 
+def _order_flag(raw):
+    if not raw:
+        return {}
+    try:
+        details = json.loads(raw)
+    except ValueError:
+        return {}  # Unreadable history has no verified transaction type.
+    if isinstance(details, dict) and "review" not in details and type(details.get("special")) is bool:
+        return {"special": details["special"]}
+    return {}
+
+
 @frappe.whitelist(methods=["GET"])
 def dashboard():
     authorized(MANAGER, ACCOUNTS, STOCK)
@@ -543,6 +555,16 @@ def dashboard():
                 )
             )
     if finance_access:
+        tx = frappe.qb.DocType("Mobile Sync Transaction")
+        # Reviews share the order event kind but reference their own request ID.
+        order_details = (
+            frappe.qb.terms.Case()
+            .when(
+                (tx.kind == "order") & (tx.reference != tx.name) & (tx.reference != ""),
+                tx.details,
+            )
+            .as_("order_details")
+        )
         for d in _dashboard_rows(
             "Mobile Sync Transaction",
             fields=[
@@ -556,6 +578,7 @@ def dashboard():
                 "customer",
                 "reference",
                 "state",
+                order_details,
             ],
         ):
             result["transactions"].append(
@@ -570,6 +593,7 @@ def dashboard():
                     customerId=d.customer,
                     reference=d.reference,
                     status=d.state,
+                    **_order_flag(d.order_details),
                 )
             )
         for d in frappe.get_all(

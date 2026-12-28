@@ -82,8 +82,9 @@ def options(ctx):
     return dict(
         orders=settings.get("orders") is True,
         outletApproval=settings.get("outletApproval") is True,
-        specialOrders=settings.get("specialOrders") is True
-        and settings.get("orders") is True,
+        specialOrders=False,
+        defaultTransaction=settings["defaultTransaction"],
+        creditSales=settings["creditSales"] is True,
         towns=choices("towns"),
         categories=choices("categories"),
         channels=choices("channels"),

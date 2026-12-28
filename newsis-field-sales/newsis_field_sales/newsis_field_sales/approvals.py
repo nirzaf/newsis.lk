@@ -50,7 +50,7 @@ def _log(actor, state, reason):
 
 
 def request(kind, subject, reason, data, *, key=None):
-    require(kind in ROLES and isinstance(data, dict))
+    require(kind in ROLES and kind != "special_order" and isinstance(data, dict))
     user = frappe.session.user
     require(user and user != "Guest")
     key = text(key or str(uuid4()))

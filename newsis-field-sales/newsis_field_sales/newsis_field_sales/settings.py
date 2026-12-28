@@ -38,7 +38,9 @@ DEFAULTS = dict(
     discountLimits={},
     freeLimits={},
     orders=True,
-    specialOrders=True,
+    specialOrders=False,
+    defaultTransaction="invoice",
+    creditSales=True,
     submitOrders=True,
     creditDays=30,
     checkoutMethods=["Bank", "Cheque"],
@@ -101,6 +103,10 @@ def effective(row):
     result["checkoutMethods"] = [
         m for m in ("Bank", "Cheque") if m in (result.get("checkoutMethods") or [])
     ]
+    # Never reactivate the retired workflow from site config or an older revision.
+    result["specialOrders"] = False
+    if result["orders"] is not True or result["defaultTransaction"] != "order":
+        result["defaultTransaction"] = "invoice"
     result["cardEnabled"] = False
     result["qr"] = False
     for key, (lo, hi) in RANGES.items():
@@ -140,7 +146,12 @@ def validate(values):
     require(values["printer"] in ("CX80B", "Epson LQ-310"))
     require(values["categories"], "At least one category is required")
     require(
-        not values["specialOrders"] or values["orders"], "Enable normal orders first"
+        not values["specialOrders"], "Legacy orders cannot be enabled"
+    )
+    require(
+        values["defaultTransaction"] in ("invoice", "order")
+        and (values["orders"] or values["defaultTransaction"] == "invoice"),
+        "Choose Sales Invoice as the default when Pre Orders are disabled",
     )
     require(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", values["reportTime"]))
     for key, maximum in (("discountLimits", 10000), ("freeLimits", 100000)):
@@ -238,10 +249,14 @@ def save_business_settings(version: int, changes: dict, reason: str):
         integer(version) == merged["version"], "Settings changed. Reload before saving."
     )
     old = public_settings(merged)
+    if changes.get("orders") is False and "defaultTransaction" not in changes:
+        changes = {**changes, "defaultTransaction": "invoice"}
     values = {**old, **changes}
     validate(values)
     require(values != old, "No settings changed")
     overrides = json.loads(previous.policy_values) if previous else {}
+    if "specialOrders" in overrides:
+        overrides["specialOrders"] = False
     insert(
         VERSION,
         revision_id=f"POL-{version + 1:08d}",

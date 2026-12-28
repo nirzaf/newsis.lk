@@ -1,6 +1,7 @@
 """Q77–Q86 exercising submitted vouchers on the guarded, disposable training site."""
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -428,7 +429,10 @@ class TestFieldReturns(IntegrationTestCase):
         second = self.data["customers"][1]["id"]
         self.assertFalse(returns.snapshot(self.ctx, [second])["returnCredits"])
         self.rejected(self.event("sale", dict(checkout, customerId=second)))
-        _, number = self.send("sale", checkout)
+        with patch.dict(frappe.conf, field_sales_mobile=dict(creditSales=False)):
+            partial = checkout | dict(returnCredit=dict(note=note, amount=self.rate - 1))
+            self.rejected(self.event("sale", partial))
+            _, number = self.send("sale", checkout)
         self.assertEqual(returns._due(number), 0)
         self.assertEqual(returns._due(note), 0)
         self.rejected(self.event("sale", dict(self.sale(1), cash=0, returnCredit=credit)))

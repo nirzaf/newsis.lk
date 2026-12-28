@@ -213,9 +213,16 @@ def order(ctx, p, record):
     from . import sales_approval as review
     from .returns import default_taxes
 
+    require(
+        p.get("special") is False and "replaces" not in p,
+        "Legacy orders cannot be submitted. Keep the original for supervisor review.",
+    )
+    require(
+        not {"cash", "payments", "returnCredit", "allocations"}.intersection(p),
+        "Pre Orders cannot include payments",
+    )
     if "review" in p:
         kind = text(p["review"])
-        require(p.get("special") is False, "Invalid review")
         if kind in review.CANCEL:
             require(p.get("lines") == [] and p.get("total") == 0)
             return review.request_cancel(ctx, p, record)
@@ -223,15 +230,9 @@ def order(ctx, p, record):
         customer, _, total, exceptional, _ = _priced_lines(ctx, p)
         require(total > 0)
         return review.request_exception(ctx, p, record, customer, exceptional)
-    special = p.get("special")
     settings = config()
-    require(
-        settings.get("orders") is True
-        and type(special) is bool
-        and (not special or settings.get("specialOrders") is True),
-        "Orders not authorised",
-    )
-    reason = text(p.get("reason"), 500, not special)
+    require(settings.get("orders") is True, "Pre Orders are disabled")
+    reason = text(p.get("reason"), 500, True)
     delivery = text(p.get("delivery"), 10)
     try:
         requested = date.fromisoformat(delivery)
@@ -241,13 +242,13 @@ def order(ctx, p, record):
     customer, items, total, exceptional, shortages = _priced_lines(ctx, p)
     company = ctx.settings.company
     require(total > 0, "Order requires a paid item")
-    consistent(special or not shortages, "Unavailable stock requires a special order")
-    review.check_terms(
-        ctx, p, customer, record, total, exceptional=exceptional and not special
+    consistent(
+        not shortages,
+        "Insufficient stock for this Pre Order. Reduce quantities or replenish stock.",
     )
+    review.check_terms(ctx, p, customer, record, total, exceptional=exceptional)
     for item in items:
         item["delivery_date"] = delivery
-    # A special order always stops at a native draft for authorised office review.
     doc = insert(
         "Sales Order",
         company=company,
@@ -264,12 +265,9 @@ def order(ctx, p, record):
     )
     doc.add_comment(
         "Comment",
-        ("Special order for approval" if special else "Field order")
-        + (" — " + frappe.utils.escape_html(reason) if reason else ""),
+        "Pre Order" + (" — " + frappe.utils.escape_html(reason) if reason else ""),
     )
-    if special:
-        review.request_special(ctx, p, record, doc)
-    elif settings.get("submitOrders") is True:
+    if settings.get("submitOrders") is True:
         review.submit_checked(doc)
     require(
         total == cents(doc.grand_total)
@@ -372,10 +370,13 @@ def sale(ctx, p, record):
         note = p["returnCredit"]
         require(isinstance(note, dict) and set(note) == {"note", "amount"})
         offset = integer(note["amount"], 1, total)
-        require(
-            offset + cash + sum(part for _, part, _ in pending) <= total,
-            "Payments and credit note exceed invoice total",
-        )
+    covered = cash + offset + sum(part for _, part, _ in pending)
+    require(covered <= total, "Payments and credit note exceed invoice total")
+    consistent(
+        policy["creditSales"] is True or covered == total,
+        "Credit sales are disabled. Cover the full invoice amount.",
+    )
+    # Uncleared payments cover checkout but remain credit exposure until clearance.
     review.check_terms(
         ctx, p, customer, record, total - cash - offset, exceptional=exceptional
     )

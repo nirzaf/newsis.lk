@@ -62,6 +62,30 @@ class TestBusiness(IntegrationTestCase):
             self.assertEqual(before(), original)
             self.assertTrue(v1.attendance(self.session_id)["checkin"]["photo"])
 
+    def test_transaction_policy_upgrade_and_default(self):
+        frappe.set_user(pilot.MANAGER_USER)
+        with patch.dict(frappe.conf, field_sales_mobile=dict(specialOrders=True)):
+            data = settings.business_settings()
+            self.assertFalse(data["values"]["specialOrders"])
+            self.assertTrue(data["values"]["creditSales"])
+            self.assertEqual(data["values"]["defaultTransaction"], "invoice")
+            v = data["version"]
+            for bad in (dict(creditSales=1), dict(specialOrders=True),
+                        dict(defaultTransaction="special"), dict(orders=False, defaultTransaction="order")):
+                self.assertRaises(frappe.ValidationError, settings.save_business_settings, v, bad, "test")
+            settings.save_business_settings(
+                v, dict(defaultTransaction="order", creditSales=False), "Pre Orders first"
+            )
+            frappe.set_user(pilot.REP_USER)
+            policy = v1.bootstrap(self.device, "2")["policy"]
+            self.assertEqual(policy["defaultTransaction"], "order")
+            self.assertFalse(policy["creditSales"] or policy["specialOrders"])
+            frappe.set_user(pilot.MANAGER_USER)
+            settings.save_business_settings(v + 1, dict(orders=False), "Pause Pre Orders")
+            data = settings.business_settings()
+            self.assertEqual(data["values"]["defaultTransaction"], "invoice")
+            self.assertEqual(data["history"][0]["changes"]["defaultTransaction"], ["order", "invoice"])
+
     def test_version_history_scope(self):
         self.assertRaises(frappe.PermissionError, settings.business_settings)
         self.assertRaises(
