@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEWSIS · Product editor</title>
+<style>body{font:16px/1.5 system-ui;color:#143830;margin:3rem auto;padding:1rem;max-width:32rem}button{padding:.7rem 1rem;background:#006451;color:white;border:none;border-radius:.5rem}</style>
+<h2>NEWSIS · ERPNext</h2>
+<p id="status">Start from Products in Medusa Admin.</p>
+<button id="back">Return to Medusa</button>
+<script>
+const admin = "https://admin.newsis.lk"
+const editor = window.opener
+const statusLine = document.getElementById("status")
+document.getElementById("back").onclick = () => editor?.focus()
+let busy = false
+let loaded = false
+function reply(type, data) { editor.postMessage({ type, data }, admin) }
+window.addEventListener("message", async event => {
+  if (!editor || event.origin !== admin || event.source !== editor || busy) return
+  const {type, code, product, photo} = event.data || {}
+  const save = type === "catalogue-save"
+  if (type !== "catalogue-load" && !(save && loaded)) return
+  busy = true
+  try {
+    const body = new FormData()
+    if (save) {
+      body.append("payload", JSON.stringify(product))
+      if (photo) body.append("photo", photo)
+    } else body.append("code", code || "")
+    const response = await fetch("/api/method/newsis_sidebar.catalogue." + (save ? "save_product" : "load_product"), {
+      method: "POST", body, headers: {"X-Frappe-CSRF-Token": {{ editor_token | tojson }}}, redirect: "error"
+    })
+    const result = await response.json()
+    if (!response.ok || !result.message) {
+      let reason = response.status === 403 ? "Check ERPNext access and sign in again." : "Check ERPNext item and price settings."
+      if (response.status === 417 && result._server_messages) {
+        const first = JSON.parse(result._server_messages)[0]
+        reason = JSON.parse(first).message || reason
+      }
+      throw new Error(reason)
+    }
+    loaded = !save
+    statusLine.textContent = save ? "Saved in ERPNext. You can close this window." : "Connected. Keep this window open while editing in Medusa."
+    reply(save ? "catalogue-saved" : "catalogue-data", result.message)
+    editor.focus()
+  } catch (error) {
+    statusLine.textContent = "Return to Medusa to review the error."
+    reply("catalogue-error", error.message)
+  } finally { busy = false }
+})
+if (editor) reply("catalogue-ready")
+</script>
+</html>

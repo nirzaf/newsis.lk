@@ -1,5 +1,5 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
-import { useLocation } from "react-router-dom"
+import { Navigate, useLocation } from "react-router-dom"
 import { forPath } from "../guides/catalog"
 import { ContextGuide } from "../guides/guide"
 import type {} from "@medusajs/admin-shared"
@@ -13,6 +13,10 @@ declare module "@medusajs/admin-shared" {
 
 export default function PageGuide() {
   const { pathname } = useLocation()
+  const path = pathname.replace(/^\/app\//, "/").replace(/\/$/, "")
+  if (path === "/products/create") return <Navigate replace to="/catalogue-editor" />
+  const edit = path.match(/^\/products\/(prod_[a-zA-Z0-9]+)\/(edit|media)$/)
+  if (edit) return <Navigate replace to={"/catalogue-editor?id=" + edit[1]} />
   const area = forPath(pathname)
   return area ? <ContextGuide key={area.path} area={area} /> : null
 }
