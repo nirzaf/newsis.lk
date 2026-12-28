@@ -12,7 +12,7 @@ export const paymentMethodsData: Record<
     icon: <CreditCard />,
   },
   pp_system_default: {
-    title: "Manual Payment",
+    title: "COD payment",
     icon: <Cash />,
   },
   // Add more payment providers here
