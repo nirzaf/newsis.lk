@@ -2,8 +2,8 @@ name: Field Sales verification
 on:
   workflow_call:
     outputs:
-      signed_artifact:
-        value: ${{ jobs.sign-live.outputs.signed_artifact }}
+      candidate:
+        value: ${{ jobs.verify.outputs.candidate }}
       artifact:
         value: ${{ jobs.verify.outputs.artifact }}
   workflow_dispatch:
@@ -133,7 +133,7 @@ jobs:
     needs: verify
     if: >-
       github.repository == 'nirzaf/newsis.lk' && github.ref == 'refs/heads/main' &&
-      needs.verify.outputs.candidate != ''
+      github.event_name == 'workflow_dispatch' && inputs.sign_live && needs.verify.outputs.candidate != ''
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 10
