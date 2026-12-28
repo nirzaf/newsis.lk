@@ -428,7 +428,7 @@ def customers(ctx, full, read_only=False):
         )
         if full:
             entry.update(
-                creditApproved=limits.get(stop.customer, 0) > 0,
+                creditApproved=True,  # No individual limit prerequisite. Holds are separate.
                 overdue=stop.customer in overdue,
                 saleReviews=reviews.get(stop.customer, []),
             )

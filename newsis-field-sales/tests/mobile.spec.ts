@@ -233,7 +233,7 @@ test('new customers need unique details, photo and GPS before billing', async ({
   await click(/Review ·/)
   await click(/^Credit$/)
   await expect(button(page, /Confirm sale/)).toBeDisabled()
-  await expect(page.getByRole('alert')).toContainText('credit limit')
+  await expect(page.getByRole('alert')).toContainText('offline allowance')
 })
 
 test('a paid line and a free line share stock and have separate return eligibility', async ({ page }) => {

@@ -903,7 +903,7 @@ export function Register() {
 					);
 				else
 					done(
-						"Customer saved. Cash only until credit approval. Sync to check for duplicates.",
+						"Customer saved. Sync to check for duplicates and refresh credit details.",
 						"Customer",
 						event.payload.id || event.id,
 					);

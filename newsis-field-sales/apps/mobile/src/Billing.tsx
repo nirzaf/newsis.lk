@@ -40,7 +40,6 @@ import { CheckoutPayment } from "./CheckoutPayment";
 import {
 	grant,
 	needsDiscount,
-	overdue,
 	stockLimit,
 } from "../../../packages/sale-rules";
 import { ApprovalAction, StockWarnings } from "./SaleReview";
@@ -433,9 +432,6 @@ export function Checkout() {
 				Review invoice
 			</Title>
 			<StockWarnings />
-			{overdue(state, customer) && !grant(customer, cart.lines, "overdue") && (
-				<ApprovalAction customer={customer} kind="overdue" />
-			)}
 			{aboveLimit ? (
 				<>
 					<Summary lines={cart.lines} />

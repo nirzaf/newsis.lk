@@ -4,6 +4,8 @@ See the [illustrated steps](../../docs/release-notes/user-guide/15-field-sales/R
 
 ## Business settings
 
+From Android 2.6.2 and the matching web release, online credit sales and Pre Orders are enabled by default without an individual credit limit or overdue approval. Overdue invoices show a warning. A bounced cheque still requires finance clearance. Existing offline limits, stock checks and explicit policy switches still apply. Previously queued grants remain tied to their original transaction.
+
 - **Orders & credit** retains the existing `orders` and `submitOrders` flags. With automatic submission off, synchronisation saves a draft Sales Order. With it on, ERPNext validates and submits that same order. Enable Pre Orders before selecting them as the default. The default applies when selecting a customer for a new basket. Existing installations start on Sales Invoice.
 - **Payments & cheques → Allow Credit Sales** defaults to on. Turning it off requires invoice coverage to the cent by permitted payments and applied return credit. A transfer or cheque still requires evidence, eligibility checks and finance clearance. Collections, prior debt and Pre Order eligibility do not change.
 - A permitted manager must review and publish with a reason. Keep the revision and refresh devices. The server enforces current policy even on earlier clients. Resolve rejected offline work by its original reference before entering anything again.

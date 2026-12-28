@@ -29,7 +29,7 @@ export function Review() {
   }
   const allowed = state.policy?.orders
   const excess = Math.max(0, customer.outstanding + total - customer.creditLimit)
-  const block = creditCheck({ ...state, online }, customer, cart.lines, total)
+  const block = creditCheck({ ...state, online }, customer, total)
   const unavailable = shortages(state.products, cart.lines).length > 0
   const aboveLimit =
     !grant(customer, cart.lines, 'discount') &&
@@ -78,8 +78,8 @@ export function Review() {
           {aboveLimit && (
             <p role="alert">An item discount exceeds its limit. Go back and edit the discount.</p>
           )}
-          {overdue(state, customer) && !grant(customer, cart.lines, 'overdue') && (
-            <ApprovalAction kind="overdue" customer={customer} />
+          {overdue(state, customer) && (
+            <p className="nf-warn" role="status">This customer has overdue invoices. Check the balance before ordering.</p>
           )}
           <form
             className="nf-stack"
@@ -314,7 +314,7 @@ export function Orders() {
             Choose products
           </button>
         )}
-        <p>Sync and refresh to see approval, delivery and billing progress.</p>
+        <p>Sync and refresh to see order, delivery and billing progress.</p>
         {!!orders.length && (
           <>
             <label>

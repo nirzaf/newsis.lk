@@ -69,6 +69,17 @@ it('Q39 Q52 displays the signed stock and credit projections without disabling c
   expect(screen.getByRole<HTMLButtonElement>('button', { name: /Confirm sale/ }).disabled).toBe(false)
 })
 
+it('warns without requesting permission on overdue credit with no limit', () => {
+  const { value, customer, state } = desk()
+  Object.assign(customer, { overdue: true, creditApproved: false, creditLimit: 0 })
+  render(<Context.Provider value={value}><Review /></Context.Provider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Credit' }))
+  expect(screen.getByText(/has overdue invoices/)).toBeTruthy()
+  expect(screen.queryByText(/Overdue credit exception|Send for approval/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Confirm sale/ }))
+  expect(state.invoices).toHaveLength(1)
+})
+
 it('discounted invoices and Pre Orders need no discount request', () => {
   const { value, cart, state } = desk()
   cart.lines[0].discountBps = 1250
@@ -237,6 +248,7 @@ it('saves a Pre Order without invoice credit sales, stock movement or payment', 
   const { value, state, policy, cart, customer } = desk()
   policy.creditSales = false
   cart.lines[0].qty = 1
+  Object.assign(customer, { overdue: true, creditApproved: false, creditLimit: 0 })
   const before = customer.outstanding
   const order = { special: false, delivery: '2099-04-01', reason: 'Leave at desk' }
   value.cart = { ...cart, order }
@@ -245,6 +257,8 @@ it('saves a Pre Order without invoice credit sales, stock movement or payment', 
       <Review />
     </Context.Provider>,
   )
+  expect(screen.getByText(/has overdue invoices/)).toBeTruthy()
+  expect(screen.queryByText(/Overdue credit exception|Send for approval/)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Queue Pre Order/ }))
   await vi.waitFor(() =>
     expect(value.done).toHaveBeenCalledWith(

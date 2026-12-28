@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { sample } from '../packages/client'
 import type { Line, Payloads, State } from '../packages/contracts'
 import { apply, calculate, newEvent, setup } from '../packages/engine'
-import { businessDay, creditCheck, grant, shortages, stockLimit } from '../packages/sale-rules'
+import { businessDay, creditCheck, overdue, grant, shortages, stockLimit } from '../packages/sale-rules'
 
 function start() {
   const data = sample()
@@ -113,28 +113,30 @@ describe('Client-approved sales decisions', () => {
     expect(saved.customers[0].outstanding).toBe(695000)
     expect(saved.invoices[0].dueDate).toBe('2026-03-03')
     customer.creditApproved = false
-    expect(() => apply(state, event)).toThrow('Credit')
+    customer.creditLimit = 0
+    expect(apply(state, event).customers[0].outstanding).toBe(695000)
     customer.creditApproved = true
     customer.overdue = true
-    expect(() => apply(state, event)).toThrow('Overdue')
+    expect(apply(state, event).customers[0].outstanding).toBe(695000)
     expect(apply(state, sale(state, [line], { cash: 675000 })).customers[0].outstanding).toBe(20000)
     const id = crypto.randomUUID()
     customer.saleReviews = [{ kind: 'overdue', id, lines: [line], status: 'Approved' }]
     const approved = sale(state, [line])
-    expect(approved.payload.creditApproval).toBe(id)
+    expect(approved.payload.creditApproval).toBeUndefined()
+    approved.payload.creditApproval = id // legacy queued approval
     expect(apply(state, approved).customers[0].saleReviews?.[0].consumed).toBe(true)
     customer.bouncedCheque = true
     expect(() => apply(state, approved)).toThrow('bounced')
-    expect(creditCheck(state, customer, [line], 0)).toBe('')
+    expect(creditCheck(state, customer, 0)).toBe('')
   })
   it('Q53, Q56 and Q122 consider assigned invoice dates independently of the offline limit', () => {
     const { state, customer, policy, line } = start()
     state.online = false
     policy.offlineCreditLimit = 10000
-    expect(creditCheck(state, customer, [line], 10000)).toBe('')
-    expect(creditCheck(state, customer, [line], 10001)).toContain('offline')
+    expect(creditCheck(state, customer, 10000)).toBe('')
+    expect(creditCheck(state, customer, 10001)).toContain('offline')
     customer.creditLimit = 1000000
-    expect(creditCheck(state, customer, [line], 10001)).toContain('offline')
+    expect(creditCheck(state, customer, 10001)).toContain('offline')
     state.invoices = [
       {
         customerId: customer.id,
@@ -147,12 +149,13 @@ describe('Client-approved sales decisions', () => {
         lines: [],
       },
     ]
-    expect(creditCheck(state, customer, [line], 1, '2026-04-01')).toBe('')
-    expect(creditCheck(state, customer, [line], 1, '2026-04-02')).toContain('Overdue')
+    expect(overdue(state, customer, '2026-04-01')).toBe(false)
+    expect(overdue(state, customer, '2026-04-02')).toBe(true)
+    expect(creditCheck(state, customer, 1)).toBe('')
     expect(businessDay('2026-03-31T18:30:00Z')).toBe('2026-04-01')
     state.invoices[0].paid = 20
     delete policy.offlineCreditLimit
-    expect(creditCheck(state, customer, [line], 1)).toContain('offline')
+    expect(creditCheck(state, customer, 1)).toContain('offline')
   })
   it('Q85 reserves an approved credit only once and refuses a mismatched invoice total', () => {
     const { state, customer, policy, line } = start()

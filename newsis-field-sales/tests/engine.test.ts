@@ -40,7 +40,9 @@ describe('Vehicle ledger', () => {
     sale.payload.lines[0].price = 1
     expect(() => apply(s, sale)).toThrow('price')
     s.customers[0].creditLimit = 0
-    expect(() => apply(s, invoice(s))).toThrow('Credit')
+    expect(apply(s, invoice(s)).customers[0].outstanding).toBe(88000)
+    s.online = false
+    expect(() => apply(s, invoice(s))).toThrow('offline allowance')
     expect(s.products[0].stock).toBe(18)
   })
   it.each([true, false])('requires full invoice payment when credit sales are off, online=%s', (online) => {
@@ -68,7 +70,7 @@ describe('Vehicle ledger', () => {
     expect(mixed.invoices[0]).toMatchObject({ paid: 89999, pendingBank: 1 })
     expect(mixed.customers[0].outstanding).toBe(s.customers[0].outstanding + 1)
     s.customers[0].creditApproved = false
-    expect(() => apply(s, partial)).toThrow('approved credit limit')
+    expect(apply(s, partial).invoices[0].pendingBank).toBe(1)
     bank.photo = ''
     expect(() => apply(s, partial)).toThrow('evidence')
   })

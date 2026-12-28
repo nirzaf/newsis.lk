@@ -1,4 +1,4 @@
-import { creditCheck } from '../../../packages/sale-rules'
+import { creditCheck, overdue } from '../../../packages/sale-rules'
 import { operatingBalance } from '../../../packages/payments'
 import { useState, type ReactNode } from 'react'
 import type { Customer } from '../../../packages/contracts'
@@ -26,7 +26,7 @@ export function CheckoutPayment({
   const owing = total - cash - applied
   const projected = customer.outstanding + owing
   const excess = Math.max(0, projected - customer.creditLimit)
-  const block = creditCheck({ ...state, online }, customer, cart.lines, owing)
+  const block = creditCheck({ ...state, online }, customer, owing)
   const valid = !needs.length && !block
   return (
     <form
@@ -126,10 +126,13 @@ export function CheckoutPayment({
             )}
           </>
         )}
+        {owing > 0 && overdue(state, customer) && (
+          <p className="nf-warn" role="status">This customer has overdue invoices. Check the balance before confirming.</p>
+        )}
         {block && <p role="alert">{block}</p>}
         <small>Projections assume ERPNext accepts the invoice and all payments clear.</small>
       </section>
-      <Submit disabled={!valid} needs={[...needs, block && 'credit approval or cash']}>
+      <Submit disabled={!valid} needs={[...needs, block]}>
         Confirm sale · {money(total)}
       </Submit>
     </form>
