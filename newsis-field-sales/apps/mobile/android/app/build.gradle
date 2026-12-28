@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+def live = providers.environmentVariable("VITE_FIELD_ENV").orNull == "production"
+def salesId = live ? "lk.newsis.sales.live" : "lk.newsis.sales"
+def salesHost = live ? "sales.newsis.lk" : "saledemo.newsis.lk"
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
@@ -10,11 +14,14 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 android {
     namespace = "lk.newsis.sales"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures { buildConfig = true }
     defaultConfig {
-        applicationId "lk.newsis.sales"
+        applicationId salesId
+        buildConfigField "String", "SALES_API_BASE", "\"https://${salesHost}/api/method/\""
+        manifestPlaceholders = [salesLabel: live ? "@string/live_app_name" : "@string/app_name"]
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 8
-        versionName "1.7"
+        versionCode = live ? 9 : 8
+        versionName = live ? "1.8" : "1.7"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -27,6 +34,20 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    if (live) variant.enable = false
+}
+
+// A previous Capacitor sync may have left the other app's assets on disk.
+def config = file("src/main/assets/capacitor.config.json")
+tasks.matching { it.name == "preBuild" }.configureEach {
+    doFirst {
+        if (!config.exists() || new groovy.json.JsonSlurper().parse(config).appId != salesId) {
+            throw new GradleException("Rebuild web assets and run bun run sync with the same VITE_FIELD_ENV.")
         }
     }
 }

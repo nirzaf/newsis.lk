@@ -23,7 +23,7 @@ internal interface Delivery {
 }
 
 internal object SalesApi : Delivery {
-    private const val host = "https://saledemo.newsis.lk/api/method/"
+    private const val host = BuildConfig.SALES_API_BASE
     private const val api = "newsis_field_sales.api.v1."
     private val client = OkHttpClient.Builder()
         .callTimeout(45,TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)

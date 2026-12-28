@@ -31,7 +31,20 @@ adb -s "$TEST_EMULATOR" shell am instrument -w lk.newsis.sales.test/androidx.tes
 
 Set `TEST_EMULATOR` to the serial of an isolated development emulator. Never install instrumentation on a sales handset. Run `bun run sync` after each web build to include the new SPA and regenerate portable dependency paths. Verify that `app/src/main/assets/public/index.html` matches the new `dist/client/index.html` before distribution. Android dependencies include Capacitor Android and Core 9.2.0, App 9.0.2, Camera and Geolocation 9.0.1, SQLCipher 4.22.0, SQLite 2.7.1, WorkManager 2.12.0, AndroidX Biometric 1.4.0, ZXing 3.6.0 and OkHttp 5.5.1.
 
-A debug APK is for an isolated test device. Never put real customer, credential or financial data into a debug build. For a managed pilot increment `versionCode`, run `./gradlew :app:assembleRelease`, sign the unsigned APK using the approved organization key outside Git, and verify with `apksigner verify --verbose`. Keep the signing identity stable for in-place updates. Never uninstall an existing field application to resolve a signing mismatch.
+A debug APK is for an isolated test device. Never put real customer, credential or financial data into a debug build. Never uninstall an existing field application to resolve a signing mismatch.
+
+## Live release signing
+
+The Live target uses `lk.newsis.sales.live`, version 1.8 (code 9), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+
+CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
+
+1. In the NEWSIS repository, keep the `production` environment restricted to the `main` branch. Have the release owner configure these environment secrets from the existing approved keystore using secure input. Never commit the key, print it in a terminal or paste credentials into chat.
+   - `NEWSIS_ANDROID_KEYSTORE_BASE64` holds the keystore encoded as a single line of Base64. On a trusted Mac, use `base64 < "$KEYSTORE_PATH" | tr -d '\n' | gh secret set NEWSIS_ANDROID_KEYSTORE_BASE64 --env production --repo nirzaf/newsis.lk`.
+   - `NEWSIS_ANDROID_KEY_ALIAS`, `NEWSIS_ANDROID_STORE_PASSWORD` and `NEWSIS_ANDROID_KEY_PASSWORD` select and unlock the approved entry.
+   - `NEWSIS_ANDROID_CERT_SHA256` is the SHA-256 fingerprint of the approved signing certificate from the release record or a previously verified APK. Use the certificate fingerprint, not the APK file checksum.
+2. Set the **repository Actions variable** `NEWSIS_ANDROID_LIVE_ID` to `lk.newsis.sales.live` last. This enables automatic signing on verified main pushes. Leave it unset to build and check without requesting a signature. A manual **Field Sales verification** run on main with **Sign the verified Live APK** selected requires the same settings.
+3. Download only the **NEWSIS-Sales-Live-signed** artifact and verify its enclosed SHA-256 checksum and signature using `apksigner verify --verbose --print-certs NEWSIS-Sales-Live.apk`. The one-day internal unsigned input only transfers the candidate between isolated jobs. A failed signing step produces no signed release. APK installation and distribution are separate operator actions.
 
 ## Sign-in and field use
 
