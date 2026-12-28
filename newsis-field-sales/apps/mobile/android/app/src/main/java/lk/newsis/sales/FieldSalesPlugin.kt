@@ -47,6 +47,7 @@ class FieldSalesPlugin : Plugin() {
                 call.reject(e.message,e.code)
             } catch (e: ApiFailure) {
                 if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
+                else if (e.code == 409) call.reject(e.detail ?: ConflictMessage.http("", ""), "ERP_CONFLICT")
                 else call.reject("ERP request failed (HTTP ${e.code}).")
             } catch (_: IOException) {
                 call.reject("Connection failed. Check your network or printer and try again.", "NETWORK_UNAVAILABLE")

@@ -43,7 +43,7 @@ A debug APK is for an isolated test device. Never put real customer, credential 
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.6 (code 17), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.6.1 (code 18), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 
@@ -76,6 +76,8 @@ On the VPS install deploy/ci/android_feed.py root-owned in /usr/local/lib/newsis
 ## Native data and recovery
 
 The [Capacitor plugin](https://capacitorjs.com/docs/plugins/android) exposes the interface in `plugins/native.ts`. Passwords are used for online login only. The app keeps the server session and CSRF token inside [SQLCipher](https://github.com/sqlcipher/sqlcipher-android) and returns identity, expiry, device ID and roles to the UI. An installation-specific random database secret is wrapped with an [Android Keystore](https://developer.android.com/privacy-and-security/keystore) AES-GCM key. Database and envelope stay in private no-backup storage. Logout removes the active login and preserves each user's records. A new online sign-in is required after 12 hours. A device can learn of revocation only when it reconnects. A denied request or rejected registration invalidates the matching cached session.
+
+For a 409, check the operation and reason in the banner or **More → Sync activity**. For a route refresh conflict, use **Download route data** when enabled. For a queued conflict, have the manager check the original and resolve the cause before approval. Use **Sync & retry** only after approval. If rejected, contact the manager. Never re-enter the sale or clear app storage. Android only displays recognized Field Sales reasons and safe error categories. If no specific reason is available, report the operation and time to support.
 
 Schema version 1 contains the login, per-user/device state and outbox. A single write transaction checks the state version, stock deductions, invoice lines and cash, then saves the snapshot and new permanent event IDs. A collision rolls back the whole change. [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) and manual sync share ordered 120-second claims, per-attempt fencing and exponential retry with jitter. Outgoing photos travel with their original event. A permanent failure blocks later dependent work. Network-constrained one-time work runs after commits and launches. A 15-minute periodic task provides recovery subject to Android's scheduler and power policy. A user force-stop requires reopening the app.
 

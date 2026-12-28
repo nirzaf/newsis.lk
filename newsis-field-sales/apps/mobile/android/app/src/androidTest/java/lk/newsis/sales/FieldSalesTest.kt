@@ -189,7 +189,8 @@ class FieldSalesTest {
                 attempts.add(id)
                 if (id == "legacy") {
                     assertEquals(legacy.getString("payload"),payload)
-                    if (!approved) throw ApiFailure(409)
+                    if (!approved) throw ApiFailure(409, ConflictMessage.receipt(
+                        JSONObject().put("reason", "Pricing changed or requires review")))
                 }
                 if (id == "invoice" && attempts.count { it == id } == 1) throw ApiFailure(417)
                 return "ERP-$id"
@@ -203,6 +204,9 @@ class FieldSalesTest {
             assertEquals(listOf("legacy","pre","invoice"),server.attempts)
             val rows = db.load().getJSONArray("queue")
             assertEquals("Conflict",rows.getJSONObject(0).getString("status"))
+            val guidance = rows.getJSONObject(0).getString("error")
+            assertTrue(guidance.contains("Pricing changed"))
+            assertTrue(guidance.contains("manager"))
             assertEquals("ERP-pre",rows.getJSONObject(1).getString("reference"))
             assertEquals("Failed",rows.getJSONObject(2).getString("status"))
             assertEquals("Pending",rows.getJSONObject(3).getString("status"))

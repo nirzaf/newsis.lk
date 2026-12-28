@@ -53,7 +53,7 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
                     db.finish(session,claim,null,retry,when {
                         e.denied -> "Sign in online and confirm device access."
                         retry -> "Server unavailable. Retry scheduled."
-                        e.code == 409 -> (e.detail.orEmpty() + " Ask a supervisor to approve the conflict before retrying.").trim()
+                        e.code == 409 -> e.detail ?: ConflictMessage.http("push", "")
                         else -> "ERP review required (HTTP ${e.code})."
                     }, conflict = e.code == 409)
                     if (e.denied) {

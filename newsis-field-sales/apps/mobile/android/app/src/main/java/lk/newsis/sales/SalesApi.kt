@@ -38,6 +38,10 @@ internal object SalesApi : Delivery {
         if (csrf != null) request.header("X-Frappe-CSRF-Token",csrf)
         if (body != null) request.post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
         http.newCall(request.build()).execute().use { response ->
+            if (response.code == 409) {
+                val bodyText = try { response.peekBody(16384L).string() } catch (_: IOException) { "" }
+                throw ApiFailure(409, ConflictMessage.http(path.substringBefore('?').substringAfterLast('.'), bodyText))
+            }
             if (!response.isSuccessful) throw ApiFailure(response.code)
             if (receiveCookie != null) {
                 val cookie = Cookie.parseAll(response.request.url,response.headers)
@@ -90,7 +94,7 @@ internal object SalesApi : Delivery {
     }
     override fun push(s: Session, payload: String): String {
         val receipt = call(api+"push",s.sid,s.csrf,JSONObject().put("event",JSONObject(payload))).getJSONObject("message")
-        if (receipt.has("conflict")) throw ApiFailure(409, receipt.optString("reason").take(500))
+        if (receipt.has("conflict")) throw ApiFailure(409, ConflictMessage.receipt(receipt))
         return receipt.getString("reference").takeIf { it.isNotBlank() && it != "null" } ?: throw IOException()
     }
 }
