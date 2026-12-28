@@ -225,6 +225,16 @@ class FieldSalesPlugin : Plugin() {
         null
     }
 
+    @PluginMethod fun checkForUpdates(call: PluginCall) {
+        val host = activity as? MainActivity
+        if (host == null || !BuildConfig.LIVE_SALES) {
+            call.reject("Updates are available in NEWSIS Sales Live.")
+            return
+        }
+        host.runOnUiThread { host.checkForUpdates() }
+        call.resolve()
+    }
+
     @PluginMethod fun pair(call: PluginCall) {
         activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
         call.resolve()

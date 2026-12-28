@@ -1,3 +1,4 @@
+import { production } from "../../../packages/environment";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { projectedInvoices } from "../../../packages/confirmation";
@@ -153,6 +154,10 @@ function More() {
 					icon={RefreshCw}
 					onClick={() => go("Sync")}
 				/>
+				{isAndroid && production && (
+					<Row label="Check for updates" icon={RefreshCw}
+						onClick={() => run(() => Native.checkForUpdates())} />
+				)}
 				{printerSettings && (
 					<Row
 						label="Printer"

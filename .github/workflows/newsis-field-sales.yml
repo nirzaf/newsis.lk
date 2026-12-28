@@ -2,6 +2,8 @@ name: Field Sales verification
 on:
   workflow_call:
     outputs:
+      signed_artifact:
+        value: ${{ jobs.sign-live.outputs.signed_artifact }}
       artifact:
         value: ${{ jobs.verify.outputs.artifact }}
   workflow_dispatch:
@@ -126,6 +128,8 @@ jobs:
           retention-days: 14
 
   sign-live:
+    outputs:
+      signed_artifact: ${{ steps.signed.outputs.artifact-id }}
     needs: verify
     if: >-
       github.repository == 'nirzaf/newsis.lk' && github.ref == 'refs/heads/main' &&
@@ -163,7 +167,8 @@ jobs:
           NEWSIS_ANDROID_STORE_PASSWORD: ${{ secrets.NEWSIS_ANDROID_STORE_PASSWORD }}
           NEWSIS_ANDROID_KEY_PASSWORD: ${{ secrets.NEWSIS_ANDROID_KEY_PASSWORD }}
         run: python3 -I deploy/ci/android_release.py sign input/app-release-unsigned.apk
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NEWSIS-Sales-Live-signed-${{ github.run_attempt }}
           path: signed/

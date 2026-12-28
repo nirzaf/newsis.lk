@@ -94,6 +94,22 @@ internal class Ledger(context: Context) : AutoCloseable {
         return output.toString()
     }
 
+    // Inspect every device owner, even when their session has expired.
+    fun updateBlocked(): Boolean = transaction {
+        db.rawQuery("SELECT 1 FROM outbox WHERE status!='Synced' LIMIT 1", emptyArray<String>()).use {
+            if (it.moveToFirst()) return@transaction true
+        }
+        db.rawQuery("SELECT user,device FROM ledger WHERE state IS NOT NULL", emptyArray<String>()).use { owners ->
+            while (owners.moveToNext()) {
+                val args = arrayOf(owners.getString(0), owners.getString(1))
+                val state = JSONObject(text("SELECT substr(state,?,100000) FROM ledger WHERE user=? AND device=?", args))
+                if (!state.isNull("draft") || !state.isNull("recovery") || state.optBoolean("pendingRecovery"))
+                    return@transaction true
+            }
+        }
+        false
+    }
+
     fun recordDownload(s: Session) = transaction {
         if (session().sid != s.sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
         db.execSQL("UPDATE ledger SET last_sync=? WHERE user=? AND device=?",

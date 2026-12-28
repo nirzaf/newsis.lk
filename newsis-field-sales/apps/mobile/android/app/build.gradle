@@ -15,14 +15,15 @@ android {
     namespace = "lk.newsis.sales"
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures { buildConfig = true }
+    if (live) sourceSets.release.manifest.srcFile 'src/live/AndroidManifest.xml'
     defaultConfig {
         applicationId salesId
         buildConfigField "boolean", "LIVE_SALES", live.toString()
         buildConfigField "String", "SALES_API_BASE", "\"https://${salesHost}/api/method/\""
         manifestPlaceholders = [salesLabel: live ? "@string/live_app_name" : "@string/app_name"]
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode = live ? 10 : 9
-        versionName = live ? "1.9" : "1.8"
+        versionCode = live ? 11 : 9
+        versionName = live ? "2.0" : "1.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

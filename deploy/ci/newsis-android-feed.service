@@ -1,0 +1,15 @@
+[Unit]
+Description=Mirror verified NEWSIS Sales Live releases
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=newsis-android
+StateDirectory=newsis-android
+ExecStart=/usr/bin/python3 -I /usr/local/lib/newsis-android/android_feed.py mirror /var/lib/newsis-android
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0022
+TimeoutStartSec=180

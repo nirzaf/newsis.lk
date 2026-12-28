@@ -164,6 +164,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash deploy/ci/archive-source.sh "$GITHUB_SHA"
 
+  publish-live-update:
+    needs: [field, archive-source]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.field.outputs.signed_artifact != '' && vars.NEWSIS_ANDROID_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/ci
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'build-tools;37.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          artifact-ids: ${{ needs.field.outputs.signed_artifact }}
+          merge-multiple: true
+          path: verified
+      - name: Publish the verified Live update for the NEWSIS mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWSIS_ANDROID_CERT_SHA256: ${{ secrets.NEWSIS_ANDROID_CERT_SHA256 }}
+          NEWSIS_ANDROID_MINIMUM: ${{ vars.NEWSIS_ANDROID_MINIMUM }}
+        run: python3 deploy/ci/android_feed.py publish verified/NEWSIS-Sales-Live.apk
+
   observability:
     needs: archive-source
     if: vars.NEWSIS_OBSERVABILITY == '1' && github.ref == 'refs/heads/main'

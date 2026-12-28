@@ -37,6 +37,7 @@ export interface FieldSalesNative {
   shareReceipt(options: { id: string }): Promise<void>
   shareInvoice(options: { reference: string; total: number }): Promise<void>
   printers(): Promise<{ printers: { name: string; address: string }[] }>
+  checkForUpdates(): Promise<void>
   pair(): Promise<void>
   invoice(options: { html: string }): Promise<void>
   print(options: {
