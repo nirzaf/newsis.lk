@@ -592,12 +592,12 @@ test('device approval explains missing assignments and links to sales setup', as
 })
 
 test('login resolves the signed Live download on every click', async ({ page }) => {
-  let code = 0
+  let code = 1
   const hashes = ['invalid', '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b', 'd4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35']
   await page.setViewportSize({ width: 360, height: 780 })
   await page.route('**/assets/android/latest.json', route => route.fulfill({ json: {
     package: 'lk.newsis.sales.live', versionCode: code, versionName: '2.' + code,
-    sha256: hashes[code], size: 1,
+    sha256: hashes[code], size: 1, publishedAt: "2026-12-28T20:00:00Z",
   }}))
   await page.route('**/assets/android/*.apk', route => route.fulfill({
     contentType: 'application/vnd.android.package-archive', body: route.request().url().endsWith(hashes[code] + '.apk') ? String(code) : 'x',
@@ -609,6 +609,8 @@ test('login resolves the signed Live download on every click', async ({ page }) 
     await expect(button).toHaveCount(0)
     return
   }
+  await expect(page.getByText('Version 2.1 · Released 29 Dec 2026')).toBeVisible()
+  code = 0
   await button.click()
   await expect(page.getByRole('alert')).toContainText('Could not verify')
   for (code of [1, 2]) {
@@ -617,6 +619,7 @@ test('login resolves the signed Live download on every click', async ({ page }) 
     const file = await download
     expect(file.suggestedFilename()).toBe('NEWSIS-Sales-Live-2.' + code + '.apk')
     expect(await file.failure()).toBeNull()
+    await expect(page.getByText('Version 2.' + code + ' · Released 29 Dec 2026')).toBeVisible()
   }
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
 })

@@ -85,21 +85,28 @@ def mirror(root):
         atomic(manifest, json.dumps(dict(package=PACKAGE, versionCode=0)).encode())
     previous = json.loads(manifest.read_bytes())
     releases = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100", 4_000_000))
-    codes = [int(r["tag_name"][len(PREFIX):]) for r in releases
+    codes = {int(r["tag_name"][len(PREFIX):]): r.get("published_at") for r in releases
              if not r["draft"] and not r["prerelease"] and r.get("author", {}).get("login") == "github-actions[bot]"
-             and re.fullmatch(PREFIX + "[1-9][0-9]{0,9}", r["tag_name"])]
+             and re.fullmatch(PREFIX + "[1-9][0-9]{0,9}", r["tag_name"])}
     if not codes or max(codes) < previous["versionCode"]:
         return
+    published = codes[max(codes)]
+    if not isinstance(published, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", published):
+        published = None
     if max(codes) == previous["versionCode"] and (root / (previous["sha256"] + ".apk")).is_file():
+        if published and not previous.get("publishedAt"):
+            atomic(manifest, json.dumps(dict(previous, publishedAt=published)).encode())
         return
     base = f"https://github.com/{REPO}/releases/download/{PREFIX}{max(codes)}/"
     data = validate(json.loads(fetch(base + "latest.json", 8192)))
     checked(data["versionCode"] == max(codes), "wrong tag")
-    checked(data["versionCode"] != previous["versionCode"] or data == previous, "immutable version")
+    checked(data["versionCode"] != previous["versionCode"] or data == {k: v for k, v in previous.items() if k != "publishedAt"}, "immutable version")
     checked(data["minimumVersionCode"] >= previous.get("minimumVersionCode", 0), "minimum rollback")
     binary = fetch(base + APK, data["size"])
     checked(len(binary) == data["size"] and hashlib.sha256(binary).hexdigest() == data["sha256"], "bad APK")
     atomic(root / (data["sha256"] + ".apk"), binary)
+    if published:
+        data["publishedAt"] = published
     atomic(manifest, json.dumps(data).encode())
     for old in root.glob("*.apk"):
         if re.fullmatch("[a-f0-9]{64}", old.stem) and old.stem not in (data["sha256"], previous.get("sha256")):

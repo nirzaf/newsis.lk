@@ -47,6 +47,17 @@ class AndroidFeedTests(unittest.TestCase):
         self.assertEqual(json.loads(self.file.read_bytes()), first)
         self.assertEqual(len(list(self.root.glob("*.apk"))), 1)
 
+    def test_publication_date_backfill_and_repair(self):
+        self.run_mirror()
+        self.tag["published_at"] = "2026-12-28T20:00:00Z"
+        expected = dict(self.data, publishedAt=self.tag["published_at"])
+        with patch.object(feed, "fetch", return_value=json.dumps([self.tag]).encode()) as fetch:
+            feed.mirror(self.root)
+            fetch.assert_called_once()
+        self.assertEqual(json.loads(self.file.read_bytes()), expected)
+        (self.root / (self.data["sha256"] + ".apk")).unlink()
+        self.assertEqual(self.run_mirror(), expected)
+
     def test_invalid_inputs(self):
         for k, v in (("package", "lk.newsis.sales"), ("versionCode", -1), ("versionName", "../"),
                      ("minimumVersionCode", 13), ("size", feed.LIMIT+1), ("sha256", "x"*64)):
