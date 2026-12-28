@@ -444,14 +444,18 @@ test('rep can test every printer layout before check-in without a transaction', 
     ['Print sample collection on sheet', 'COLLECTION RECEIPT', '5.5in 11in'],
   ]
   for (const [name, label, width] of choices) {
-    await page.getByRole('button', { name, exact: true }).click()
+    const print = page.getByRole('button', { name, exact: true })
+    await print.click()
     const frame = page.locator('iframe[title="NEWSIS print preview"]').last()
     const doc = await frame.getAttribute('srcdoc')
     expect(doc).toContain('SAMPLE - NO COMMERCIAL VALUE')
     expect(doc).toContain(label)
     expect(doc).toContain(width)
     expect(doc).toContain('Document QR')
-    await frame.evaluate(node => node.remove())
+    // Removing the iframe before its load handler calls print() leaves every button busy.
+    await expect(print).toBeEnabled()
+    await expect(page.getByText(/Check the printed sample for clear text/)).toBeVisible()
+    await frame.evaluateAll(nodes => nodes.forEach(node => node.remove()))
   }
   await responsive(page)
   expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('printed-')))).toEqual([])
