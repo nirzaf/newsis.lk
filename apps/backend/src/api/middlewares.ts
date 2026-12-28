@@ -1,3 +1,4 @@
+import { nativeImageUploadRoutes } from "../lib/native-image-uploads"
 import { changeSchema, grantSchema, previewSchema } from "../centre/schema"
 import { mediaRoutes } from "../lib/centre-media"
 import { dealRoutes } from "../lib/centre-deals"
@@ -56,6 +57,7 @@ export default defineMiddlewares({
     { matcher: "/admin/storefront/preview", method: "POST", middlewares: [validateAndTransformBody(previewSchema)] },
     { matcher: "/admin/storefront/access", method: "POST", middlewares: [validateAndTransformBody(grantSchema)] },
     ...mediaRoutes,
+    ...nativeImageUploadRoutes,
     ...dealRoutes,
     ...(enabled ? ["/store/*", "/admin/*", "/auth/*", "/hooks/*"].map(
       matcher => ({ matcher, middlewares: [observe] })) : []),

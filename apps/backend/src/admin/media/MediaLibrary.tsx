@@ -3,8 +3,11 @@ import { CloudArrowUp, Photo } from "@medusajs/icons"
 import { Badge, Button, Input, Select, Text, toast } from "@medusajs/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { Asset } from "../../centre/types"
-import { acceptsFile, mediaLimits, mediaTypes, type MediaAsset, type MediaPage } from "../../lib/centre-media-types"
+import { mediaTypes, type MediaAsset, type MediaPage } from "../../lib/centre-media-types"
 import { artwork, endpoint, sdk, useDelayed } from "../centre/client"
+import { imageDefaults } from "../../lib/image-options"
+import ImageSettings, { imageSettingsQuery } from "./ImageSettings"
+import { savedSummary, sizeLabel, uploadBatch, type Row, type Upload } from "./uploads"
 import MediaEditor from "./MediaEditor"
 import "./media.css"
 
@@ -13,42 +16,38 @@ const key = ["storefront-media"]
 const pageSize = 18
 type Props = { canEdit: boolean; onSelect?: (asset: Asset) => void }
 
-function validate(file: File) {
-  if (!acceptsFile(file.name, file.type)) return "Choose a supported file with a matching extension."
-  if (file.name.length > 180 || /[<>\\/]/.test(file.name)) return "Rename the file using up to 180 plain characters."
-  if (!file.size) return "This file is empty."
-  const video = file.type.startsWith("video/")
-  if (file.size > (video ? mediaLimits.video : mediaLimits.image)) return video ? "Video exceeds 20 MiB." : "Image exceeds 10 MiB."
+function progressLabel(row: Row) {
+  const video = row.file.type.startsWith("video/")
+  switch (row.status) {
+    case "pending": return video ? "Preparing video" : "Preparing image"
+    case "active": return video ? "Uploading" : "Uploading · Optimising image"
+    case "failed": return row.error
+    case "saved": return savedSummary(row.file.size, row.asset)
+  }
 }
 
-export function MediaUploader({ onUploaded }: { onUploaded: () => void }) {
+export function MediaUploader({ onUploaded, showSettings = true }: { onUploaded: () => void; showSettings?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const [progress, setProgress] = useState({ done: 0, total: 0, name: "" })
-  const [problems, setProblems] = useState<string[]>([])
+  const [rows, setRows] = useState<Row[]>([])
+  const [problem, setProblem] = useState("")
+  const settings = useQuery(imageSettingsQuery)
+  const [editing, setEditing] = useState<typeof settings.data>()
   const client = useQueryClient()
   const upload = useMutation({
     retry: false,
-    mutationFn: async (files: File[]) => {
-      const errors: string[] = []
-      setProblems([])
-      for (const [index, file] of files.entries()) {
-        setProgress({ done: index, total: files.length, name: file.name })
-        const problem = validate(file)
-        if (problem) {
-          errors.push(file.name + " — " + problem)
-          continue
-        }
-        try {
-          await sdk.client.fetch<{ asset: MediaAsset }>(path, {
-            method: "POST", query: { name: file.name }, headers: { "content-type": file.type }, body: file,
-          })
-        } catch (error) {
-          errors.push(file.name + " — " + (error instanceof Error ? error.message : "Upload failed. Try again."))
-        }
-      }
-      setProblems(errors)
-      return files.length - errors.length
+    mutationFn: async (items: Upload[]) => {
+      // Refresh the limit for long-lived pickers. The server still enforces it if settings are unavailable.
+      const options = items.some(item => item.file.type.startsWith("image/"))
+        ? await client.fetchQuery(imageSettingsQuery).then(data => data.options, () => imageDefaults)
+        : imageDefaults
+      return uploadBatch(items, options.maxInputBytes, async ({ file, requestId }) => {
+        const { asset } = await sdk.client.fetch<{ asset: MediaAsset }>(path, {
+          method: "POST", query: { name: file.name, requestId }, headers: { "content-type": file.type }, body: file,
+        })
+        return asset
+      }, (id, result) => setRows(current => current.map(row => row.requestId === id
+        ? { file: row.file, requestId: id, ...result } : row)))
     },
     onSuccess: async count => {
       if (!count) return
@@ -60,9 +59,22 @@ export function MediaUploader({ onUploaded }: { onUploaded: () => void }) {
 
   function start(files: FileList | null) {
     if (!files?.length || upload.isPending) return
-    if (files.length > 20) return setProblems(["Choose up to 20 files at a time."])
-    upload.mutate(Array.from(files))
+    const failed = rows.filter(row => row.status === "failed")
+    if (files.length + failed.length > 20) return setProblem("Up to 20 files at a time. Retry or dismiss failed files first.")
+    setProblem("")
+    const items = Array.from(files, file => ({ file, requestId: crypto.randomUUID(), status: "pending" as const }))
+    setRows([...failed, ...items])
+    upload.mutate(items)
   }
+
+  function retry({ file, requestId }: Upload) {
+    setProblem("")
+    setRows(current => current.map(row => row.requestId === requestId ? { file, requestId, status: "pending" } : row))
+    upload.mutate([{ file, requestId }])
+  }
+
+  const done = rows.filter(row => row.status === "saved" || row.status === "failed").length
+  const options = settings.data?.options
   return <div>
     <div className={"sfm-drop rounded-lg border border-dashed px-4 py-4 " +
       (dragging ? "bg-ui-bg-highlight border-ui-border-interactive" : "bg-ui-bg-subtle border-ui-border-strong")}
@@ -73,25 +85,53 @@ export function MediaUploader({ onUploaded }: { onUploaded: () => void }) {
         aria-label="Upload media files" disabled={upload.isPending}
         onChange={event => { start(event.target.files); event.target.value = "" }} />
       <CloudArrowUp className="text-ui-fg-subtle" aria-hidden="true" />
-      <div className="sfm-grow" aria-live="polite" aria-atomic="true">
+      <div className="sfm-grow" aria-live="polite">
         {upload.isPending ? <>
           <Text size="small" weight="plus" className="break-all">
-            Uploading {progress.done + 1} of {progress.total} · {progress.name}
+            {done} of {rows.length} files processed
           </Text>
-          <progress aria-label="Files processed" value={progress.done || undefined} max={progress.total || 1} />
+          <progress aria-label="Files processed" value={done} max={rows.length} />
         </> : <>
           <Text size="small" weight="plus">Drop images or videos here</Text>
           <Text size="xsmall" className="text-ui-fg-subtle">
-            JPEG, PNG, WebP or AVIF up to 10 MiB · MP4 or WebM up to 20 MiB and 2 minutes
+            JPEG, PNG, WebP or AVIF{options && " up to " + sizeLabel(options.maxInputBytes) +
+              " · Automatically optimised to " + sizeLabel(options.maxOutputBytes) + " or less"} · MP4 or WebM up to 20 MiB and 2 minutes
           </Text>
         </>}
       </div>
+      {showSettings && settings.data?.canManage && <Button type="button" variant="transparent" size="small"
+        disabled={upload.isPending} onClick={() => setEditing(settings.data)}>Image settings</Button>}
       <Button type="button" variant="secondary" size="small" disabled={upload.isPending}
         isLoading={upload.isPending} onClick={() => input.current?.click()}>Choose files</Button>
     </div>
-    {problems.length > 0 && <div role="alert" className="mt-2 text-ui-fg-error break-words">
-      {problems.map((problem, index) => <Text key={index} size="small">{problem}</Text>)}
+    {editing && settings.data?.canManage && <ImageSettings settings={editing} close={() => setEditing(undefined)} />}
+    {settings.isError && <div className="sfm-row mt-2" role="alert">
+      <Text size="small">Could not load image limits. Uploads will be checked by the server.</Text>
+      <Button type="button" size="small" variant="secondary" disabled={settings.isFetching}
+        onClick={() => void settings.refetch()}>Reload settings</Button>
     </div>}
+    {problem && <Text role="alert" size="small" className="mt-2 text-ui-fg-error">{problem}</Text>}
+    {!!rows.length && <ul aria-label="Upload results" aria-live="polite" className="sfm-results">
+      {rows.map(row => <li key={row.requestId} className="sfm-row mt-2">
+        {row.status === "saved" && <img width={56} height={44} alt="" className="rounded-md object-contain"
+          src={artwork(row.asset.thumbnail ?? row.asset.poster ?? row.asset.url)} />}
+        <div className="sfm-grow">
+          <Text size="small" weight="plus" className="break-all">{row.file.name}</Text>
+          <Text size="small" className={row.status === "failed" ? "text-ui-fg-error break-words" : "text-ui-fg-subtle"}>
+            {progressLabel(row)}
+          </Text>
+        </div>
+        {row.status === "failed" && <>
+          <Button type="button" variant="secondary" size="small" aria-label={"Retry " + row.file.name}
+            disabled={upload.isPending} onClick={() => retry(row)}>Retry</Button>
+          <Button type="button" variant="transparent" size="small" aria-label={"Dismiss " + row.file.name}
+            disabled={upload.isPending} onClick={() => {
+              setProblem("")
+              setRows(current => current.filter(item => item.requestId !== row.requestId))
+            }}>Dismiss</Button>
+        </>}
+      </li>)}
+    </ul>}
   </div>
 }
 
@@ -128,7 +168,7 @@ export default function MediaLibrary({ canEdit, onSelect }: Props) {
   }
 
   return <section aria-label="Media library" className="sfm-stack">
-    {canEdit && <MediaUploader onUploaded={reset} />}
+    {canEdit && <MediaUploader onUploaded={reset} showSettings={!onSelect} />}
     <Text size="small" className="text-ui-fg-subtle">
       Hero artwork works best at 1920 × 640 on desktop and 1088 × 800 on mobile. Keep important details near the focal point.
     </Text>

@@ -14,6 +14,8 @@ Run the following from a second shell with the same fixture path. The tests save
 
 ```sh
 node tests/centre-http.cjs "$NEWSIS_TEST_FIXTURE"
+node tests/image-http.cjs "$NEWSIS_TEST_FIXTURE"
+NODE_PATH="$PWD/../../newsis-field-sales/node_modules" node tests/image-browser.cjs "$NEWSIS_TEST_FIXTURE"
 node tests/centre-deals-http.cjs "$NEWSIS_TEST_FIXTURE"
 node -r ts-node/register/transpile-only --test tests/centre-deals.cjs tests/centre-media.cjs tests/centre-schedule.cjs src/admin/centre/admin.test.cjs
 ```
@@ -23,3 +25,11 @@ For a browser check, start the local Vite shop at `http://localhost:5194` with i
 After changing shipped artwork in the shop's `public/hero`, `public/images` or the repository's `public/assets`, regenerate the backend inventory with `node tests/centre-storefront-files.cjs --write` in `apps/backend`. Run the command without `--write` to verify the checked-in inventory. Commit the updated inventory alongside the artwork. Use a matching JPG poster for each video. Product images under the public Medusa static origin are discovered from the published online catalogue at request time.
 
 The release integration suite separately tests stock and financial posting on private ERP fixtures in both posting modes.
+
+## Image policy release
+
+The browser test uses the existing Field Sales Playwright installation with Chromium. The HTTP test temporarily changes the saved limit on the disposable store. Both create synthetic uploads.
+
+Before any authorised deployment, back up the Medusa database and review the additive Centre Media migration `Migration20261228175339`. Run the normal operator-managed Medusa migration before switching API and Admin builds. Verify the `centre_image_setting` table and revision index. No media backfill is required. Keep the table if rolling back the application. The previous version ignores it.
+
+Keep the 30 MiB proxy limit. Native multipart requires Content-Length. Two processing slots per process limit simultaneous work. Each image has a 30-second processing budget. Recheck the native middleware ordering test on Medusa upgrades.
