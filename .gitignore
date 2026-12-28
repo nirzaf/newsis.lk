@@ -19,3 +19,6 @@ __pycache__/
 .mimocode/
 apps/backend/.medusa/
 ops/observability/*.env
+
+# Local Gemini IDE workspace
+/.gemini/
