@@ -156,6 +156,7 @@ function More() {
 				{printerSettings && (
 					<Row
 						label="Printer"
+						detail="Print demo receipts and invoices"
 						icon={Printer}
 						tone="amber"
 						onClick={() => go("Printer")}

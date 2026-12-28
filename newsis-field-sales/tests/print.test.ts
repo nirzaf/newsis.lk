@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context, type Desk } from '../apps/mobile/src/desk'
 import { Receipt } from '../apps/mobile/src/Billing'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defaultPrinter, printEvent } from '../packages/receipt'
+import { defaultPrinter, printEvent, printSample } from '../packages/receipt'
 import { invoiceHtml, printMarkup, receipt } from '../packages/print-layout'
 import type { Snapshot } from '../packages/store'
 import { sample } from '../packages/client'
@@ -317,4 +317,42 @@ it('Q116–118 separates confirmed cash and return credit from a pending cheque 
   expect(invoiceHtml(data, id)).not.toMatch(/private|base64/)
   delete event.previousBalance
   expect(invoiceHtml(data, id)).toContain('Unavailable on this record')
+})
+
+it('prints isolated demo sales and collections on Android without touching real print history', async () => {
+  native.isAndroid = true
+  native.Native.printers.mockResolvedValue({ printers: [{ name: 'CX80B', address: 'fixture' }] })
+  for (const width of [58, 80] as const) {
+    for (const kind of ['sale', 'collection'] as const) {
+      await printSample(kind, width)
+      const job = native.Native.print.mock.calls.at(-1)?.[0]
+      expect(job).toMatchObject({ width, address: 'fixture', duplicate: false })
+      expect(job.qr).toMatch(/^TEST-/)
+      expect(job.text).toContain('SAMPLE - NO COMMERCIAL VALUE')
+      expect(job.text).not.toMatch(/Original|PROVISIONAL/)
+      expect(job.text).toContain('-'.repeat(width === 58 ? 30 : 42))
+      expect(job.text).toContain(kind === 'sale' ? '2,403.00' : '903.00')
+    }
+  }
+  expect(native.Native.print).toHaveBeenCalledTimes(4)
+  await printSample('invoice', 58)
+  await printSample('sheet-collection', 58)
+  expect(native.Native.invoice).toHaveBeenCalledTimes(2)
+  for (const [job] of native.Native.invoice.mock.calls) {
+    expect(job.html).toContain('5.5in 11in')
+    expect(job.html).toContain('SAMPLE - NO COMMERCIAL VALUE')
+    expect(job.html).not.toContain('Original')
+    expect(job.html.match(/aria-label="Document QR"/g)).toHaveLength(1)
+  }
+  expect(native.Native.invoice.mock.calls[0][0].html).toContain('2,403.00')
+  expect(native.Native.invoice.mock.calls[1][0].html).toContain('COLLECTION RECEIPT')
+  expect(localStorage.length).toBe(0)
+})
+
+it('does not guess or retry when no unique printer is paired', async () => {
+  native.isAndroid = true
+  native.Native.printers.mockResolvedValue({ printers: [] })
+  await expect(printSample('sale', 80)).rejects.toThrow(/paired printer/)
+  expect(native.Native.print).not.toHaveBeenCalled()
+  expect(localStorage.length).toBe(0)
 })

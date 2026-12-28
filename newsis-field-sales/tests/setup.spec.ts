@@ -211,6 +211,12 @@ for (const readOnly of [true, false])
       await page.getByRole('button', { name: 'Customers', exact: true }).click()
       const area = page.getByRole('combobox', { name: 'Area' })
       await expect(area.locator('option')).toHaveText(['All areas', 'Digana'])
+      await page.getByRole('button', { name: 'More', exact: true }).click()
+      await page.getByRole('button', { name: /^Printer/ }).click()
+      await page.getByRole('button', { name: 'Print demo receipt' }).click()
+      await expect(page.locator('iframe[title="NEWSIS print preview"]')).toHaveAttribute(
+        'srcdoc', /SAMPLE - NO COMMERCIAL VALUE/,
+      )
     },
   )
 
@@ -342,6 +348,11 @@ test('manager publishes a version and independently reviews a request', async ({
   const orders = sections.getByRole('tab', { name: 'Orders & credit' })
   await expect(first).toHaveAttribute('aria-selected', 'true')
   await expect(sections.getByRole('tab')).toHaveCount(12)
+  await sections.getByRole('tab', { name: 'Printing & sharing' }).click()
+  await page.getByRole('button', { name: 'Print sample invoice' }).click()
+  const sample = page.locator('iframe[title="NEWSIS print preview"]')
+  await expect(sample).toHaveAttribute('srcdoc', /SAMPLE - NO COMMERCIAL VALUE/)
+  await first.click()
   await first.press('ArrowLeft')
   await expect(sections.getByRole('tab', { name: 'Revision history' })).toBeFocused()
   await expect(page.getByText('No revisions yet.')).toBeVisible()

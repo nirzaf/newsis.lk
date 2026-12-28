@@ -1,3 +1,4 @@
+import { SamplePrints } from '../../packages/receipt'
 import { useEffect, useRef, useState } from 'react'
 import {
   Users,
@@ -607,6 +608,7 @@ function Editor({
                   <span>Version {data.version}</span>
                 </div>
                 <p className="biz-help">{help}</p>
+                {fields.includes('printer') && <SamplePrints paperWidth={Number(draft.paperWidth ?? data.values.paperWidth) || 80} />}
                 {editing ? (
                   <fieldset className="biz-fields" disabled={save.isPending || refreshing} aria-label={name}>
                     {fields.map((key) => (

@@ -160,7 +160,7 @@ function totals(data: Snapshot, id: string, lines: Line[], cash: number) {
   }
   return { items: [...items.values()], ...sum, returned, net, paid, due }
 }
-export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
+export function receipt(data: Snapshot, id: string, copy = false, width = 80, sample = false) {
   const r = record(data, id)
   const { event } = r
   const n = width === 58 ? 30 : 42
@@ -170,13 +170,14 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
     a.length + b.length < n ? a + b.padStart(n - a.length) : a + '\n' + b.padStart(n)
   const out = [
     center(
-      (event.type === 'sale' ? 'SALES INVOICE' : 'COLLECTION RECEIPT') + (copy ? ' (Copy)' : ' (Original)'),
+      (event.type === 'sale' ? 'SALES INVOICE' : 'COLLECTION RECEIPT') + (sample ? ' (TEST)' : copy ? ' (Copy)' : ' (Original)'),
     ),
     center('Newsis Ceylon Herbal'),
     center('(Pvt) Ltd.'),
     center(contact),
   ]
-  if (!production) out.push(center(training))
+  if (sample) out.push(center('SAMPLE - NO COMMERCIAL VALUE'))
+  else if (!production) out.push(center(training))
   if (!r.official) out.push(center('PROVISIONAL · NOT SYNCED'))
   else if (r.projected) out.push(center('PROVISIONAL · ADJUSTMENT PENDING'))
   out.push(rule)
@@ -259,10 +260,11 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80) {
     '',
     note,
   )
+  if (sample) out.push(rule, center('SAMPLE - NO COMMERCIAL VALUE'))
   return out.join('\n')
 }
 
-export function invoiceHtml(data: Snapshot, id: string, copy = false) {
+export function invoiceHtml(data: Snapshot, id: string, copy = false, sample = false) {
   const historical = data.state.invoices.find((i) => i.id === id && i.serverDue != null)
   if (historical && !data.state.events.some((e) => e.id === id)) {
     requireRule(!data.state.readOnly, 'Invoice access is unavailable')
@@ -337,7 +339,7 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false) {
         rows,
         k,
       ) => `<article class="bill"><header><div><b>${company}</b><br>No. 406/2 A, Batugoda, Kandy, Sri Lanka<br>${contact} &nbsp; info@newsis.lk</div><h1>Invoice</h1></header>
- <aside>${!production ? training + ' · ' : ''}${copy ? 'COPY · DUPLICATE' : 'Original'}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : r.projected ? ' · PROVISIONAL · ADJUSTMENT PENDING' : ''} <span>${k + 1} / ${pages.length}</span></aside>
+ <aside>${sample ? 'SAMPLE - NO COMMERCIAL VALUE' : (!production ? training + ' · ' : '') + (copy ? 'COPY · DUPLICATE' : 'Original')}${!r.official ? ' · PROVISIONAL · NOT SYNCED' : r.projected ? ' · PROVISIONAL · ADJUSTMENT PENDING' : ''} <span>${k + 1} / ${pages.length}</span></aside>
  <main><section>${field('Customer', r.customer.name) + field('Address', r.customer.address) + field('Contact', r.phone) + field('Cus. Code', r.code)}</section><section>${field('Invoice No', r.official || r.local) + field('Date', r.date) + field('Sales Person', r.agent) + field('Term', r.term)}${r.official && r.local !== r.official ? field('Local ref', r.local) : ''}</section></main>
  <table><thead><tr><th>Description</th><th>Qty</th><th>Price</th><th>Discount</th><th>Value</th></tr></thead><tbody>${rows.join('')}</tbody></table>
  ${k + 1 === pages.length ? footer : '<footer>Continued on next page</footer>'}</article>`,

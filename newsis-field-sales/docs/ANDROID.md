@@ -1,6 +1,17 @@
 # NEWSIS Sales Android pilot
 
-Training 1.3 (version code 4) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 1.7 (version code 8) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+
+## Test a printer before check-in
+
+Sign in to NEWSIS Sales and open **More → Printer**. The installed web app at [sales.newsis.lk](https://sales.newsis.lk) uses the system print dialog. The native Android pilot requires an unlocked session and Nearby devices permission for Bluetooth. Pair the printer first and select it when multiple printers are paired.
+
+- Choose 80 mm for the CX80B or 58 mm for a narrow roll. **Print demo receipt** includes two items, one free unit, a discount and a partial payment. Check the net value of LKR 2,403.00 and balance of LKR 1,403.00.
+- **Print sample collection receipt** shows LKR 500.00 against a simulated invoice and LKR 903.00 remaining.
+- Use **Print sample invoice** or **Print sample collection on sheet** with the Epson LQ-310. Use blank 5.5 × 11 inch stock, portrait, actual size, headers and footers off.
+- Managers can open **Business settings → Printing & sharing** to run the same tests without publishing settings.
+
+Check the sample warning, columns, signatures and QR code on paper. The QR contains only a test reference. One copy is generated per request without using customer data, recording an event, or marking any real document as printed.
 
 ## Build and install
 

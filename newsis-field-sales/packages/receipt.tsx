@@ -1,3 +1,4 @@
+import { samplePage, type SampleKind } from './print-sample'
 import { useState } from 'react'
 import { Native, isAndroid } from '../plugins/native'
 import { requireRule } from './engine'
@@ -165,26 +166,66 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
           <option value="58">58 mm</option>
         </select>
       </label>
-      {isAndroid && (
-        <button
-          className="nf-primary"
-          disabled={!selected.address}
-          type="button"
-          onClick={() =>
-            run(() =>
-              Native.print({
-                address: selected.address,
-                width: config(paperWidth).width,
-                text: 'NEWSIS · Test print',
-                qr: 'NEWSIS',
-              }),
-            )
-          }
-        >
-          Test print
-        </button>
-      )}
+      <SamplePrints paperWidth={paperWidth} roll={selected.width} />
       {err && <p role="alert">{err}</p>}
+    </section>
+  )
+}
+
+export async function printSample(kind: SampleKind, roll: 58 | 80, paperWidth?: number) {
+  const sheet = kind === 'invoice' || kind === 'sheet-collection'
+  const width = sheet && !isAndroid ? (paperWidth ?? 80) : roll
+  const { text, qr } = samplePage(kind, width)
+  if (isAndroid && !sheet) {
+    const address = config().address || defaultPrinter((await Native.printers()).printers)
+    requireRule(address, 'Choose a paired printer first.')
+    await Native.print({ address, width: roll, text, duplicate: false, qr })
+    return
+  }
+  const html = printMarkup(text, kind === 'invoice', width, qr, sheet)
+  if (isAndroid) await Native.invoice({ html })
+  else await systemPrint(html)
+}
+
+export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?: 58 | 80 }) {
+  const [width, setWidth] = useState<58 | 80>(paperWidth === 58 ? 58 : 80)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  async function test(kind: SampleKind) {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    setError('')
+    try {
+      await printSample(kind, roll ?? width, paperWidth)
+      setMessage('Check the printed sample for clear text, aligned totals and a complete QR code.')
+    } catch {
+      setError(isAndroid && (kind === 'sale' || kind === 'collection')
+        ? 'Check Bluetooth permissions, printer selection, power and paper. Then retry.'
+        : 'Could not open the print dialog. Check your print service and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section aria-label="Printer tests" style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+      <strong>Test your printer</strong>
+      <p>Print one sample with simulated values. No sale, payment or stock change is recorded.</p>
+      {!roll && <label>Test roll width{' '}
+        <select value={width} onChange={e => setWidth(e.target.value === '58' ? 58 : 80)}>
+          <option value="80">80 mm</option>
+          <option value="58">58 mm</option>
+        </select>
+      </label>}
+      <strong>{thermalModel} · {roll ?? width} mm</strong>
+      <button type="button" className="nf-primary" disabled={busy} onClick={() => test('sale')}>Print demo receipt</button>
+      <button type="button" className="nf-secondary" disabled={busy} onClick={() => test('collection')}>Print sample collection receipt</button>
+      <strong>{invoiceModel} · {paperWidth && paperWidth >= 140 && paperWidth <= 240 && !isAndroid ? paperWidth + ' mm' : '5.5 in'} × 11 in</strong>
+      <button type="button" className="nf-secondary" disabled={busy} onClick={() => test('invoice')}>Print sample invoice</button>
+      <button type="button" className="nf-secondary" disabled={busy} onClick={() => test('sheet-collection')}>Print sample collection on sheet</button>
+      {message && <p role="status">{message}</p>}
+      {error && <p role="alert">{error}</p>}
     </section>
   )
 }

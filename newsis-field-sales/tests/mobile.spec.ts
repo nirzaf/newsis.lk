@@ -430,3 +430,29 @@ test('Q39 Q52 Q122 · signed stock and online credit warnings never override the
   await expect(button(page, /Print receipt/)).toBeVisible()
   await responsive(page)
 })
+
+test('rep can test every printer layout before check-in without a transaction', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await demo(page)
+  await button(page, /^More$/).click()
+  await button(page, /^Printer/).click()
+  await page.getByLabel('Paper width').selectOption('58')
+  const choices = [
+    ['Print demo receipt', 'SALES INVOICE', '49mm'],
+    ['Print sample collection receipt', 'COLLECTION RECEIPT', '49mm'],
+    ['Print sample invoice', 'Sample Salon', '5.5in 11in'],
+    ['Print sample collection on sheet', 'COLLECTION RECEIPT', '5.5in 11in'],
+  ]
+  for (const [name, label, width] of choices) {
+    await page.getByRole('button', { name, exact: true }).click()
+    const frame = page.locator('iframe[title="NEWSIS print preview"]').last()
+    const doc = await frame.getAttribute('srcdoc')
+    expect(doc).toContain('SAMPLE - NO COMMERCIAL VALUE')
+    expect(doc).toContain(label)
+    expect(doc).toContain(width)
+    expect(doc).toContain('Document QR')
+    await frame.evaluate(node => node.remove())
+  }
+  await responsive(page)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('printed-')))).toEqual([])
+})
