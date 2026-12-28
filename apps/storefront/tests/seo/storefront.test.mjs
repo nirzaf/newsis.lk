@@ -45,20 +45,30 @@ describe("product lists without scripts", () => {
       const page = await get(path)
       assert.equal(page.status, 200, path)
       assert.ok(!page.text.includes("Loading products"), path)
-      const expected = products.slice(0, 24)
-      assert.deepEqual(page.cards.map(card => card.href), expected.map(productPath), path)
+      const parents = products.slice(0, 24)
+      const expected = parents.flatMap(product => product.variants.map(variant => ({
+        product, variant, href: productPath(product) + (product.variants.length > 1 ? "?variant=" + variant.id : ""),
+      })))
+      assert.deepEqual(page.cards.map(card => card.href), expected.map(item => item.href), path)
       page.cards.forEach((card, index) => {
-        const product = expected[index]
-        const prices = product.variants.map(v => v.calculated_price.calculated_amount)
+        const { product, variant } = expected[index]
+        assert.ok(card.text.includes(variant.title), card.text)
         assert.ok(card.alt.includes(product.title), `${path}: ${card.alt}`)
         assert.ok(card.text.includes(product.title), path)
-        assert.ok(card.text.includes(money(Math.min(...prices))), `${path}: ${card.text}`)
-        assert.ok(card.text.includes(product.variants.some(v => v.inventory_quantity > 0) ? "In stock" : "Out of stock"), card.text)
+        assert.ok(card.text.includes(money(variant.calculated_price.calculated_amount)), `${path}: ${card.text}`)
+        assert.ok(card.text.includes(variant.inventory_quantity > 0 ? "In stock" : "Out of stock"), card.text)
       })
       const list = page.data.find(item => item["@type"] === "CollectionPage").mainEntity
-      assert.equal(list.numberOfItems, products.length)
-      assert.deepEqual(list.itemListElement.map(item => item.url), expected.map(p => SITE + productPath(p)))
+      assert.equal(list.numberOfItems, products.length + expected.length - parents.length)
+      assert.deepEqual(list.itemListElement.map(item => item.url), expected.map(item => SITE + item.href))
     }
+  })
+
+  test("search lists packs independently and accepts a size", async () => {
+    const all = await get("/lk/search?q=shaving%20gel")
+    assert.equal(all.cards.length, 3)
+    const one = await get("/lk/search?q=shaving%20gel%20500ml")
+    assert.deepEqual(one.cards.map(card => card.href), ["/lk/products/shaving-gel-earth?variant=variant_shaving-gel-earth_1"])
   })
 
   test("a sale shows both prices", async () => {
@@ -114,7 +124,7 @@ describe("one catalogue in every format", () => {
   test("page, structured data and Markdown agree with the store for every product", async () => {
     await Promise.all(catalogue.map(async product => {
       const [page, markdown] = await Promise.all([get(productPath(product)), get(productPath(product) + ".md")])
-      assert.deepEqual(page.headings, [product.title])
+      assert.deepEqual(page.headings, [product.title + " \u2013 " + product.variants[0].title])
       const data = page.data.find(item => item["@type"].startsWith("Product"))
       const offers = (data.hasVariant ?? [data]).map(item => ({ sku: item.sku, ...item.offers }))
       assert.equal(offers.length, product.variants.length)
@@ -141,7 +151,7 @@ describe("one catalogue in every format", () => {
     const page = await get("/lk/products/shaving-gel-earth")
     assert.ok(page.anchors.includes("/lk/categories/shave"))
     assert.ok(page.anchors.includes("/lk/blog#the-perfect-shave"))
-    assert.equal(new Set(page.anchors.filter(href => href.startsWith("/lk/products/"))).size, 4)
+    assert.equal(new Set(page.anchors.filter(href => href.startsWith("/lk/products/") && !href.includes("shaving-gel-earth"))).size, 4)
     const tonic = await get("/lk/products/hair-tonic-05")
     assert.deepEqual(tonic.anchors.filter(href => /^\/lk\/products\//.test(href)).filter((href, index, all) => all.indexOf(href) === index),
       ["06", "07", "08", "09"].map(number => "/lk/products/hair-tonic-" + number), "Related products come from the same category")
@@ -155,6 +165,16 @@ describe("one catalogue in every format", () => {
     const page = await get(path + "?variant=variant_shaving-gel-earth_1")
     assert.deepEqual(page.canonicals, [SITE + path])
     const group = page.data.find(item => item["@type"] === "ProductGroup")
+    for (const variant of catalogue.find(p => p.handle === "shaving-gel-earth").variants) {
+      const detail = await get(path + "?variant=" + variant.id)
+      assert.deepEqual(detail.headings, ["Newsis Shaving Gel Earth \u2013 " + variant.title])
+      assert.ok(detail.main.includes('name="variant_id" value="' + variant.id + '"'))
+      assert.ok(!detail.text.includes("Select Size"))
+      assert.equal(detail.images.find(img => img.alt?.includes("Shaving Gel Earth"))?.src, variant.thumbnail)
+      const others = detail.anchors.filter(link => link.startsWith(path + "?variant="))
+      assert.equal(new Set(others).size, 2)
+      assert.ok(!others.includes(path + "?variant=" + variant.id))
+    }
     assert.deepEqual(group.variesBy, ["https://schema.org/size"])
     assert.deepEqual(group.hasVariant.map(item => item.size), ["300ml", "500ml", "1L"])
   })

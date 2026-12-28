@@ -55,7 +55,7 @@ export const listingQuery = ({ regionId, categoryId, collectionId, search }: {
 
 export const pageUrl = (path: string, page: number) => page > 1 ? `${path}?page=${page}` : path
 
-export type ListingPage = { products: { title: string; handle: string }[]; count: number }
+export type ListingPage = { products: { title: string; handle: string; variantId?: string }[]; count: number }
 
 type ListingKind =
   | { kind: "shop" }
@@ -115,7 +115,7 @@ export function listingHead({ listing, siteUrl, countryCode, countryCodes, searc
         siteUrl, name: title, description, url: canonical,
         offset: (page - 1) * PAGE_SIZE,
         total: results.count,
-        products: results.products.map(p => ({ name: p.title, url: `${base}/products/${p.handle}` })),
+        products: results.products.map(p => ({ name: p.title, url: `${base}/products/${p.handle}` + (p.variantId ? "?variant=" + encodeURIComponent(p.variantId) : "") })),
       })] : []),
       breadcrumbs(crumbs),
     ] : undefined,

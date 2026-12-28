@@ -1,6 +1,6 @@
+import type { listings } from "@/lib/utils/catalog"
 import ProductCard from "@/components/product-card"
 import { webMcpTool } from "@/lib/utils/webmcp"
-import { HttpTypes } from "@medusajs/types"
 import { Link, useLoaderData } from "@tanstack/react-router"
 
 const Search = () => {
@@ -56,9 +56,9 @@ const Search = () => {
         </p>
       ) : (
         <ul className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5" data-testid="search-results">
-          {products.map((product: HttpTypes.StoreProduct) => (
-            <li key={product.id}>
-              <ProductCard product={product} />
+          {products.map(({product, variant}: ReturnType<typeof listings>[number]) => (
+            <li key={variant.id}>
+              <ProductCard product={product} variant={variant} quickAdd />
             </li>
           ))}
         </ul>

@@ -1,3 +1,4 @@
+import { listings, listingTitle, listingVariant } from "@/lib/utils/catalog"
 import type { QueryClient } from "@tanstack/react-query"
 import { notFound } from "@tanstack/react-router"
 import type { ListingPage, listingQuery } from "@/lib/catalog/listing"
@@ -22,8 +23,12 @@ export async function loadListing(
     queryClient.prefetchQuery(categoryOptions()),
   ])
   if (query.startPage > 1 && !first.products.length) throw notFound()
+  const rows = listings(first.products)
   return {
-    count: first.count,
-    products: first.products.map(product => ({ title: product.title, handle: product.handle ?? "" })),
+    count: first.count + rows.length - first.products.length,
+    products: rows.map(({ product, variant }) => ({
+      title: listingTitle(product, variant), handle: product.handle ?? "",
+      variantId: listingVariant(product, variant),
+    })),
   }
 }

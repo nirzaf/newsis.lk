@@ -7,7 +7,7 @@ import { colour, mediaLink } from "@/lib/centre/snapshot"
 import type { Section } from "@/lib/centre/types"
 import { useCollections } from "@/lib/hooks/use-collections"
 import { useProducts } from "@/lib/hooks/use-products"
-import { department } from "@/lib/utils/catalog"
+import { listings, department } from "@/lib/utils/catalog"
 
 type ShelfProps = { section: Section; root: string; href?: string }
 type CategoryProps = ShelfProps & { categories: HttpTypes.StoreProductCategory[]; loading: boolean }
@@ -80,12 +80,15 @@ export function Products({ section, regionId, root, href }: ShelfProps & { regio
   const { data, isLoading, isError, refetch, isFetching } = useProducts(shelfQuery(section, regionId))
   const products = selected(data?.pages.flatMap(page => page.products) ?? [],
     section.kind === "new" ? undefined : section.productIds, section.limit ?? 8)
+  // Editorial previews can include products with no loaded variants.
+  const cards = products.flatMap<{ product: HttpTypes.StoreProduct; variant?: HttpTypes.StoreProductVariant }>(product => product.variants?.length
+    ? listings([product]) : [{ product, variant: undefined }]).slice(0, section.limit ?? 8)
   const layout = section.layout ?? (section.kind === "favourites" ? "carousel" : "grid")
   return <section aria-label={section.id === "favourites" ? undefined : section.title}
     aria-labelledby={section.id === "favourites" ? "daily-title" : undefined} className="centre-shelf" {...surface(section)}>
-    <Rail section={{ ...section, layout }} count={products.length} label="products"
+    <Rail section={{ ...section, layout }} count={cards.length} label="products"
       className={layout === "grid" ? "centre-grid" : "centre-products"}>
-      {products.length ? products.map(product => <ProductCard key={product.id} product={product} quickAdd/>) :
+      {cards.length ? cards.map(({product, variant}) => <ProductCard key={variant?.id ?? product.id} product={product} variant={variant} quickAdd/>) :
         <div className="catalog-message" role="status">
           {isLoading ? "Loading products…" : isError ? <>We couldn’t load these products.
             <button type="button" disabled={isFetching} onClick={() => refetch()}>Try again</button>

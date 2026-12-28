@@ -1,7 +1,7 @@
 import { Heart as HeartIcon } from "@medusajs/icons"
 import { useSyncExternalStore } from "react"
 
-type Saved = { handle: string; title: string; thumbnail?: string | null }
+type Saved = { variantId?: string; handle: string; title: string; thumbnail?: string | null }
 const key = "newsis-favourites"
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback)
@@ -23,9 +23,10 @@ export function useSaved(): Saved[] {
 }
 export function Heart({ item }: { item: Saved }) {
   const saved = useSaved()
-  const active = saved.some(p => p.handle === item.handle)
+  const matches = (p: Saved) => p.handle === item.handle && p.variantId === item.variantId
+  const active = saved.some(matches)
   function toggle() {
-    const next = active ? saved.filter(p => p.handle !== item.handle) : [...saved, item]
+    const next = active ? saved.filter(p => !matches(p)) : [...saved, item]
     try {
       localStorage.setItem(key, JSON.stringify(next))
       window.dispatchEvent(new Event(key))

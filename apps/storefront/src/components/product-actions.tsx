@@ -1,45 +1,25 @@
 import { DEFAULT_CART_DROPDOWN_FIELDS } from "@/components/cart"
-import ProductOptionSelect from "@/components/product-option-select"
 import ProductPrice from "@/components/product-price"
 import { Button } from "@/components/ui/button"
 import { useCartDrawer } from "@/lib/hooks/use-cart-drawer"
 import { useAddToCart } from "@/lib/hooks/use-cart"
-import { getVariantOptionsKeymap, isVariantInStock } from "@/lib/utils/product"
+import { isVariantInStock } from "@/lib/utils/product"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
 import { webMcpTool } from "@/lib/utils/webmcp"
 import { HttpTypes } from "@medusajs/types"
 import { useLocation } from "@tanstack/react-router"
-import { isEqual } from "lodash-es"
-import { useEffect, useMemo, useRef, useState, memo } from "react"
+import { useRef, useState, memo } from "react"
 
 type ProductActionsProps = {
   product: HttpTypes.StoreProduct;
   region: HttpTypes.StoreRegion;
   disabled?: boolean;
-  initialVariantId?: string;
-  onVariantChange?: (variant: HttpTypes.StoreProductVariant | undefined) => void;
-  onOptionsChange?: (options: Record<string, string>) => void;
+  selectedVariant?: HttpTypes.StoreProductVariant
 };
 
 const ProductActions = memo(function ProductActions({
-  product,
-  region,
-  disabled,
-  initialVariantId,
-  onVariantChange,
-  onOptionsChange,
+  product, region, disabled, selectedVariant,
 }: ProductActionsProps) {
-  const defaultOptions = useMemo(() => {
-    const variants = product?.variants ?? []
-    const defaultVariant =
-      variants.find((v) => v.id === initialVariantId) ??
-      variants.find(isVariantInStock) ??
-      variants[0]
-    return getVariantOptionsKeymap(defaultVariant?.options ?? []) ?? {}
-  }, [product?.variants, initialVariantId])
-
-  const [selectedOptions, setSelectedOptions] =
-    useState<Record<string, string | undefined>>(defaultOptions)
   const [quantity, setQuantity] = useState(1)
   const location = useLocation()
   const countryCode = getCountryCodeFromPath(location.pathname) || "lk"
@@ -51,75 +31,8 @@ const ProductActions = memo(function ProductActions({
 
   const actionsRef = useRef<HTMLFormElement>(null)
 
-  useEffect(() => {
-    setSelectedOptions(defaultOptions)
-  }, [defaultOptions])
-
-  const selectedVariant = useMemo(() => {
-    if (!product?.variants || product?.variants.length === 0) {
-      return
-    }
-
-    // If there's only one variant and no options, select it directly
-    if (
-      product?.variants.length === 1 &&
-      (!product?.options || product?.options.length === 0)
-    ) {
-      return product?.variants[0]
-    }
-
-    const variant = product?.variants.find((v) => {
-      const optionsKeymap = getVariantOptionsKeymap(v?.options ?? [])
-      const matches = isEqual(optionsKeymap, selectedOptions)
-
-      return matches
-    })
-
-    return variant
-  }, [product?.variants, product?.options, selectedOptions])
-
-  // Notify parent component when variant changes
-  useEffect(() => {
-    onVariantChange?.(selectedVariant)
-  }, [selectedVariant, onVariantChange])
-
-  // Notify parent component when options change
-  useEffect(() => {
-    // Filter out undefined values before calling callback
-    const definedOptions: Record<string, string> = {}
-    for (const [key, value] of Object.entries(selectedOptions)) {
-      if (value !== undefined) {
-        definedOptions[key] = value
-      }
-    }
-    onOptionsChange?.(definedOptions)
-  }, [selectedOptions, onOptionsChange])
-
-  // update the options when a variant is selected
-  const setOptionValue = (optionId: string, value: string) => {
-    setSelectedOptions((prev) => ({
-      ...prev,
-      [optionId]: value,
-    }))
-  }
-
-  //check if the selected options produce a valid variant
-  const isValidVariant = useMemo(() => {
-    return product?.variants?.some((v) => {
-      const optionsKeymap = getVariantOptionsKeymap(v?.options ?? [])
-      return isEqual(optionsKeymap, selectedOptions)
-    })
-  }, [product?.variants, selectedOptions])
-
-  // check if the selected variant is in stock
-  const inStock = useMemo(() => {
-    // If no variant is selected, we can't add to cart
-    if (!selectedVariant) {
-      return false
-    }
-
-    return isVariantInStock(selectedVariant)
-  }, [selectedVariant])
+  const inStock = !!selectedVariant && isVariantInStock(selectedVariant) &&
+    Number.isFinite(selectedVariant.calculated_price?.calculated_amount)
 
   // add the selected variant to the cart
   const handleAddToCart = () => {
@@ -179,26 +92,6 @@ const ProductActions = memo(function ProductActions({
         )}
       </div>
 
-      {/* Variant options (color, size, etc.) */}
-      {(product.variants?.length ?? 0) > 1 && (
-        <div className="flex flex-col gap-y-6">
-          {(product.options || []).map((option) => {
-            return (
-              <div key={option.id}>
-                <ProductOptionSelect
-                  option={option}
-                  current={selectedOptions[option.id]}
-                  updateOption={setOptionValue}
-                  title={option.title ?? ""}
-                  data-testid="product-options"
-                  disabled={!!disabled || addToCartMutation.isPending}
-                />
-              </div>
-            )
-          })}
-        </div>
-      )}
-
       {/* Quantity selector */}
       <div className="flex flex-col gap-y-2">
         <span className="text-sm font-medium" id="quantity-label">Quantity</span>
@@ -228,14 +121,14 @@ const ProductActions = memo(function ProductActions({
       {/* Add to cart button */}
       <Button
         type="submit"
-        disabled={!inStock || !selectedVariant || !!disabled || !isValidVariant || addToCartMutation.isPending}
+        disabled={!inStock || !selectedVariant || !!disabled || addToCartMutation.isPending}
         variant="primary"
         className="w-full"
         data-testid="add-product-button"
       >
         {!selectedVariant
           ? "Select variant"
-          : !inStock || !isValidVariant
+          : !inStock
             ? "Out of stock"
             : addToCartMutation.isPending ? "Adding…" : "Add to cart"}
       </Button>

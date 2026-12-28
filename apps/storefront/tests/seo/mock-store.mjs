@@ -38,7 +38,8 @@ function product({ handle, title, category = "hair", sizes = ["200ml"], price = 
       return {
         id: `variant_${handle}_${index}`, title: size, sku: `SKU-${handle}-${index}`.toUpperCase(), ean: ean ?? null, upc: null, barcode: null,
         manage_inventory: true, allow_backorder: false, inventory_quantity: Array.isArray(stock) ? stock[index] : stock,
-        images: [], thumbnail: null, product_id: id, metadata: { erp_item_code: "INTERNAL-ERP-CODE", darazLink: "https://www.daraz.lk/products/example.html" },
+        images: sizes.map(value => ({ id: handle + value, url: image(handle + "-" + value) })),
+        thumbnail: sizes.length > 1 ? image(handle + "-" + size) : null, product_id: id, metadata: { erp_item_code: "INTERNAL-ERP-CODE", darazLink: "https://www.daraz.lk/products/example.html" },
         options: [{ id: "ov_" + handle + size, value: size, option_id: option.id, option }],
         calculated_price: {
           calculated_amount: sale ?? amount, original_amount: amount, currency_code: "lkr",

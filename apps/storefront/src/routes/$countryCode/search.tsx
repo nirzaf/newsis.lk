@@ -1,4 +1,5 @@
-import { listProducts } from "@/lib/data/products"
+import { listCatalogIndex } from "@/lib/data/catalog"
+import { listings, listingTitle } from "@/lib/utils/catalog"
 import { getRegion } from "@/lib/data/regions"
 import { buildHead } from "@/lib/seo/head"
 import { getSiteUrl } from "@/lib/utils/site"
@@ -27,17 +28,18 @@ export const Route = createFileRoute("/$countryCode/search")({
       throw notFound()
     }
 
-    const results = deps.q
-      ? await listProducts({
-          page_param: deps.page,
-          query_params: {
-            q: deps.q,
-            limit: SEARCH_PAGE_SIZE,
-            fields: "id,title,handle,thumbnail,*images,*variants.calculated_price",
-          },
-          region_id: region.id,
-        })
-      : { products: [], count: 0, next_page: null }
+    const words = deps.q.toLowerCase().split(/\s+/)
+    const matches = deps.q ? listings(await listCatalogIndex(region.id)).filter(({product, variant}) => {
+      const text = [listingTitle(product, variant), product.handle, product.description,
+        ...product.categories?.map(c => c.name) ?? []].join(" ").toLowerCase()
+      return words.every(word => text.includes(word))
+    }) : []
+    const start = (deps.page - 1) * SEARCH_PAGE_SIZE
+    const results = {
+      products: matches.slice(start, start + SEARCH_PAGE_SIZE),
+      count: matches.length,
+      next_page: start + SEARCH_PAGE_SIZE < matches.length ? deps.page + 1 : null,
+    }
 
     return sanitize({
       countryCode,

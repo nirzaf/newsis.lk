@@ -1,3 +1,5 @@
+import { listings } from "@/lib/utils/catalog"
+import { LISTING_FIELDS } from "@/lib/catalog/listing"
 import Offers from "@/components/centre-offers"
 import {
   CartLineItem,
@@ -28,7 +30,7 @@ const Cart = () => {
   const { data: crossSellData } = useProducts({
     query_params: {
       limit: 4,
-      fields: "id,title,handle,thumbnail,*variants.calculated_price",
+      fields: LISTING_FIELDS,
     },
     region_id: region.id,
   })
@@ -115,8 +117,8 @@ const Cart = () => {
                 More from Newsis
               </h2>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 lg:gap-5">
-                {crossSellProducts.map((product) => (
-                  <ProductCard key={product.id} product={product}/>
+                {listings(crossSellProducts).slice(0, 4).map(({product, variant}) => (
+                  <ProductCard key={variant.id} product={product} variant={variant} quickAdd/>
                 ))}
               </div>
             </section>

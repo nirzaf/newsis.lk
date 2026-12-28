@@ -66,8 +66,8 @@ export function Navbar() {
           <button>Search</button></form>}
         {panel==="Favourites" ? <>
           <p className="mb-4 text-sm">{saved.length?"Saved on this device":"Tap the heart on a product to save it here."}</p>
-          {saved.map(item=><div key={item.handle} className="flex items-center gap-4 border-b py-3">
-            <a className="flex items-center flex-1 gap-3" href={root+"/products/"+encodeURIComponent(item.handle)}>{item.thumbnail&&<img className="size-16 object-cover" src={item.thumbnail} alt=""/>}{item.title}</a><Heart item={item}/>
+          {saved.map(item=><div key={item.variantId || item.handle} className="flex items-center gap-4 border-b py-3">
+            <a className="flex items-center flex-1 gap-3" href={root+"/products/"+encodeURIComponent(item.handle)+(item.variantId ? "?variant="+encodeURIComponent(item.variantId) : "")}>{item.thumbnail&&<img className="size-16 object-cover" src={item.thumbnail} alt=""/>}{item.title}</a><Heart item={item}/>
           </div>)}
           <a className="block mt-6 underline" href={root+"/store"}>Shop all</a>
         </> : <nav>{departments.map(link)}{links.map(link)}<a href={root+"/account"}>My account</a></nav>}

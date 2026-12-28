@@ -1,3 +1,4 @@
+import type { HttpTypes } from "@medusajs/types"
 import Offers from "@/components/centre-offers"
 import { Heart } from "@/components/saved"
 import ProductActions from "@/components/product-actions"
@@ -8,25 +9,15 @@ import { useLoaderData, useLocation, useSearch } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { relatedProductsOptions } from "@/lib/hooks/use-products"
 import { tipsForProduct } from "@/lib/content/tips"
-import { department } from "@/lib/utils/catalog"
+import { listingTitle, listingVariant, listingImage, pack, department } from "@/lib/utils/catalog"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
-import { useState, useMemo, useCallback } from "react"
-import { HttpTypes } from "@medusajs/types"
+import { useState, useCallback } from "react"
+import ProductPrice from "@/components/product-price"
+import { isVariantInStock } from "@/lib/utils/product"
 import { Share } from "@medusajs/icons"
 import { formatPrice } from "@/lib/utils/price"
 import { getRegionPolicies } from "@/lib/utils/store-policies"
 
-/**
- * Enhanced Product Page
- *
- * Features:
- * - High-res image gallery with zoom
- * - Image rollover on thumbnails
- * - Variant selection (size, color swatches)
- * - Product information accordions
- * - Related products carousel
- * - Add to cart with Quick Buy option
- */
 const ProductDetails = () => {
   const { product, region } = useLoaderData({
     from: "/$countryCode/products/$handle",
@@ -39,23 +30,15 @@ const ProductDetails = () => {
   const location = useLocation()
   const countryCode = getCountryCodeFromPath(location.pathname) || "lk"
 
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({})
   const [copied, setCopied] = useState(false)
-
-  const handleVariantChange = useCallback((_variant: HttpTypes.StoreProductVariant | undefined) => {
-    // Variant tracking available for future use
-  }, [])
-
-  const handleOptionsChange = useCallback((options: Record<string, string | undefined>) => {
-    // Filter out undefined values
-    const definedOptions = Object.entries(options).reduce((acc, [key, value]) => {
-      if (value !== undefined) {
-        acc[key] = value
-      }
-      return acc
-    }, {} as Record<string, string>)
-    setSelectedOptions(definedOptions)
-  }, [])
+  const variants: HttpTypes.StoreProductVariant[] = product.variants ?? []
+  const selected = variants.find(v => v.id === initialVariantId) ??
+    variants.find(v => listingImage(product, v) === product.thumbnail) ?? variants[0]
+  const title = listingTitle(product, selected)
+  const thumbnail = listingImage(product, selected)
+  const siblings = variants.filter(v => v.id !== selected?.id)
+  const displayImages = variants.length <= 1 ? product.images ?? []
+    : thumbnail ? [{ id: selected.id, url: thumbnail }] : []
 
   const handleShare = useCallback(() => {
     const url = window.location.href
@@ -83,44 +66,6 @@ const ProductDetails = () => {
   const category = product.categories?.[0]
   const tips = tipsForProduct(product.handle || "")
 
-  // Reorder images based on selected color option
-  // Images linked to variants with the selected color appear first
-  const displayImages = useMemo(() => {
-    const allImages = product.images || []
-
-    // Find the color option
-    const sizeOption = product.options?.find(
-      (opt: HttpTypes.StoreProductOption) => opt.title.toLowerCase() === "size"
-    )
-
-    if (!sizeOption) {
-      return allImages
-    }
-
-    const selectedSizeValue = selectedOptions[sizeOption.id]
-
-    if (!selectedSizeValue) {
-      return allImages
-    }
-
-    // Find variants that match the selected color
-    const matchingVariants = product.variants?.filter((variant: HttpTypes.StoreProductVariant) => {
-      return variant.options?.some(
-        (opt: HttpTypes.StoreProductOptionValue) => opt.option_id === sizeOption.id && opt.value === selectedSizeValue
-      )
-    }) || []
-
-    // Get all image IDs from matching variants
-    const variantImageIds = new Set(
-      matchingVariants.flatMap((v: HttpTypes.StoreProductVariant) => v.images?.map((img: HttpTypes.StoreProductImage) => img.id) || [])
-    )
-
-    const variantImages = allImages.filter((img: HttpTypes.StoreProductImage) => variantImageIds.has(img.id))
-    const otherImages = allImages.filter((img: HttpTypes.StoreProductImage) => !variantImageIds.has(img.id))
-
-    return [...variantImages, ...otherImages]
-  }, [product.images, product.options, product.variants, selectedOptions])
-
   return (
     <>
       <div className="shop-width product-page pb-12">
@@ -128,31 +73,41 @@ const ProductDetails = () => {
           <a href={"/" + countryCode}>Home</a><span>/</span>
           <a href={"/" + countryCode + "/store"}>All products</a><span>/</span>
           {category && <><a href={"/" + countryCode + "/categories/" + category.handle}>{department(category.name)}</a><span>/</span></>}
-          <span aria-current="page">{product.title}</span>
+          <span aria-current="page">{title}</span>
         </nav>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-16">
           {/* Left: Image gallery with zoom */}
           <div className="product-images">
-            <ImageGalleryEnhanced images={displayImages} title={product.title} />
+            <ImageGalleryEnhanced key={selected?.id} images={displayImages} title={title} />
           </div>
 
-          {/* Right: Product info + variant selection */}
+          {/* Product information and other packs */}
           <div className="flex flex-col">
             <div className="sticky top-32 self-start w-full">
               {/* Product name - bigger at the top */}
               <h1 className="text-4xl md:text-5xl font-display font-semibold text-neutral-900 mb-6 tracking-tight">
-                {product.title} <Heart item={{handle:product.handle || "",title:product.title,thumbnail:product.thumbnail}}/>
+                {title} <Heart item={{handle:product.handle || "",title,thumbnail,variantId:listingVariant(product, selected)}}/>
               </h1>
 
             {/* Variant selection & Add to Cart - contains price */}
             <div className="mb-8">
-              <ProductActions
-                product={product}
-                region={region}
-                initialVariantId={initialVariantId}
-                onVariantChange={handleVariantChange}
-                onOptionsChange={handleOptionsChange}
-              />
+              <ProductActions key={selected?.id} product={product} region={region} selectedVariant={selected} />
+              {siblings.length > 0 && (
+                <section className="pack-links" aria-label="Also available in">
+                  <h2>Also available in</h2>
+                  <div>
+                    {siblings.map(v => (
+                      <a key={v.id} href={location.pathname + "?variant=" + encodeURIComponent(v.id)}>
+                        {listingImage(product, v) && <img src={listingImage(product, v) || undefined} alt="" />}
+                        <span><strong>{pack(v) || v.title}</strong>
+                          <ProductPrice product={product} variant={v} />
+                          {!isVariantInStock(v) && <small>Out of stock</small>}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
 
               {/* Description below the actions */}

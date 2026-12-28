@@ -36,3 +36,25 @@ export function price(variant: HttpTypes.StoreProductVariant) {
   const amount = variant.calculated_price?.calculated_amount
   return typeof amount === "number" ? amount : Infinity
 }
+
+type Product = HttpTypes.StoreProduct
+type Variant = HttpTypes.StoreProductVariant
+
+/** The listing identity is the sellable SKU. Keep the parent id for Medusa. */
+export function listings(products: Product[]) {
+  return products.flatMap(product => (product.variants ?? []).map(variant => ({ product, variant })))
+}
+
+export function listingTitle(product: Product, variant?: Variant) {
+  const size = variant && pack(variant)
+  return size && !product.title.toLowerCase().endsWith(size.toLowerCase())
+    ? product.title + " – " + size : product.title
+}
+
+export function listingVariant(product: Product, variant?: Variant) {
+  return (product.variants?.length ?? 0) > 1 ? variant?.id : undefined
+}
+
+export function listingImage(product: Product, variant?: Variant) {
+  return variant?.thumbnail || variant?.images?.[0]?.url || product.thumbnail || product.images?.[0]?.url
+}

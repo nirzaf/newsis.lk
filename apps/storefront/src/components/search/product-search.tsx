@@ -6,7 +6,7 @@ import { useCategories } from "@/lib/hooks/use-categories"
 import { useProducts } from "@/lib/hooks/use-products"
 import { DEFAULT_SORT, listingQuery, PAGE_SIZE, readListing, sorts } from "@/lib/catalog/listing"
 import { getCountryCodeFromPath } from "@/lib/utils/region"
-import { department, pack, price, productTypes } from "@/lib/utils/catalog"
+import { department, listings, pack, price, productTypes } from "@/lib/utils/catalog"
 
 function toggle(values: string[], value: string) {
   return (values.includes(value) ? values.filter(v => v !== value) : [...values, value]).join(",") || undefined
@@ -69,21 +69,19 @@ export function ProductSearch({ regionId, categoryId, collectionId, heading }: {
   const typeOptions = productTypes.filter(t => types.includes(t.key) || products.some(p => t.pattern.test(p.title)))
   const highest = Math.max(1, ...variants.map(price).filter(Number.isFinite))
   const currency = variants.find(v => v.calculated_price)?.calculated_price?.currency_code?.toUpperCase()
-  const rows = products.flatMap(product => {
-    if (types.length && !typeOptions.some(t => types.includes(t.key) && t.pattern.test(product.title))) return []
-    const matches = (product.variants ?? []).filter(v =>
-      (!sizes.length || sizes.includes(pack(v))) && (ceiling == null || price(v) <= ceiling))
-    if ((sizes.length || ceiling != null) && !matches.length) return []
-    const cheapest = matches.slice().sort((a, b) => price(a) - price(b))[0]
-    return [{ product, variant: sizes.length || ceiling != null ? cheapest : undefined, amount: cheapest ? price(cheapest) : Infinity }]
-  })
+  const rows = listings(products)
+    .filter(({ product, variant }) =>
+      (!types.length || typeOptions.some(t => types.includes(t.key) && t.pattern.test(product.title))) &&
+      (!sizes.length || sizes.includes(pack(variant))) &&
+      (ceiling == null || price(variant) <= ceiling))
+    .map(row => ({ ...row, amount: price(row.variant) }))
   if (priceSort) rows.sort((a, b) => {
     if (!Number.isFinite(a.amount) || !Number.isFinite(b.amount)) return a.amount - b.amount
     return order === "low" ? a.amount - b.amount : b.amount - a.amount
   })
 
   const loading = isLoading || needsMore
-  const count = active ? rows.length : data?.pages[0].count
+  const count = rows.length
   const total = count == null || loading ? "" : count + (count === 1 ? " product" : " products")
   const current = query.startPage
   const lastPage = Math.ceil((data?.pages[0].count ?? 0) / PAGE_SIZE)
@@ -161,7 +159,7 @@ export function ProductSearch({ regionId, categoryId, collectionId, heading }: {
           </div> : !rows.length ? <div className="catalog-message">No products found.
             {active ? <button onClick={clear}>Clear filters</button> : <a href={root + "/store"}>View all products</a>}
           </div> : <div className="product-grid">
-            {rows.map(({ product, variant }, index) => <ProductCard key={product.id} product={product} variant={variant} quickAdd
+            {rows.map(({ product, variant }, index) => <ProductCard key={variant.id} product={product} variant={variant} quickAdd
               priority={index === 0 ? "high" : index < 3 ? "eager" : undefined}/>)}
           </div>}
         {/* Real links, so the rest of the list can be reached without scripts. */}

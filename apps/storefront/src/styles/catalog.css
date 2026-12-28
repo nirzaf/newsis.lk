@@ -123,3 +123,12 @@
  .shop-bag .bag-line-tools {grid-column:1/-1}
  .shop-bag .bag-line-tools span.text-center {padding-inline:6px}
 }
+
+.pack-links {margin-top:24px;border-top:1px solid #e9dfe4;padding-top:18px}
+.pack-links h2 {font-size:15px;font-weight:600;margin-bottom:12px}
+.pack-links > div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px}
+.pack-links a {display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #e5dbe1;border-radius:10px;font-size:13px}
+.pack-links a:hover,.pack-links a:focus-visible {border-color:var(--plum);background:var(--soft)}
+.pack-links img {width:40px;height:58px;object-fit:contain}
+.pack-links strong,.pack-links small {display:block;color:var(--plum)}
+.pack-links span {font-size:13px}
