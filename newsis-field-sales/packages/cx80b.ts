@@ -1,3 +1,5 @@
+import { chooseBle, ThermalError, writeBle } from './ble-printer'
+export { ThermalError }
 import { BarcodeFormat, QRCodeWriter } from '@zxing/library'
 
 // The CX80B exposes the standard Bluetooth Classic Serial Port Profile.
@@ -14,25 +16,43 @@ interface Serial {
 
 let chosen: Port | undefined
 let busy = false
-export class ThermalError extends Error {}
+let ble: Awaited<ReturnType<typeof chooseBle>> | undefined
+let selecting = false
+export function printerLabel() {
+  return ble ? 'BLE · ' + ble.name : chosen ? 'Bluetooth Classic' : ''
+}
+
+export async function choosePrinter(lowEnergy: boolean) {
+  if (busy || selecting) throw new ThermalError('Wait for the current printer operation to finish.')
+  selecting = true
+  ble?.server.disconnect()
+  ble = undefined
+  chosen = undefined
+  try {
+    if (lowEnergy) ble = await chooseBle()
+    else await selectPrinter()
+  } finally {
+    selecting = false
+  }
+}
 
 function browserSerial() {
   return (navigator as Navigator & { serial?: Serial }).serial
 }
 
-export async function selectPrinter() {
+async function selectPrinter() {
   const serial = browserSerial()
   if (!serial?.requestPort)
     throw new ThermalError('Bluetooth serial printing is unavailable here. Open sales.newsis.lk in current Chrome on Android or desktop.')
   try {
     const port = await serial.requestPort({ filters: [{ bluetoothServiceClassId: spp }] })
     const id = port.getInfo().bluetoothServiceClassId
-    if (id !== 0x1101 && id !== spp) throw new ThermalError('Choose the paired CX80B Bluetooth serial port.')
+    if (id !== 0x1101 && id !== spp) throw new ThermalError('Choose the paired printer’s Bluetooth serial port.')
     chosen = port
     return port
   } catch (error) {
     if (error instanceof ThermalError) throw error
-    throw new ThermalError('No printer selected. Pair the CX80B in Bluetooth settings, then select it in Chrome.')
+    throw new ThermalError('No printer selected. Pair your printer in Android or use Find BLE printer under More → Printer.')
   }
 }
 
@@ -86,11 +106,17 @@ export function* raster(text: string, qr: string, roll: 58 | 80) {
 }
 
 export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, mark?: () => void) {
-  if (busy) throw new ThermalError('Wait for the current receipt to finish.')
+  if (busy || selecting) throw new ThermalError('Wait for the current receipt to finish.')
   busy = true
   let port: Port | undefined
   let opened = false
   try {
+    if (ble) {
+      function* bands() {
+        for (const page of pages) yield* raster(page, qr, roll)
+      }
+      return await writeBle(ble.server, bands(), mark)
+    }
     port = chosen ?? await selectPrinter()
     await port.open({ baudRate: 115200 })
     opened = true
@@ -115,7 +141,7 @@ export async function sendThermal(pages: string[], qr: string, roll: 58 | 80, ma
   } catch (error) {
     chosen = undefined
     if (error instanceof ThermalError) throw error
-    throw new ThermalError('CX80B unavailable. Check power, pairing and paper. Check for a partial receipt before retrying.')
+    throw new ThermalError('Printer unavailable. Check power, pairing and paper. Check for a partial receipt before retrying.')
   } finally {
     if (opened) await port?.close().catch(() => {})
     busy = false

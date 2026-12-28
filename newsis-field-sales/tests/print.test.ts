@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context, type Desk } from '../apps/mobile/src/desk'
 import { Receipt } from '../apps/mobile/src/Billing'
 import { afterEach, expect, it, vi } from 'vitest'
-import { defaultPrinter, printEvent, printSample } from '../packages/receipt'
+import { defaultPrinter, printEvent, printSample, PrinterSettings } from '../packages/receipt'
 import { invoiceHtml, printMarkup, receipt } from '../packages/print-layout'
 import type { Snapshot } from '../packages/store'
 import { sample } from '../packages/client'
@@ -102,7 +102,7 @@ it('keeps the balance at issue stable and prints an escaped bank instruction and
 
 const native = vi.hoisted(() => ({
   isAndroid: false,
-  Native: { print: vi.fn(), invoice: vi.fn(), printers: vi.fn() },
+  Native: { print: vi.fn(), invoice: vi.fn(), printers: vi.fn(), scanBle: vi.fn() },
 }))
 vi.mock('../plugins/native', () => native)
 afterEach(() => {
@@ -367,4 +367,23 @@ it('sends an explicit CX80B receipt directly even when the company default is Ep
     address: 'cx80b-paired', width: 80, text: expect.stringContaining('Payment Summary'),
   }))
   expect(native.Native.invoice).not.toHaveBeenCalled()
+})
+
+it('recognizes MPT-III on Classic but never guesses between two printers', () => {
+  const mpt = { name: 'MPT-III', address: 'fixture' }
+  expect(defaultPrinter([mpt])).toBe('fixture')
+  expect(defaultPrinter([mpt, { name: 'CX80B', address: 'second' }])).toBe('')
+})
+
+it('only sends Android samples to BLE after explicit selection', async () => {
+  native.isAndroid = true
+  native.Native.scanBle.mockResolvedValue({ printers: [{ name: 'MPT-III', address: 'BLE:fixture' }] })
+  render(createElement(PrinterSettings, {}))
+  fireEvent.click(screen.getByText('Find BLE printer'))
+  const result = await screen.findByText(/BLE · MPT-III/)
+  expect(localStorage.getItem('ns-printer')).toBeNull()
+  fireEvent.click(result)
+  await printSample('sale', 80)
+  expect(native.Native.print).toHaveBeenCalledWith(expect.objectContaining({ address: 'BLE:fixture', width: 80 }))
+  expect(native.Native.printers).not.toHaveBeenCalled()
 })

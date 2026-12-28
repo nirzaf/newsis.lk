@@ -17,11 +17,14 @@ import java.io.IOException
 import java.util.concurrent.Executors
 
 @CapacitorPlugin(name = "FieldSales", permissions = [
-    Permission(alias = "printer", strings = [Manifest.permission.BLUETOOTH_CONNECT])
+    Permission(alias = "printer", strings = [Manifest.permission.BLUETOOTH_CONNECT]),
+    Permission(alias = "scan", strings = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT]),
+    Permission(alias = "legacyScan", strings = [Manifest.permission.ACCESS_FINE_LOCATION])
 ])
 class FieldSalesPlugin : Plugin() {
     private val shareLabel = if (BuildConfig.LIVE_SALES) "NEWSIS" else "NEWSIS TRAINING ONLY"
     private val io = Executors.newSingleThreadExecutor()
+    private val printing = Executors.newSingleThreadExecutor()
     private val network = Executors.newSingleThreadExecutor()
 
     private val preferences get() = context.getSharedPreferences("screen",Context.MODE_PRIVATE)
@@ -30,9 +33,9 @@ class FieldSalesPlugin : Plugin() {
     private var prompting = false
 
     // Restrict interactive methods, independently from native background delivery.
-    private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, action: (Ledger) -> JSONObject?) {
+    private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, printerJob: Boolean = false, action: (Ledger) -> JSONObject?) {
         val app = context.applicationContext
-        (if (background) network else io).execute {
+        (if (printerJob) printing else if (background) network else io).execute {
             try {
                 val result = Ledger(app).use { db ->
                     if (!allowLocked && isProtected && unlockedSession != db.session().sid)
@@ -243,6 +246,20 @@ class FieldSalesPlugin : Plugin() {
     private fun hasPrinterPermission() = Build.VERSION.SDK_INT < 31 ||
         getPermissionState("printer") == PermissionState.GRANTED
 
+    private val scanAlias get() = if (Build.VERSION.SDK_INT >= 31) "scan" else "legacyScan"
+
+    @PluginMethod fun scanBle(call: PluginCall) {
+        if (getPermissionState(scanAlias) == PermissionState.GRANTED) scanResults(call)
+        else requestPermissionForAlias(scanAlias, call, "scanResults")
+    }
+
+    @PermissionCallback private fun scanResults(call: PluginCall) = run(call, printerJob=true) { db ->
+        if (BuildConfig.LIVE_SALES) db.session()
+        if (getPermissionState(scanAlias) != PermissionState.GRANTED || !hasPrinterPermission())
+            throw FieldError("Allow Nearby devices or location access to scan for BLE printers.")
+        BlePrinter.scan(context)
+    }
+
     @PluginMethod fun printers(call: PluginCall) {
         if (hasPrinterPermission()) listPrinters(call)
         else requestPermissionForAlias("printer",call,"listPrinters")
@@ -315,7 +332,7 @@ class FieldSalesPlugin : Plugin() {
         else requestPermissionForAlias("printer", call, "sendReceipt")
     }
 
-    @PermissionCallback private fun sendReceipt(call: PluginCall) = run(call, true) { db ->
+    @PermissionCallback private fun sendReceipt(call: PluginCall) = run(call, printerJob=true) { db ->
         // Sample routes have no ERP session. Only the training package can print without one.
         if (BuildConfig.LIVE_SALES || !call.data.optString("text").contains("SAMPLE - NO COMMERCIAL VALUE"))
             db.session()
@@ -326,6 +343,7 @@ class FieldSalesPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         io.shutdown()
+        printing.shutdownNow()
         network.shutdown()
         super.handleOnDestroy()
     }

@@ -474,3 +474,49 @@ test('unsupported Bluetooth never opens the system print service', async ({ page
   await expect(page.getByRole('alert')).toContainText('Bluetooth serial printing is unavailable')
   await expect(page.locator('iframe')).toHaveCount(0)
 })
+
+test('BLE sends a complete sample and can switch back to Classic', async ({ page }) => {
+  await demo(page)
+  await button(page, /^More$/).click()
+  await button(page, /^Printer/).click()
+  await pairPrinter(page)
+  await page.evaluate(() => {
+    const jobs = (window as unknown as { thermalJobs: number[][] }).thermalJobs
+    const server = {
+      connected: false,
+      async connect() { this.connected = true; return this },
+      disconnect() { this.connected = false },
+      async getPrimaryService(id: number) {
+        if (id !== 0xff00) throw new DOMException('Missing', 'NotFoundError')
+        return {
+          async getCharacteristic(rx: number) {
+            if (rx !== 0xff02) throw Error('Incorrect BLE characteristic')
+            return {
+              properties: { write: true },
+              async writeValueWithResponse(packet: Uint8Array) {
+                if (!server.connected || packet.length > 20) throw Error('Invalid BLE packet')
+                if (packet[0] === 27 && packet.length === 2) jobs.push([])
+                jobs[jobs.length - 1].push(...packet)
+              },
+            }
+          },
+        }
+      },
+    }
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
+      requestDevice: async () => ({ name: 'Test roll', gatt: server }),
+    } })
+  })
+  await button(page, /^Find BLE printer$/).click()
+  await expect(page.getByText('Selected · BLE · Test roll')).toBeVisible()
+  await button(page, /^Print demo receipt$/).click()
+  await checkReceipt(page, 0, 80)
+  await page.getByLabel('Paper width').selectOption('58')
+  await button(page, /^Print sample collection receipt$/).click()
+  await checkReceipt(page, 1, 58)
+  await button(page, /^Choose Bluetooth Classic printer$/).click()
+  await expect(page.getByText('Selected · Bluetooth Classic')).toBeVisible()
+  await button(page, /^Print demo receipt$/).click()
+  await checkReceipt(page, 2, 58)
+  await responsive(page)
+})

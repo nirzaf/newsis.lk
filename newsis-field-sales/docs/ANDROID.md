@@ -1,10 +1,14 @@
 # NEWSIS Sales Android pilot
 
-Training 1.8 (version code 9) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 1.9 (version code 10) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Test a printer before check-in
 
-Sign in to NEWSIS Sales and open **More → Printer**. Pair the CX80B in Bluetooth settings. In the native app allow Nearby devices and select the paired printer. In [sales.newsis.lk](https://sales.newsis.lk) use Chrome 138 or newer on Android or current desktop Chrome. Choose the CX80B Bluetooth serial port when prompted. The selection lasts for this page session. If posting is disabled, expand Printer on the browse screen.
+Sign in to NEWSIS Sales and open **More → Printer**. If posting is disabled, expand Printer on the browse screen.
+
+- **Bluetooth Classic** — pair in Android Settings. Select **Find paired printers (Classic)** in the app, or **Choose Bluetooth Classic printer** in Chrome. Try this first for MPT-III. Android automatically selects a single recognized paired CX80B or MPT-III if no printer is saved.
+- **Bluetooth Low Energy** — select **Find BLE printer** and choose your own powered printer. Android scans for six seconds. Allow Nearby devices on Android 12+, or location on older Android. Browsers need Web Bluetooth over HTTPS. Chrome selections last for this page session. The chooser can include non-printers. Only select a trusted device.
+- Select 58 or 80 mm to match the roll. Print a demo before sending customer data. BLE requires a supported writable serial service and ESC/POS raster support. Common service and receive pairs include 18F0/2AF1, FF00/FF02, FFE0/FFE1, FFF0/FFF2, AE30/AE01 and Nordic UART RX. A Bluetooth name alone does not establish compatibility.
 
 **Print receipt** sends text and QR graphics directly to the thermal printer even when the default sheet printer is Epson. No PDF viewer or print service is involved. If printing fails, check the paper for a partial receipt before reprinting. Only the Epson sheet actions use the system print dialog.
 
@@ -37,7 +41,7 @@ A debug APK is for an isolated test device. Never put real customer, credential 
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.1 (code 12), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.2 (code 13), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 
@@ -63,8 +67,8 @@ On the VPS install deploy/ci/android_feed.py root-owned in /usr/local/lib/newsis
 1. Use a handset with a secure screen lock and automatic date and time. Start with one salesperson assigned to LORRY 1 DAG. Sign in online. A manager must approve the pending device before the salesperson signs in again and downloads the assignment. Confirm customer list, inventory, prices and date against ERPNext.
 2. Optionally enable strong biometrics in More. This protects reopening a cached session after an app restart. Signing in online with a password remains available. It does not extend the offline time limit or prevent approved background deliveries.
 3. Grant camera and precise location access when requested. Check in before selling. Confirm each invoice once. An unsynced invoice carries a provisional reference. Use the existing invoice for any reprint.
-4. Open printer settings, use **Pair a Bluetooth printer** to discover and pair through Android Settings, return to the app, grant Nearby devices permission on Android 12 or later, and select a paired Classic Bluetooth serial printer. Select paper width and run **Test print**. Each print opens a fresh secure RFCOMM connection. The printer must support ESC/POS GS v 0 raster graphics at 384 dots for 58 mm or 576 dots for 80 mm. BLE-only printers are unsupported.
-5. If a transfer fails, check power, paper and pairing. Inspect any partially printed receipt before choosing a marked duplicate. The socket confirms byte delivery only. There is no automatic blind reprint.
+4. Open printer settings, use **Pair a Bluetooth printer** to discover and pair through Android Settings, return to the app, grant Nearby devices permission on Android 12 or later, and select a paired Classic Bluetooth serial printer. Select paper width and run **Test print**. Classic uses RFCOMM. For BLE use **Find BLE printer** instead. The printer must support ESC/POS GS v 0 raster graphics at 384 dots for 58 mm or 576 dots for 80 mm.
+5. If a transfer fails, check power, paper and pairing. Inspect any partially printed receipt before choosing a marked duplicate. A completed transfer does not confirm paper output. There is no automatic blind reprint.
 6. Reconnect and verify that all records show **Synced** and have server references. For **Failed** records, preserve the device and investigate the original event and its ERPNext receipt with a manager. Retry that event after resolving the cause. Never recreate the payment or invoice just because its receipt is missing.
 
 ## Native data and recovery

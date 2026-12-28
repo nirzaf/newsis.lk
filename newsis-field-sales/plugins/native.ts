@@ -36,6 +36,7 @@ export interface FieldSalesNative {
   sync(options?: { retry?: boolean }): Promise<void>
   shareReceipt(options: { id: string }): Promise<void>
   shareInvoice(options: { reference: string; total: number }): Promise<void>
+  scanBle(): Promise<{ printers: { name: string; address: string }[] }>
   printers(): Promise<{ printers: { name: string; address: string }[] }>
   checkForUpdates(): Promise<void>
   pair(): Promise<void>

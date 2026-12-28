@@ -37,6 +37,7 @@ internal object Receipt {
     }
 
     fun send(context: Context, request: JSONObject) {
+        if (request.getString("address").startsWith("BLE:")) return BlePrinter.send(context,request)
         val printer = devices(context).firstOrNull { it.address == request.getString("address") }
             ?: throw FieldError("Pair and select the printer again.")
         printer.createRfcommSocketToServiceRecord(spp).use { socket ->

@@ -1,4 +1,4 @@
-import { selectPrinter, sendThermal, ThermalError } from './cx80b'
+import { choosePrinter, printerLabel, sendThermal, ThermalError } from './cx80b'
 import { samplePage, type SampleKind } from './print-sample'
 import { useState } from 'react'
 import { Native, isAndroid } from '../plugins/native'
@@ -9,7 +9,7 @@ export { receipt } from './print-layout'
 
 export function defaultPrinter(options: { name: string; address: string }[]) {
   const matches = options.filter((p) =>
-    /^(?:PRINTER)?CX80B(?:[0-9A-F]{4,12})?$/i.test(p.name.replace(/[^a-z0-9]/gi, '')),
+    /^(?:PRINTER)?(?:CX80B|MPTIII)(?:[0-9A-F]{4,12})?$/i.test(p.name.normalize('NFKC').replace(/[^a-z0-9]/gi, '')),
   )
   return matches.length === 1 ? matches[0].address : ''
 }
@@ -75,7 +75,7 @@ export async function printEvent(
     let address = settings.address
     if (!address) {
       address = defaultPrinter((await Native.printers()).printers)
-      requireRule(address, 'Pair one CX80B or choose a printer under More.')
+      requireRule(address, 'Select a Classic or BLE printer under More → Printer.')
       localStorage.setItem('ns-printer', address)
     }
     // Never retry a partially printed set as another original.
@@ -91,6 +91,8 @@ export async function printEvent(
   else await systemPrint(html)
 }
 export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
+  const [connection, setConnection] = useState(printerLabel)
+  const [searching, setSearching] = useState(false)
   const [options, setOptions] = useState<{ name: string; address: string }[]>([])
   const [err, setErr] = useState('')
   const [selected, setSelected] = useState(() => config(paperWidth))
@@ -99,31 +101,58 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
       setErr('')
       await fn()
     } catch (error) {
-      setErr(error instanceof ThermalError ? error.message : 'Check Bluetooth permissions, pairing and printer power.')
+      setErr(error instanceof ThermalError ? error.message : 'Allow Nearby devices and turn on Bluetooth. On Android 11 or earlier, enable location for BLE scans.')
     }
   }
   return (
     <section className="nf-stack">
-      <strong>Receipts · {thermalModel}</strong>
+      <strong>Receipts · {thermalModel} / MPT-III</strong>
       <p>
         Use the company roll width or select the width fitted to this printer.{' '}
         {isAndroid
-          ? 'Pair the printer in Android. A single paired CX80B is selected automatically unless you chose another device.'
-          : 'Pair the CX80B in Bluetooth settings. Choose its serial port in Chrome when prompted. Keep this tab open between receipts.'}
+          ? 'For Classic, pair the printer in Android. A single paired CX80B or MPT-III is selected automatically unless you chose another device.'
+          : 'For Classic, pair your printer in Bluetooth settings. Choose its serial port in Chrome when prompted. Keep this tab open between receipts.'}
       </p>
       <strong>Invoices · {invoiceModel}</strong>
       <p>
         Choose Epson LQ-310 in the system print dialog. Use blank 5.5 × 11 inch continuous paper, portrait,
         actual size and no browser headers or footers.
       </p>
-      {!isAndroid && <button className="nf-secondary" type="button"
-        onClick={() => run(async () => { await selectPrinter() })}>Choose Bluetooth printer</button>}
+      <strong>Printer connection</strong>
+      <p>For Bluetooth Low Energy (BLE), turn on the printer and select only your receipt printer. Test with a sample first.</p>
+      {!isAndroid && <button className="nf-secondary" type="button" disabled={searching}
+        onClick={() => run(async () => {
+          setConnection('')
+          await choosePrinter(false)
+          setConnection(printerLabel())
+        })}>Choose Bluetooth Classic printer</button>}
+      <button className="nf-secondary" type="button" disabled={searching}
+        onClick={() => run(async () => {
+          setSearching(true)
+          setOptions([])
+          try {
+            if (isAndroid) {
+              const { printers } = await Native.scanBle()
+              setOptions(printers)
+              if (!printers.length) setErr('No BLE devices found. Check Bluetooth, permissions and printer power.')
+            } else {
+              setConnection('')
+              await choosePrinter(true)
+              setConnection(printerLabel())
+            }
+          } finally {
+            setSearching(false)
+          }
+        })}>{searching ? 'Looking for BLE printers…' : 'Find BLE printer'}</button>
+      {isAndroid && selected.address && <p role="status">Selected · {selected.address.startsWith('BLE:') ? 'BLE' : 'Classic'} · {selected.address.slice(-5)}</p>}
+      {!isAndroid && connection && <p role="status">Selected · {connection}</p>}
       {isAndroid && (
         <>
           <button className="nf-secondary" type="button" onClick={() => run(() => Native.pair())}>
             Pair a Bluetooth printer
           </button>
           <button
+            disabled={searching}
             className="nf-secondary"
             type="button"
             onClick={() =>
@@ -139,7 +168,7 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
               })
             }
           >
-            Find paired printers
+            Find paired printers (Classic)
           </button>
           {options.map((p) => (
             <button
@@ -152,7 +181,7 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
                 setSelected(config(paperWidth))
               }}
             >
-              {p.name} · {p.address.slice(-5)}
+              {p.address.startsWith('BLE:') ? 'BLE · ' : ''}{p.name} · {p.address.slice(-5)}
             </button>
           ))}
         </>
@@ -185,7 +214,7 @@ export async function printSample(kind: SampleKind, roll: 58 | 80, paperWidth?: 
   if (!sheet && !isAndroid) return sendThermal([text], qr, roll)
   if (isAndroid && !sheet) {
     const address = config().address || defaultPrinter((await Native.printers()).printers)
-    requireRule(address, 'Choose a paired printer first.')
+    requireRule(address, 'Choose a paired printer or use Find BLE printer first.')
     await Native.print({ address, width: roll, text, duplicate: false, qr })
     return
   }
@@ -209,7 +238,7 @@ export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?:
       setMessage('Check the printed sample for clear text, aligned totals and a complete QR code.')
     } catch (failure) {
       setError(failure instanceof ThermalError ? failure.message : (kind === 'sale' || kind === 'collection')
-        ? 'Pair and select the CX80B. Check Bluetooth permission, power and paper before retrying.'
+        ? 'Select a compatible printer. Check Bluetooth permissions, power and paper for a partial receipt before retrying.'
         : 'Could not open the print dialog. Check your print service and try again.')
     } finally {
       setBusy(false)
@@ -225,7 +254,7 @@ export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?:
           <option value="58">58 mm</option>
         </select>
       </label>}
-      <strong>{thermalModel} · {roll ?? width} mm · Direct Bluetooth</strong>
+      <strong>Receipt · {roll ?? width} mm · Direct Bluetooth</strong>
       <button type="button" className="nf-primary" disabled={busy} onClick={() => test('sale')}>Print demo receipt</button>
       <button type="button" className="nf-secondary" disabled={busy} onClick={() => test('collection')}>Print sample collection receipt</button>
       <strong>{invoiceModel} · {paperWidth && paperWidth >= 140 && paperWidth <= 240 && !isAndroid ? paperWidth + ' mm' : '5.5 in'} × 11 in</strong>
