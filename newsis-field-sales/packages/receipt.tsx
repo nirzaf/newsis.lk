@@ -1,3 +1,4 @@
+import { selectPrinter, sendThermal, ThermalError } from './cx80b'
 import { samplePage, type SampleKind } from './print-sample'
 import { useState } from 'react'
 import { Native, isAndroid } from '../plugins/native'
@@ -67,6 +68,9 @@ export async function printEvent(
   )
   const confirmed = data.queue.find((q) => q.id === id && q.status === 'Synced')?.reference
   const qr = confirmed || (sale ? event.payload.reference : id)
+  if (!sheet && !isAndroid) {
+    return sendThermal(pages, qr, settings.width, () => localStorage.setItem(key, '1'))
+  }
   if (!sheet && isAndroid) {
     let address = settings.address
     if (!address) {
@@ -94,8 +98,8 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
     try {
       setErr('')
       await fn()
-    } catch {
-      setErr('Check Bluetooth permissions, pairing and printer power.')
+    } catch (error) {
+      setErr(error instanceof ThermalError ? error.message : 'Check Bluetooth permissions, pairing and printer power.')
     }
   }
   return (
@@ -105,13 +109,15 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
         Use the company roll width or select the width fitted to this printer.{' '}
         {isAndroid
           ? 'Pair the printer in Android. A single paired CX80B is selected automatically unless you chose another device.'
-          : 'Select CX80B and the matching roll width in the print dialog.'}
+          : 'Pair the CX80B in Bluetooth settings. Choose its serial port in Chrome when prompted. Keep this tab open between receipts.'}
       </p>
       <strong>Invoices · {invoiceModel}</strong>
       <p>
         Choose Epson LQ-310 in the system print dialog. Use blank 5.5 × 11 inch continuous paper, portrait,
         actual size and no browser headers or footers.
       </p>
+      {!isAndroid && <button className="nf-secondary" type="button"
+        onClick={() => run(async () => { await selectPrinter() })}>Choose Bluetooth printer</button>}
       {isAndroid && (
         <>
           <button className="nf-secondary" type="button" onClick={() => run(() => Native.pair())}>
@@ -176,6 +182,7 @@ export async function printSample(kind: SampleKind, roll: 58 | 80, paperWidth?: 
   const sheet = kind === 'invoice' || kind === 'sheet-collection'
   const width = sheet && !isAndroid ? (paperWidth ?? 80) : roll
   const { text, qr } = samplePage(kind, width)
+  if (!sheet && !isAndroid) return sendThermal([text], qr, roll)
   if (isAndroid && !sheet) {
     const address = config().address || defaultPrinter((await Native.printers()).printers)
     requireRule(address, 'Choose a paired printer first.')
@@ -200,9 +207,9 @@ export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?:
     try {
       await printSample(kind, roll ?? width, paperWidth)
       setMessage('Check the printed sample for clear text, aligned totals and a complete QR code.')
-    } catch {
-      setError(isAndroid && (kind === 'sale' || kind === 'collection')
-        ? 'Check Bluetooth permissions, printer selection, power and paper. Then retry.'
+    } catch (failure) {
+      setError(failure instanceof ThermalError ? failure.message : (kind === 'sale' || kind === 'collection')
+        ? 'Pair and select the CX80B. Check Bluetooth permission, power and paper before retrying.'
         : 'Could not open the print dialog. Check your print service and try again.')
     } finally {
       setBusy(false)
@@ -218,7 +225,7 @@ export function SamplePrints({ paperWidth, roll }: { paperWidth?: number; roll?:
           <option value="58">58 mm</option>
         </select>
       </label>}
-      <strong>{thermalModel} · {roll ?? width} mm</strong>
+      <strong>{thermalModel} · {roll ?? width} mm · Direct Bluetooth</strong>
       <button type="button" className="nf-primary" disabled={busy} onClick={() => test('sale')}>Print demo receipt</button>
       <button type="button" className="nf-secondary" disabled={busy} onClick={() => test('collection')}>Print sample collection receipt</button>
       <strong>{invoiceModel} · {paperWidth && paperWidth >= 140 && paperWidth <= 240 && !isAndroid ? paperWidth + ' mm' : '5.5 in'} × 11 in</strong>

@@ -638,7 +638,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 									setAttempted(true);
 									setSent(false);
 									run(async () => {
-										await print(source, duplicate);
+										await print(source, duplicate, "receipt");
 										setSent(true);
 									});
 								}}
@@ -673,9 +673,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 				{event && (
 					<small>
 						Receipt ·{" "}
-						{state.policy?.printer === "Epson LQ-310"
-							? "Epson LQ-310"
-							: `CX80B ${localStorage.getItem("ns-paper") === "58" || (!localStorage.getItem("ns-paper") && state.policy?.paperWidth === 58) ? 58 : 80} mm`}
+						{`CX80B ${localStorage.getItem("ns-paper") === "58" || (!localStorage.getItem("ns-paper") && state.policy?.paperWidth === 58) ? 58 : 80} mm`}
 						{event.type === "sale" ? " · Invoice · Epson LQ-310" : ""}
 					</small>
 				)}

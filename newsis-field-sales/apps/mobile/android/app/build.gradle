@@ -17,11 +17,12 @@ android {
     buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId salesId
+        buildConfigField "boolean", "LIVE_SALES", live.toString()
         buildConfigField "String", "SALES_API_BASE", "\"https://${salesHost}/api/method/\""
         manifestPlaceholders = [salesLabel: live ? "@string/live_app_name" : "@string/app_name"]
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode = live ? 9 : 8
-        versionName = live ? "1.8" : "1.7"
+        versionCode = live ? 10 : 9
+        versionName = live ? "1.9" : "1.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -46,6 +47,10 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("deb
 def config = file("src/main/assets/capacitor.config.json")
 tasks.matching { it.name == "preBuild" }.configureEach {
     doFirst {
+        def workspace = file('src/main/assets/public/newsis-workspace.txt')
+        if (!workspace.exists() || workspace.text.trim() != (live ? 'production' : 'training')) {
+            throw new GradleException('Rebuild and sync web assets for the selected workspace.')
+        }
         if (!config.exists() || new groovy.json.JsonSlurper().parse(config).appId != salesId) {
             throw new GradleException("Rebuild web assets and run bun run sync with the same VITE_FIELD_ENV.")
         }

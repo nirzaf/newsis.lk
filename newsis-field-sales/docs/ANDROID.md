@@ -1,10 +1,12 @@
 # NEWSIS Sales Android pilot
 
-Training 1.7 (version code 8) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 1.8 (version code 9) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Test a printer before check-in
 
-Sign in to NEWSIS Sales and open **More → Printer**. The installed web app at [sales.newsis.lk](https://sales.newsis.lk) uses the system print dialog. The native Android pilot requires an unlocked session and Nearby devices permission for Bluetooth. Pair the printer first and select it when multiple printers are paired.
+Sign in to NEWSIS Sales and open **More → Printer**. Pair the CX80B in Bluetooth settings. In the native app allow Nearby devices and select the paired printer. In [sales.newsis.lk](https://sales.newsis.lk) use Chrome 138 or newer on Android or current desktop Chrome. Choose the CX80B Bluetooth serial port when prompted. The selection lasts for this page session. If posting is disabled, expand Printer on the browse screen.
+
+**Print receipt** sends text and QR graphics directly to the thermal printer even when the default sheet printer is Epson. No PDF viewer or print service is involved. If printing fails, check the paper for a partial receipt before reprinting. Only the Epson sheet actions use the system print dialog.
 
 - Choose 80 mm for the CX80B or 58 mm for a narrow roll. **Print demo receipt** includes two items, one free unit, a discount and a partial payment. Check the net value of LKR 2,403.00 and balance of LKR 1,403.00.
 - **Print sample collection receipt** shows LKR 500.00 against a simulated invoice and LKR 903.00 remaining.

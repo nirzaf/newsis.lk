@@ -369,7 +369,7 @@ function Sync() {
 	);
 }
 function Browse({ view }: { view: View }) {
-	const { state, online, chooseRoute, queue, busy, run, logout, go } =
+	const { state, online, chooseRoute, queue, busy, run, logout, go, printerSettings } =
 		useDesk();
 	const locked =
 		!!state.sessionId ||
@@ -429,6 +429,12 @@ function Browse({ view }: { view: View }) {
 					</button>
 				</div>
 			</section>
+			{printerSettings && (
+				<details className="nf-card">
+					<summary>Printer · Test demo receipts</summary>
+					{printerSettings}
+				</details>
+			)}
 			{customer ? (
 				<CustomerPage customer={customer} />
 			) : view.name === "Stock" ? (

@@ -1,3 +1,4 @@
+import { pairPrinter, checkReceipt } from './thermal'
 import { expect, test } from '@playwright/test'
 
 test('live manager loads permitted choices and confirms exact ERPNext mappings', async ({ page }) => {
@@ -188,6 +189,8 @@ for (const readOnly of [true, false])
       if (readOnly) {
         await page.setViewportSize({ width: 360, height: 760 })
         await expect(page.getByText(/Browse only/)).toBeVisible()
+        await page.getByText('Printer · Test demo receipts').click()
+        await expect(page.getByRole('button', { name: 'Print demo receipt' })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         await page.getByLabel('Assigned route').selectOption(routes[1])
         await page.getByRole('combobox', { name: 'Area' }).selectOption({ label: 'Digana' })
@@ -213,10 +216,10 @@ for (const readOnly of [true, false])
       await expect(area.locator('option')).toHaveText(['All areas', 'Digana'])
       await page.getByRole('button', { name: 'More', exact: true }).click()
       await page.getByRole('button', { name: /^Printer/ }).click()
+      await pairPrinter(page)
       await page.getByRole('button', { name: 'Print demo receipt' }).click()
-      await expect(page.locator('iframe[title="NEWSIS print preview"]')).toHaveAttribute(
-        'srcdoc', /SAMPLE - NO COMMERCIAL VALUE/,
-      )
+      await checkReceipt(page, 0, 80)
+      await expect(page.locator('iframe')).toHaveCount(0)
     },
   )
 

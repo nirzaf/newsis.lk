@@ -356,3 +356,15 @@ it('does not guess or retry when no unique printer is paired', async () => {
   expect(native.Native.print).not.toHaveBeenCalled()
   expect(localStorage.length).toBe(0)
 })
+
+it('sends an explicit CX80B receipt directly even when the company default is Epson', async () => {
+  native.isAndroid = true
+  const { data, id, policy } = fixture()
+  Object.assign(policy, { printer: 'Epson LQ-310', copies: 1 })
+  localStorage.setItem('ns-printer', 'cx80b-paired')
+  await printEvent(data, id, false, 'receipt')
+  expect(native.Native.print).toHaveBeenCalledWith(expect.objectContaining({
+    address: 'cx80b-paired', width: 80, text: expect.stringContaining('Payment Summary'),
+  }))
+  expect(native.Native.invoice).not.toHaveBeenCalled()
+})

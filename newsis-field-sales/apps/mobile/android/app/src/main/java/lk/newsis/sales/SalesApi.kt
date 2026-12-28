@@ -33,6 +33,7 @@ internal object SalesApi : Delivery {
                      body: JSONObject? = null, http: OkHttpClient = client,
                      receiveCookie: ((String) -> Unit)? = null): JSONObject {
         val request = Request.Builder().url(host+path).header("Accept","application/json")
+        if (BuildConfig.LIVE_SALES) request.header("X-Newsis-Workspace", "production")
         if (sid != null) request.header("Cookie","sid=$sid")
         if (csrf != null) request.header("X-Frappe-CSRF-Token",csrf)
         if (body != null) request.post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -83,7 +84,7 @@ internal object SalesApi : Delivery {
 
     fun logout(s: Session) { call("logout", s.sid,s.csrf,JSONObject()) }
     fun bootstrap(s: Session, http: OkHttpClient = client, route: String? = null, revisions: String = "full"): String {
-        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2&revisions=" + java.net.URLEncoder.encode(revisions, "UTF-8") +
+        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2&browse=1&revisions=" + java.net.URLEncoder.encode(revisions, "UTF-8") +
             (route?.let { "&route=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
         return call(path, s.sid, http = http).getJSONObject("message").toString()
     }

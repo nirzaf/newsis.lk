@@ -20,6 +20,7 @@ import java.util.concurrent.Executors
     Permission(alias = "printer", strings = [Manifest.permission.BLUETOOTH_CONNECT])
 ])
 class FieldSalesPlugin : Plugin() {
+    private val shareLabel = if (BuildConfig.LIVE_SALES) "NEWSIS" else "NEWSIS TRAINING ONLY"
     private val io = Executors.newSingleThreadExecutor()
     private val network = Executors.newSingleThreadExecutor()
 
@@ -193,7 +194,7 @@ class FieldSalesPlugin : Plugin() {
         val note = if (payment.getString("method") == "Cash") "" else " · Subject to clearance"
         val share = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "NEWSIS TRAINING ONLY · Receipt $ref · LKR $amount$note")
+            putExtra(Intent.EXTRA_TEXT, "$shareLabel · Receipt $ref · LKR $amount$note")
         }
         activity.runOnUiThread { activity.startActivity(Intent.createChooser(share, "Share receipt")) }
         null
@@ -218,7 +219,7 @@ class FieldSalesPlugin : Plugin() {
         val amount = java.math.BigDecimal.valueOf(total, 2).toPlainString()
         val share = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "NEWSIS TRAINING ONLY · Invoice $reference · LKR $amount")
+            putExtra(Intent.EXTRA_TEXT, "$shareLabel · Invoice $reference · LKR $amount")
         }
         activity.runOnUiThread { activity.startActivity(Intent.createChooser(share, "Share invoice summary")) }
         null
@@ -238,7 +239,7 @@ class FieldSalesPlugin : Plugin() {
     }
 
     @PermissionCallback private fun listPrinters(call: PluginCall) = run(call) { db ->
-        db.session()
+        if (BuildConfig.LIVE_SALES) db.session()
         if (!hasPrinterPermission()) throw FieldError("Allow Nearby devices to list paired printers.")
         Receipt.paired(context)
     }
@@ -299,9 +300,16 @@ class FieldSalesPlugin : Plugin() {
         }
     }
 
-    @PluginMethod fun print(call: PluginCall) = run(call, true) { db ->
-        db.session()
-        if (!hasPrinterPermission()) throw FieldError("Select a paired printer first.")
+    @PluginMethod fun print(call: PluginCall) {
+        if (hasPrinterPermission()) sendReceipt(call)
+        else requestPermissionForAlias("printer", call, "sendReceipt")
+    }
+
+    @PermissionCallback private fun sendReceipt(call: PluginCall) = run(call, true) { db ->
+        // Sample routes have no ERP session. Only the training package can print without one.
+        if (BuildConfig.LIVE_SALES || !call.data.optString("text").contains("SAMPLE - NO COMMERCIAL VALUE"))
+            db.session()
+        if (!hasPrinterPermission()) throw FieldError("Allow Nearby devices to print with the CX80B.")
         Receipt.send(context,call.data)
         null
     }

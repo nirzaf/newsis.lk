@@ -110,7 +110,7 @@ it("records a mixed sale once, reserves stock and retains the receipt on printer
 	);
 	click(/^Reprint copy$/);
 	await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
-	expect(print.mock.calls[1]).toEqual([print.mock.calls[0][0], true]);
+	expect(print.mock.calls[1]).toEqual([print.mock.calls[0][0], true, "receipt"]);
 	expect(calls).toHaveBeenCalledTimes(1);
 	click(/Collect payment/);
 	fireEvent.change(screen.getByLabelText(/Allocate to/), {

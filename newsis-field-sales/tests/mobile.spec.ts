@@ -1,3 +1,4 @@
+import { pairPrinter, checkReceipt } from './thermal'
 import { test, expect, type Page } from '@playwright/test'
 
 // Sample route activity must never reach the live ERPNext integration.
@@ -74,10 +75,10 @@ test('phone rep checks in, bills offline, collects and reconciles the vehicle', 
     await expect(invoice.locator('h1')).toHaveText('Invoice')
     await expect(invoice.locator('footer')).toContainText('275.00')
     await expect(invoice.locator('footer')).toContainText('Customer Signature & Date')
+    await pairPrinter(page)
     await click(/^Print receipt$/)
-    await expect(
-      page.frameLocator('iframe[title="NEWSIS print preview"]').last().locator('pre'),
-    ).toContainText('Payment Summary')
+    await checkReceipt(page, 0, 80)
+    await expect(page.locator('iframe')).toHaveCount(1)
     await click(/Collect payment/)
     await click(/275.00 due/)
     page.once('dialog', (dialog) => dialog.accept())
@@ -437,9 +438,13 @@ test('rep can test every printer layout before check-in without a transaction', 
   await button(page, /^More$/).click()
   await button(page, /^Printer/).click()
   await page.getByLabel('Paper width').selectOption('58')
+  await pairPrinter(page)
+  await button(page, /^Print demo receipt$/).click()
+  await checkReceipt(page, 0, 58)
+  await button(page, /^Print sample collection receipt$/).click()
+  await checkReceipt(page, 1, 58)
+  await expect(page.locator('iframe')).toHaveCount(0)
   const choices = [
-    ['Print demo receipt', 'SALES INVOICE', '49mm'],
-    ['Print sample collection receipt', 'COLLECTION RECEIPT', '49mm'],
     ['Print sample invoice', 'Sample Salon', '5.5in 11in'],
     ['Print sample collection on sheet', 'COLLECTION RECEIPT', '5.5in 11in'],
   ]
@@ -459,4 +464,13 @@ test('rep can test every printer layout before check-in without a transaction', 
   }
   await responsive(page)
   expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('printed-')))).toEqual([])
+})
+test('unsupported Bluetooth never opens the system print service', async ({ page }) => {
+  await demo(page)
+  await button(page, /^More$/).click()
+  await button(page, /^Printer/).click()
+  await page.evaluate(() => Object.defineProperty(navigator, 'serial', { value: undefined }))
+  await button(page, /^Print demo receipt$/).click()
+  await expect(page.getByRole('alert')).toContainText('Bluetooth serial printing is unavailable')
+  await expect(page.locator('iframe')).toHaveCount(0)
 })
