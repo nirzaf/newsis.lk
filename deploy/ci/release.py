@@ -76,6 +76,7 @@ CENTRE_SCHEMA = (
     "apps/backend/src/modules/storefront/migrations/Migration20261227154120.ts",
     "apps/backend/src/modules/storefront/migrations/.snapshot-storefront-centre.json",
     "apps/backend/src/modules/centre-media/migrations/Migration20261227154240.ts",
+    "apps/backend/src/modules/centre-media/migrations/Migration20261228175339.ts",
     "apps/backend/src/modules/centre-media/migrations/.snapshot-centre-media.json",
 )
 
@@ -92,12 +93,14 @@ def centre_applied(src):
             return False
     return read(
         "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
-        "-Atc", """SELECT count(distinct name) = 2
+        "-Atc", """SELECT count(distinct name) = 3
             AND to_regclass('public.storefront_access') IS NOT NULL
             AND to_regclass('public.storefront_revision') IS NOT NULL
             AND to_regclass('public.centre_asset') IS NOT NULL
+            AND to_regclass('public.centre_image_setting') IS NOT NULL
+            AND to_regclass('public."IDX_centre_image_setting_revision_unique"') IS NOT NULL
             FROM mikro_orm_migrations WHERE name IN
-            ('Migration20261227154120','Migration20261227154240')"""
+            ('Migration20261227154120','Migration20261227154240','Migration20261228175339')"""
     ) == "t"
 
 
