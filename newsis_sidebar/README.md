@@ -56,3 +56,22 @@ Verify the installed apps, restart all web and background services on the same i
 For a rollback of the launcher, use the previous custom image tag
 `v16.64.0-hrms3`, recreate the application services and clear the site cache. Keep the app importable as
 long as it remains installed. Do not switch directly to a stock ERPNext image.
+
+### Product editing from Medusa
+
+Use **Products → Create** or the product's **Edit** action in Medusa Admin.
+Connect with the correct ERPNext sign-in host and keep that window open.
+System Manager, Item Manager or Stock Manager is required alongside ERPNext
+document permissions. Only the NEWSIS Admin origin can communicate with
+the connected window. ERPNext keeps its own session and CSRF token.
+
+Use a new lowercase handle and unused N/T plus three-digit SKUs. Add missing
+Size values in ERPNext first. Saving creates or edits the ERPNext template,
+stock variants and LKR RETAIL prices in one transaction. The existing bridge
+publishes eligible sizes on its next reconciliation. Check the ERPNext item
+and bridge status before retrying any unconfirmed save. Reload to resolve a
+stale revision. Existing handles and SKU identities stay fixed.
+
+Only website templates with a handle and Size variants participate. Continue
+to manage stock, purchasing, specialised metadata, variant-specific photos,
+retirement and bulk imports in ERPNext. Native direct writes remain blocked.
