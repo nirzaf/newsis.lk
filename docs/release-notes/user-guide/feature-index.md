@@ -8,7 +8,7 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 
 ## A
 
-- [Add or import products](admin-reference.md#add-or-import-products) · Products
+- [Add products](admin-reference.md#add-products) · Products
 - [Allocate a collection](15-field-sales/README.md#collect-an-outstanding-balance) · Field Sales from check-in to settlement
 - [Allocate stock](admin-reference.md#allocate-stock) · Orders
 - [Apply a Payment Entry](09-payment-management/README.md) · Payments, cash and invoices

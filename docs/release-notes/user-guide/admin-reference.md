@@ -196,19 +196,20 @@ Open draft → Verify items and delivery → Check total and duplicates · [Open
 
 Solid Nivaran → Filter by NEWSIS-037 → 5 ml variant · [Open walkthrough](https://admin.newsis.lk/app/guides?task=find-a-product)
 
-### Add or import products
+### Add products
 
-1. In ERPNext Desk search for **Item**.
-2. Create the template and Size variants in ERPNext. Use unique codes, a public image, an online handle and a RETAIL price per Nos.
-3. Wait for catalogue sync. Avoid creating a duplicate through the QTS import or create menu.
+1. Open **Admin → Products → Create**. Choose the administrator or staff sign-in and click **Connect to ERPNext**. Sign in if prompted and keep that window open.
+2. Enter the product name, a unique lowercase handle, item group, description and public photo. Use **Add size** for each additional pack. Each size needs a unique SKU and a positive RETAIL price in LKR per piece.
+3. Select **Save to ERPNext and sync** once. Eligible sizes publish after catalogue sync. If the result is unclear, check the item in ERPNext before retrying. Record stock separately in ERPNext.
+4. You can also create website templates with a handle and Size variants directly in ERPNext. Use ERPNext for bulk imports.
 
-Item template → Add Size · 5 ml → Check unique SKU · [Open walkthrough](https://admin.newsis.lk/app/guides?task=add-or-import-products)
+Item template → Add Size · 5 ml → Check unique SKU · [Open walkthrough](https://admin.newsis.lk/app/guides?task=add-products)
 
 ### Edit product information
 
-1. In ERPNext Desk search for **Item template**.
-2. Update the description, category, benefits, ingredients or usage on the source item.
-3. Check the published description after sync. QTS catalogue writes are restricted.
+1. Open **Admin → Products**, choose the linked product and select **Edit**. Connect to ERPNext to load the current details.
+2. Update the title, image, group, description or prices. Manage benefits, ingredients, usage and individual variant photos in ERPNext.
+3. If someone changed the item, reload and review the latest values before reapplying your edits. Verify the storefront after sync.
 
 Item template → Update usage details → Verify storefront copy · [Open walkthrough](https://admin.newsis.lk/app/guides?task=edit-product-information)
 
