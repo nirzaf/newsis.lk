@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto"
+import { getImageOptions } from "./image-settings"
+import { withImageSlot } from "./image-slots"
+import { createHash, randomUUID } from "node:crypto"
 import type { FileDTO, IFileModuleService, MedusaContainer } from "@medusajs/framework/types"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
 import { createStep, createWorkflow, StepResponse, WorkflowResponse } from "@medusajs/framework/workflows-sdk"
@@ -18,6 +20,7 @@ type Files = {
   mobile?: FileDTO
   poster?: FileDTO
   previous?: FileDTO[]
+  digest?: string
 }
 type References = Map<string, Usage[]>
 type Sources = { live: Document; draft: Document; scheduled?: Document | null }
@@ -161,14 +164,15 @@ function fields(actor: string, details: Details) {
   return { name: details.name, alt: details.alt, focal_x: details.focalX, focal_y: details.focalY, updated_by: actor }
 }
 
-async function store(scope: MedusaContainer, actor: string, details: Details, media: PreparedMedia) {
-  const id = "sfa_" + randomUUID().replaceAll("-", "")
+async function store(scope: MedusaContainer, actor: string, details: Details, media: PreparedMedia,
+  id = "sfa_" + randomUUID().replaceAll("-", ""), digest?: string) {
   const row = await withFiles(scope.resolve(Modules.FILE), id, async save => {
+    const variantMime = media.mime.startsWith("image/") ? media.mime : "image/webp"
     const main = await save(media.main, media.mime)
-    const mobile = media.mobile ? await save(media.mobile) : undefined
+    const mobile = media.mobile ? await save(media.mobile, variantMime) : undefined
     const poster = media.poster ? await save(media.poster) : undefined
-    const thumbnail = media.thumbnail && media.thumbnail !== media.poster ? await save(media.thumbnail) : poster ?? main
-    const files: Files = { main, mobile, poster, thumbnail }
+    const thumbnail = media.thumbnail && media.thumbnail !== media.poster ? await save(media.thumbnail, variantMime) : poster ?? main
+    const files: Files = { main, mobile, poster, thumbnail, digest }
     return library(scope).createCentreAssets({
       id, ...fields(actor, details), created_by: actor, mime: media.mime, bytes: media.main.length,
       width: media.width, height: media.height, duration: media.duration ?? null, files,
@@ -178,7 +182,7 @@ async function store(scope: MedusaContainer, actor: string, details: Details, me
 }
 
 type MediaCommand = { actor: string } & (
-  | { action: "upload"; directory: string; name: string; mime: string }
+  | { action: "upload"; directory: string; name: string; mime: string; requestId?: string; digest: string }
   | { action: "edit"; id: string; details: MediaEditBody }
   | { action: "delete"; id: string; revision: number }
 )
@@ -187,8 +191,25 @@ export async function changeMedia(scope: MedusaContainer, input: MediaCommand): 
   const { actor } = input
   if (input.action === "upload") {
     await authorize(scope, actor, "edit")
-    const prepared = await prepareUpload(input.directory, input.name, input.mime)
-    return store(scope, actor, { name: input.name, alt: "", focalX: 50, focalY: 50 }, prepared)
+    const upload = async (key?: string) => {
+      if (key) {
+        const [prior] = await library(scope).listCentreAssets({ id: [key] })
+        if (prior) {
+          if (prior.created_by !== actor || (prior.files as Files).digest !== input.digest) {
+            throw new MedusaError(MedusaError.Types.CONFLICT, "This upload ID was already used for a different file.")
+          }
+          return present(prior, await references(scope))
+        }
+      }
+      const options = await getImageOptions(scope)
+      const prepared = await prepareUpload(input.directory, input.name, input.mime, options)
+      return store(scope, actor, { name: input.name, alt: "", focalX: 50, focalY: 50 }, prepared, key, input.digest)
+    }
+    // Preserve old clients without a request key. A lost response from a new
+    // client reuses its asset across API processes without re-encoding.
+    if (!input.requestId) return upload()
+    const key = "sfa_" + createHash("sha256").update(JSON.stringify([actor, input.requestId])).digest("hex").slice(0, 32)
+    return scope.resolve(Modules.LOCKING).execute("centre-media-" + key, () => upload(key), { timeout: 5, expire: 100 })
   }
   const service = library(scope)
   const { id } = input
@@ -215,8 +236,11 @@ export async function changeMedia(scope: MedusaContainer, input: MediaCommand): 
     const files = row.files as Files
     const provider = scope.resolve(Modules.FILE)
     if (details.crop) {
-      if (row.mime !== "image/webp") invalid("Only images can be cropped.")
-      const prepared = await cropImage(await provider.getAsBuffer(files.main.id), details.crop)
+      if (row.mime !== "image/webp" && row.mime !== "image/avif") invalid("Only images can be cropped.")
+      const crop = details.crop
+      const mime = row.mime
+      const prepared = await withImageSlot(async () =>
+        cropImage(await provider.getAsBuffer(files.main.id), crop, await getImageOptions(scope), mime))
       const { left, top, width, height } = details.crop
       const project = (percent: number, size: number, start: number, length: number) =>
         Math.max(0, Math.min(100, Math.round((percent * size - start * 100) / length)))
@@ -231,12 +255,14 @@ export async function changeMedia(scope: MedusaContainer, input: MediaCommand): 
         if ((row.mime !== "video/mp4" && row.mime !== "video/webm") || !row.duration || details.posterTime >= row.duration) {
           invalid("Choose a frame within the video.")
         }
-        const data = await provider.getAsBuffer(files.main.id)
-        const frame = await posterAt(data, row.mime, details.posterTime)
+        const mime = row.mime
+        const seconds = details.posterTime
+        const frame = await withImageSlot(async () =>
+          posterAt(await provider.getAsBuffer(files.main.id), mime, seconds, await getImageOptions(scope)))
         const poster = await save(frame.main)
         const previous = [...files.previous ?? [], files.thumbnail]
         if (files.poster && files.poster.id !== files.thumbnail.id) previous.push(files.poster)
-        replacement = { main: files.main, poster, thumbnail: frame.thumbnail ? await save(frame.thumbnail) : poster, previous }
+        replacement = { digest: files.digest, main: files.main, poster, thumbnail: frame.thumbnail ? await save(frame.thumbnail) : poster, previous }
       }
       return service.updateCentreAssets({
         id, ...fields(actor, details), revision: row.revision + 1, ...(replacement && { files: replacement }),

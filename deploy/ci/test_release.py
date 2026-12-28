@@ -87,6 +87,8 @@ class Delivery(unittest.TestCase):
             read.return_value = "f"
             with self.assertRaises(ValueError):
                 release.components(files, src)
+            self.assertIn("Migration20261228175339", read.call_args.args[-1])
+            self.assertIn("public.centre_image_setting", read.call_args.args[-1])
             read.return_value = "t"
             self.assertEqual(release.components(files, src), {"backend"})
             with self.assertRaises(ValueError):

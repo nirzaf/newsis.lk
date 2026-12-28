@@ -40,6 +40,7 @@ function setup(directory) {
   const state = { role: "manager", revision: 1, live: defaultDocument(), draft: defaultDocument(), scheduled: null }
   const locks = []
   const service = {
+    async listCentreImageSettings() { return state.options ? [{ options: state.options, revision: 1 }] : [] },
     async createCentreAssets(input) {
       assert.equal(input.created_by, actor)
       const row = { ...input, revision: 1 }
@@ -78,9 +79,9 @@ function setup(directory) {
     status(code) { assert.equal(code, 201); return this },
     json(data) { this.data = data },
   }
-  async function upload(data, name = "file.png", mime = "image/png", size = data.length) {
+  async function upload(data, name = "file.png", mime = "image/png", size = data.length, requestId) {
     const req = Object.assign(Readable.from([data.subarray(0, 7), data.subarray(7)]), {
-      ...admin, query: { name }, get: header => header === "content-type" ? mime : size ?? undefined,
+      ...admin, query: { name, requestId }, get: header => header === "content-type" ? mime : size ?? undefined,
     })
     await library.POST(req, res)
     return res.data.asset
@@ -340,4 +341,33 @@ test("published product photos are deduplicated, channel-scoped and rechecked on
     await assert.rejects(asset.DELETE({ ...admin, params: { id: catalogue.assets[0].id }, query: { revision: 1 } }, res), { message: /read-only/ })
     state.products = []
     await assert.rejects(assertMedia(scope, state.draft), /published product/)
+  }))
+
+test("image policy bounds each stored file and retry reuses the original asset", () =>
+  withMediaDirectory(async dir => {
+    const { state, upload, records, edit } = setup(dir)
+    const { imageDefaults } = require(root + "lib/image-options")
+    state.options = { ...imageDefaults, maxOutputBytes: 50000, format: "avif" }
+    const source = await sharp(require("node:crypto").randomBytes(1250*650*3),
+      { raw: { width:1250, height:650, channels:3 } }).png().toBuffer()
+    const requestId = require("node:crypto").randomUUID()
+    const send = bytes => upload(bytes, "sample.png", "image/png", bytes.length, requestId)
+    const first = await send(source)
+    const before = await readdir(dir)
+    assert.equal((await send(source)).id, first.id)
+    await assert.rejects(send(await png()), { type: "conflict", message: /already used/ })
+    assert.deepEqual(await readdir(dir), before)
+    assert.equal(records.size, 1)
+    assert.equal(first.mime,"image/avif")
+    const crop = await edit(first,{crop:{left:0,top:0,width:100,height:100}})
+    assert.equal(crop.width,100)
+    for (const row of records.values()) {
+      for (const key of ["main","mobile","thumbnail"]) {
+        if (!row.files[key]) continue
+        assert.match(row.files[key].url,/\.avif$/)
+        const data = await makeFileService(dir).getAsBuffer(row.files[key].id)
+        assert.ok(data.length <= state.options.maxOutputBytes)
+        assert.equal((await sharp(data).metadata()).compression, "av1")
+      }
+    }
   }))

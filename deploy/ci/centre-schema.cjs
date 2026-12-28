@@ -5,11 +5,12 @@ const { Migrator } = require("@medusajs/framework/mikro-orm/migrations")
 const path = require("node:path")
 
 async function migrate() {
-  if (process.env.NEWSIS_SCHEMA !== "centre-v1" || !process.env.DATABASE_URL) throw Error("Explicit operator scope required")
-  const migrationsList = [
+  const images = process.env.NEWSIS_SCHEMA === "centre-image-v1"
+  if ((!images && process.env.NEWSIS_SCHEMA !== "centre-v1") || !process.env.DATABASE_URL) throw Error("Explicit operator scope required")
+  const migrationsList = (images ? [["centre-media", "Migration20261228175339"]] : [
     ["storefront", "Migration20261227154120"],
     ["centre-media", "Migration20261227154240"],
-  ].map(([module, name]) => ({
+  ]).map(([module, name]) => ({
     name, class: require(path.resolve("src/modules", module, "migrations", name))[name],
   }))
   const orm = await MikroORM.init({
@@ -20,6 +21,16 @@ async function migrate() {
   try {
     const db = orm.em.getConnection()
     const ledger = async () => {
+      if (images) {
+        const [state] = await db.execute(`select
+          to_regclass('public.centre_asset') is not null as ready,
+          to_regclass('public.centre_image_setting') is not null as present,
+          to_regclass('public."IDX_centre_image_setting_revision_unique"') is not null as indexed,
+          (select count(*)::int from mikro_orm_migrations where name = ?) as applied`, [migrationsList[0].name])
+        if (state.ready && state.present && state.indexed && state.applied === 1) return true
+        if (state.ready && !state.present && !state.indexed && !state.applied) return false
+        throw Error("Unexpected image settings schema")
+      }
       const rows = await db.execute("select name from mikro_orm_migrations where name in (?, ?)", migrationsList.map(m=>m.name))
       const tables = await db.execute("select table_name from information_schema.tables where table_schema='public' and table_name in ('centre_asset','storefront_access','storefront_revision')")
       if (tables.length === 0 && rows.length === 0) return false
@@ -28,7 +39,7 @@ async function migrate() {
     }
     if (!await ledger()) {
       const pending = await orm.migrator.getPendingMigrations()
-      if (pending.length !== 2 || pending.some(m=>!migrationsList.some(x=>x.name===m.name))) throw Error("Unexpected migration plan")
+      if (pending.length !== migrationsList.length || pending.some(m=>!migrationsList.some(x=>x.name===m.name))) throw Error("Unexpected migration plan")
       await orm.migrator.up()
       if (!await ledger()) throw Error("Centre schema verification failed")
     }

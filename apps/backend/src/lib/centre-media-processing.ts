@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { MedusaError } from "@medusajs/framework/utils"
 import sharp from "sharp"
+import { imageDefaults, type ImageOptions } from "./image-options"
 import { acceptsFile, mediaLimits, type Crop, type MediaType } from "./centre-media-types"
 
 const execute = promisify(execFile)
@@ -19,9 +20,9 @@ export function invalid(message: string): never {
   throw new MedusaError(MedusaError.Types.INVALID_DATA, message)
 }
 
-export function uploadLimit(name: string, mime: string) {
+export function uploadLimit(name: string, mime: string, options: ImageOptions = imageDefaults) {
   if (!acceptsFile(name, mime)) invalid("Choose a JPEG, PNG, WebP, AVIF, MP4 or WebM file with a matching extension.")
-  return mime.startsWith("image/") ? mediaLimits.image : mediaLimits.video
+  return mime.startsWith("image/") ? options.maxInputBytes : mediaLimits.video
 }
 
 function signature(data: Buffer, mime: MediaType) {
@@ -37,8 +38,27 @@ function signature(data: Buffer, mime: MediaType) {
   }
 }
 
-// Always decode and re-encode public images. This strips metadata and appended content.
-async function picture(data: Buffer, mime: ImageType, crop?: Crop): Promise<Picture> {
+const fit = { fit: "inside", withoutEnlargement: true } as const
+const timeoutMessage = "Image processing timed out. Try a smaller image."
+
+// Only reuse a decoded, simple WebP with exactly one image chunk. Extended
+// containers, unknown chunks, metadata and trailing bytes require a fresh encode.
+function simpleWebP(data: Buffer) {
+  if (data.length < 20 || data.readUInt32LE(4) !== data.length - 8) return false
+  const chunk = data.toString("latin1", 12, 16)
+  const size = data.readUInt32LE(16)
+  return (chunk === "VP8 " || chunk === "VP8L") && 20 + size + size % 2 === data.length &&
+    (size % 2 === 0 || data[data.length - 1] === 0)
+}
+
+// Decode once to at most 2400 × 2400 RGBA. Never feed lossy output into another encode.
+async function picture(data: Buffer, mime: ImageType, options: ImageOptions, crop?: Crop, responsive = true): Promise<Picture> {
+  const deadline = performance.now() + 30_000
+  function remaining() {
+    const seconds = Math.ceil((deadline - performance.now()) / 1000)
+    if (seconds <= 0) invalid(timeoutMessage)
+    return { seconds }
+  }
   try {
     const source = sharp(data, imageOptions)
     const meta = await source.metadata()
@@ -46,21 +66,64 @@ async function picture(data: Buffer, mime: ImageType, crop?: Crop): Promise<Pict
         (meta.pages ?? 1) !== 1 || Math.max(meta.height, meta.width) > 12000) {
       invalid("Choose a single still image up to 24 megapixels and 12,000 pixels per side.")
     }
+    source.autoOrient()
     if (crop) {
-      if (crop.left + crop.width > meta.width || crop.top + crop.height > meta.height) {
+      if (crop.left + crop.width > meta.autoOrient.width || crop.top + crop.height > meta.autoOrient.height) {
         invalid("The crop must stay within the image.")
       }
       source.extract(crop)
     }
-    const { data: main, info: { width, height } } = await source.rotate()
-      .resize(2400, 2400, { fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 88 }).toBuffer({ resolveWithObject: true })
-    const variant = (size: number) => Math.max(width, height) > size
-      ? sharp(main).resize(size, size, { fit: "inside" }).webp({ quality: 82 }).toBuffer()
-      : undefined
+    const { data: pixels, info: raw } = await source.resize(options.maxDimension, options.maxDimension, fit)
+      .raw().timeout(remaining()).toBuffer({ resolveWithObject: true })
+
+    async function encode(size: number, quality: number) {
+      const image = sharp(pixels, { raw }).resize(size, size, fit)
+      const encoder = options.format === "avif" ? image.avif({ quality, effort: 2 }) : image.webp({ quality })
+      const result = await encoder.timeout(remaining()).toBuffer({ resolveWithObject: true })
+      remaining()
+      return result
+    }
+
+    // Keep resolution first. Bracket the quality range, then refine to one quality point.
+    // When even the floor misses, estimate the next area from the measured byte ratio.
+    async function compress(size: number) {
+      for (let step = 0; step < 6; step++) {
+        let high = options.quality
+        let low = options.minQuality
+        const preferred = await encode(size, high)
+        if (preferred.data.length <= options.maxOutputBytes) return preferred
+        let best = low === high ? preferred : await encode(size, low)
+        if (best.data.length <= options.maxOutputBytes) {
+          while (high - low > 1) {
+            const quality = Math.floor((high + low) / 2)
+            const candidate = await encode(size, quality)
+            if (candidate.data.length <= options.maxOutputBytes) {
+              best = candidate
+              low = quality
+            } else {
+              high = quality
+            }
+          }
+          return best
+        }
+        const scale = Math.sqrt(options.maxOutputBytes / best.data.length)
+        size = Math.max(1, Math.floor(size * Math.min(0.9, scale)))
+      }
+      invalid("Could not optimise this image within the saved size limit.")
+    }
+
+    const reuse = !crop && mime === "image/webp" && options.format === "webp" &&
+      data.length <= options.maxOutputBytes && meta.width === raw.width && meta.height === raw.height &&
+      simpleWebP(data)
+    const { data: main, info: { width, height } } = reuse
+      ? { data, info: raw } : await compress(Math.max(raw.width, raw.height))
+    if (!responsive) return { main, width, height }
+    const variant = async (size: number) => Math.max(width, height) > size
+      ? (await compress(size)).data : undefined
     return { main, width, height, mobile: await variant(960), thumbnail: await variant(320) }
   } catch (error) {
     if (error instanceof MedusaError) throw error
+    if (error instanceof Error && /timeout|timed out/i.test(error.message)) invalid(timeoutMessage)
     invalid("Could not decode the image. Check the format and the 24 megapixel limit.")
   }
 }
@@ -80,7 +143,7 @@ function inputOptions(mime: VideoType) {
     "-protocol_whitelist", "file", "-f", mime === "video/mp4" ? "mov" : "matroska"]
 }
 
-async function frame(input: string, mime: VideoType, seconds: number) {
+async function frame(input: string, mime: VideoType, seconds: number, options: ImageOptions) {
   const { stdout } = await execute("ffmpeg", [
     "-nostdin", "-xerror", ...inputOptions(mime), "-ss", String(seconds), "-i", input,
     "-map", "0:v:0", "-frames:v", "1", "-threads", "2", "-vf",
@@ -88,7 +151,7 @@ async function frame(input: string, mime: VideoType, seconds: number) {
     "-c:v", "png", "-f", "image2pipe", "pipe:1",
   ], { timeout: 15000, maxBuffer: 16 * 1024 * 1024, encoding: "buffer", killSignal: "SIGKILL" })
   if (!stdout.length) invalid("Choose a frame before the video ends.")
-  return picture(stdout, "image/png")
+  return picture(stdout, "image/png", { ...options, format: "webp" })
 }
 
 function processingError(error: unknown): never {
@@ -99,19 +162,19 @@ function processingError(error: unknown): never {
   invalid("Cannot read this video. Choose a valid H.264 MP4 or VP8, VP9 or AV1 WebM.")
 }
 
-export async function posterAt(data: Buffer, mime: VideoType, seconds: number) {
+export async function posterAt(data: Buffer, mime: VideoType, seconds: number, options: ImageOptions = imageDefaults) {
   return withMediaDirectory(async directory => {
     const input = join(directory, "source")
     await writeFile(input, data)
     try {
-      return await frame(input, mime, seconds)
+      return await frame(input, mime, seconds, options)
     } catch (error) {
       processingError(error)
     }
   })
 }
 
-async function video(directory: string, mime: VideoType): Promise<PreparedMedia> {
+async function video(directory: string, mime: VideoType, options: ImageOptions): Promise<PreparedMedia> {
   const input = join(directory, "source")
   const mp4 = mime === "video/mp4"
   const output = join(directory, mp4 ? "clean.mp4" : "clean.webm")
@@ -137,7 +200,7 @@ async function video(directory: string, mime: VideoType): Promise<PreparedMedia>
     ], { timeout: 20000, maxBuffer: 65536, killSignal: "SIGKILL" })
     const main = await readFile(output)
     if (!main.length || main.length > mediaLimits.video) invalid("The processed video exceeds 20 MiB.")
-    const poster = await frame(output, mime, 0)
+    const poster = await frame(output, mime, 0, options)
     const rotate = track.side_data_list?.some(s => Math.abs(s.rotation ?? 0) === 90)
     return { main, mime, duration, width: rotate ? track.height : track.width, height: rotate ? track.width : track.height,
       poster: poster.main, thumbnail: poster.thumbnail ?? poster.main }
@@ -146,16 +209,34 @@ async function video(directory: string, mime: VideoType): Promise<PreparedMedia>
   }
 }
 
-export async function prepareUpload(directory: string, name: string, mime: string): Promise<PreparedMedia> {
-  const limit = uploadLimit(name, mime)
-  const data = await readFile(join(directory, "source"))
-  if (data.length < 12 || data.length > limit || !signature(data, mime as MediaType)) {
+function checkSource(data: Buffer, mime: MediaType, limit: number) {
+  if (data.length < 12 || data.length > limit || !signature(data, mime)) {
     invalid("The file is empty, too large or does not match its declared type.")
   }
-  if (mime === "video/mp4" || mime === "video/webm") return video(directory, mime)
-  return { ...await picture(data, mime as ImageType), mime: "image/webp" }
 }
 
-export async function cropImage(data: Buffer, crop: Crop): Promise<PreparedMedia> {
-  return { ...await picture(data, "image/webp", crop), mime: "image/webp" }
+export async function optimizeImage(data: Buffer, name: string, mime: string, options: ImageOptions, responsive = true): Promise<PreparedMedia> {
+  const limit = uploadLimit(name, mime, options)
+  if (!mime.startsWith("image/")) invalid("Choose a JPEG, PNG, WebP or AVIF image.")
+  checkSource(data, mime as ImageType, limit)
+  return { ...await picture(data, mime as ImageType, options, undefined, responsive), mime: `image/${options.format}` }
+}
+
+export async function prepareUpload(directory: string, name: string, mime: string,
+  options: ImageOptions = imageDefaults): Promise<PreparedMedia> {
+  const limit = uploadLimit(name, mime, options)
+  const input = join(directory, "source")
+  if ((await stat(input)).size > limit) invalid("The file exceeds the size limit.")
+  const data = await readFile(input)
+  if (mime === "video/mp4" || mime === "video/webm") {
+    checkSource(data, mime, limit)
+    return video(directory, mime, options)
+  }
+  return optimizeImage(data, name, mime, options)
+}
+
+export async function cropImage(data: Buffer, crop: Crop, options: ImageOptions = imageDefaults,
+  mime: string = "image/webp"): Promise<PreparedMedia> {
+  if (!Object.prototype.hasOwnProperty.call(format, mime)) invalid("Choose a supported image type.")
+  return { ...await picture(data, mime as ImageType, options, crop), mime: `image/${options.format}` }
 }

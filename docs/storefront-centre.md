@@ -42,10 +42,20 @@ For a new file, use **Choose files** or drop files into the upload area. Open th
 
 | File | How to prepare it |
 | --- | --- |
-| JPEG, PNG, WebP or AVIF up to 10 MiB | Set **Alternative text** and select the subject. Under **Crop**, choose **Desktop hero**, **Tablet hero** or **Mobile hero**. Adjust **Zoom** and use **Save cropped copy** to keep the original. |
+| JPEG, PNG, WebP or AVIF up to 25 MB by default | Set **Alternative text** and select the subject. Under **Crop**, choose **Desktop hero**, **Tablet hero** or **Mobile hero**. Adjust **Zoom** and use **Save cropped copy** to keep the original. |
 | MP4 or WebM up to 20 MiB and two minutes | Pause on a clear frame. Select **Use current frame as poster** and **Save changes**. In the banner, choose the video, check **Video poster** and add a **Fallback image** for playback errors or reduced motion. |
 
 Every enabled banner needs **Alternative text** and at least one desktop image, poster or fallback. Under **Video playback**, **Autoplay** requires **Muted**. Check **Loop**, **Player controls** and **Play on mobile**. Preview both the moving image and the still. If you change a library item’s defaults, reselect it in the banner. Before removing a file, check **Used in** for draft, scheduled and live placements.
+
+### Automatic image optimisation
+
+Choose up to 20 files in the library or the media picker. Each upload shows progress, then a preview, saved size and dimensions. Use **Retry** on a failed file. Successful rows stay saved. The same request ID reuses the saved asset if its response was lost.
+
+Storefront administrators can open **Media Library → Image settings**. The defaults are 25,000,000 input bytes, 1,000,000 saved bytes per image, WebP, quality 90 down to 65 and a longest side of 2400 pixels. Choose **Restore defaults** then **Save settings** to reset. Each save records the administrator and revision. Changes affect new uploads and generated copies only.
+
+The server checks the file extension, type and content. Use a single still image up to 24 megapixels and 12,000 pixels per side. It corrects orientation, strips metadata and reduces quality before reducing dimensions. It preserves transparency and never enlarges the source. Clean single-chunk WebP files can pass through after decoding. The size cap applies separately to mobile images, thumbnails, crops and video posters. Posters remain WebP.
+
+Medusa’s native picker accepts up to 25 MB per file. Send up to 10 files totalling 25 MB per native image request, including any accompanying files. Native controls use Medusa’s standard progress display. The server applies the saved policy there too. Keep product changes in ERPNext.
 
 ## Reorder homepage sections
 

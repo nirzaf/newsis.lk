@@ -1,6 +1,6 @@
 import type { Asset } from "../centre/types"
 
-export const mediaLimits = { image: 10 * 1024 * 1024, video: 20 * 1024 * 1024, seconds: 120 }
+export const mediaLimits = { image: 25_000_000, video: 20 * 1024 * 1024, seconds: 120 }
 export const mediaTypes = {
   "image/jpeg": ["jpg", "jpeg"],
   "image/png": ["png"],

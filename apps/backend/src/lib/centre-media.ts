@@ -1,3 +1,4 @@
+import { imageSettingsBody } from "./image-options"
 import { validateAndTransformBody, type MedusaNextFunction, type MedusaRequest, type MedusaResponse, type MiddlewareRoute } from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
@@ -8,7 +9,7 @@ const name = label.min(1).max(180)
 const focal = z.number().int().min(0).max(100)
 const revision = z.number().int().positive()
 const coordinate = z.number().int().min(0).max(2400)
-export const mediaUploadQuery = z.strictObject({ name: name.regex(/^[^/\\]+$/) })
+export const mediaUploadQuery = z.strictObject({ requestId: z.uuid().optional(), name: name.regex(/^[^/\\]+$/) })
 export const mediaListQuery = z.strictObject({
   q: z.string().trim().max(180).default(""),
   source: z.enum(["all", "upload", "storefront", "product"]).default("all"),
@@ -41,6 +42,7 @@ export function guardCentreFile(req: MedusaRequest, _res: MedusaResponse, next: 
 }
 
 export const mediaRoutes: MiddlewareRoute[] = [
+  { matcher: "/admin/storefront/image-settings", methods: ["POST"], middlewares: [validateAndTransformBody(imageSettingsBody)] },
   { matcher: "/admin/storefront/media", methods: ["POST"], bodyParser: false },
   { matcher: "/admin/storefront/media/:id", methods: ["POST"], middlewares: [validateAndTransformBody(mediaEditBody)] },
   { matcher: "/admin/uploads/:id", methods: ["DELETE"], middlewares: [guardCentreFile] },

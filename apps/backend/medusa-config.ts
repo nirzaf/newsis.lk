@@ -5,7 +5,7 @@ const admin = local ? url : "https://admin.newsis.lk"
 const store = local ? "http://localhost:5194" : "https://newsis.lk,https://www.newsis.lk"
 const redisUrl = process.env.REDIS_URL || "redis://redis:6379"
 module.exports = defineConfig({
-  admin: {backendUrl: url, path: "/app"},
+  admin: {backendUrl: url, path: "/app", maxUploadFileSize: 25_000_000},
   projectConfig: {
     databaseUrl: process.env.DATABASE_URL,
     databaseDriverOptions: {connection: {ssl: false}},
