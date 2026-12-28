@@ -1,6 +1,6 @@
 # NEWSIS Sales Android pilot
 
-Training 2.2 (version code 13) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
+Training 2.3 (version code 14) of `lk.newsis.sales` bundles the TanStack Start SPA. The WebView serves local assets over the Capacitor HTTPS origin. No development server is needed. Real sign-in and syncing require the pilot Frappe endpoint at `https://saledemo.newsis.lk`. Use **Try a sample route** for isolated practice. That option uses sample data and browser storage. The signed-in Android route uses SQLCipher.
 
 ## Test a printer before check-in
 
@@ -43,7 +43,7 @@ A debug APK is for an isolated test device. Never put real customer, credential 
 
 ## Live release signing
 
-The Live target uses `lk.newsis.sales.live`, version 2.5 (code 16), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
+The Live target uses `lk.newsis.sales.live`, version 2.6 (code 17), and `https://sales.newsis.lk`. Confirm the package and approved certificate against the previous Live installation before enabling it. A differently named Windows APK is insufficient evidence. If either differs, stop and resolve the mismatch without clearing device data. Increase the Live version code before shipping an update.
 
 CI builds and checks both apps. The Live web build, Capacitor sync and Gradle release must all use `VITE_FIELD_ENV=production`. Training remains the default. Never use a debug key for Live.
 

@@ -18,6 +18,27 @@ The client-decision update requires a coordinated site upgrade. Earlier screensh
 - Use **Approval centre** to inspect each Field Approval. Confirm the subject, evidence and requesting user before acting. A rejection needs an explanation. Restricted Field Outlet Identity records expose only masked suffixes to reviewers.
 - Accounts uses **Collections** for proof, clearance, holds and advance allocation. Field Collection Action keeps the history. An encrypted Field Pending Upload can restore unsent work after an authorised replacement if the original device completed its backup.
 
+## Choose a transaction
+
+Use **Sell**, select the customer, add products and tap **Review**. Switch between **Sales Invoice** and **Pre Order** without losing quantities, discounts or free issues. Switching clears payment inputs or delivery details. Check them again before saving.
+
+- **Sales Invoice** records goods supplied now. Choose how the customer pays. When credit sales are off, cover the entire amount. Bank and cheque amounts still need finance verification.
+- **Pre Order** requests future delivery. Check available stock, choose a delivery date, add optional notes and tap **Queue Pre Order** once. No money is collected. No invoice is issued.
+
+![Pre Order selected on the sample route with a delivery date and note](../../assets/field/pre-order.png)
+
+Open **More → Pre Orders**. Search by customer or reference and expand **Filters** for dates, sync and fulfilment. Open a record and choose **Print confirmation**. A pending confirmation is not proof of ERP submission. Sync and refresh route data to check the ERP number, delivery and billing. Request cancellation through the approval workflow for a submitted order.
+
+![Saved sample order with pending sync status and delivery note](../../assets/field/pre-order-history.png)
+
+Managers open **Business settings → Orders & credit** to enable Pre Orders, choose automatic submission and set the default. Under **Payments & cheques**, change **Allow Credit Sales**. Enter a reason, review and publish. Refresh route data on devices.
+
+These settings screens use simulated management data.
+
+![Choose the default and submission policy for Pre Orders](../../assets/field/order-settings.png)
+
+![Allow Credit Sales under Payments and cheques](../../assets/field/credit-sales.png)
+
 ## Prepare a route and approve a device
 
 1. A System Manager checks [Field Sales Settings](../17-system-configuration/README.md). Link the seller's user to an active Employee and a non-group Sales Person in the same company. Assign **Field Salesperson** and review native document permissions.
@@ -52,7 +73,7 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 1. Choose **Sell → Hilltop Salon** on the sample route. Search for N045 or use the available scan and filter controls. Check price and van quantity.
 2. Add two Safe Hair Oil packs at LKR 450. Choose **Add discount**. Select **Percent** and enter 10 for a total of LKR 810. Switch to **LKR per piece** and enter 12.50. The new total is LKR 875. Only one discount mode applies per line.
 3. Tick **Free issue** where enabled and enter one additional pack. Check three packs leave the van for LKR 875. For a giveaway use zero paid pieces and a positive free quantity. Free-only invoices require no payment.
-4. Choose **Review sale**. Check the shop, pack counts, reductions and balance. Use cash, permitted credit or mixed payment. Enter the amount actually received. Confirm once and check the saved reference.
+4. Choose **Review → Sales Invoice**. Check the shop, pack counts, reductions and balance. Use cash, permitted credit or mixed payment. Enter the amount actually received. Confirm once and check the saved reference.
 5. Use **Print receipt** on the saved invoice. For a paper or pairing fault, reprint that receipt. Retain the provisional number until the ERP number arrives.
 
 **Limits.** Use whole pieces or the configured case conversion. A negative-stock warning shows the expected balance for eligible products. Serial and batch restrictions still apply. A manager can review a discount above the product limit. Approved customers may exceed their credit limit online with a recorded warning. Overdue or bounced debt still needs clearance. Check separate offline limits and reconnect within 12 hours.

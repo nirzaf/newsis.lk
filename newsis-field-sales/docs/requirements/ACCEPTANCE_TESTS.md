@@ -168,7 +168,7 @@ No additional distinction supplied. Apply Q42 through Q46.
 
 ## Q42
 
-Exercise bulk, special-price and unavailable-stock requests.
+Reject new Special Orders even with an old enabled policy. Require available stock for Pre Orders.
 
 ## Q43
 
@@ -176,7 +176,7 @@ Deny special order approval to a representative.
 
 ## Q44
 
-Approve once. Repeat the action and verify one ordinary order.
+Prevent approval of an old special draft. Retry a previously synced UUID and verify no new document.
 
 ## Q45
 
@@ -184,7 +184,7 @@ Reject without a reason and expect validation.
 
 ## Q46
 
-Edit a rejected request and resubmit with the original history preserved.
+Retain a rejected historical order without enabling resubmission. Ensure unrelated records still sync.
 
 ## Q47
 
@@ -196,7 +196,7 @@ Compare partial and complete fulfilment with ERP.
 
 ## Q49
 
-Try credit for an unapproved customer. Require approval.
+Try credit for an unapproved customer. Require approval. Disable credit sales and reject an approved customer’s invoice one cent short. Allow full coverage and leave Pre Orders unaffected.
 
 ## Q50
 

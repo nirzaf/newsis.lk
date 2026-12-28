@@ -2,6 +2,10 @@
 
 Phase 10. Paths are relative to the Field Sales workspace. Python modules live under newsis_field_sales/newsis_field_sales. See [scenarios](ACCEPTANCE_TESTS.md) for exact expected results.
 
+## Field Sales 2.6 amendment
+
+The original responses and counts below are the baseline. Q42–Q46 now apply to historical review only. No client can open a new Special Order. For Q40 and Q47–48, see the [transaction guide](../TRANSACTIONS.md) and orders.test.ts, sales-review.test.tsx and test_route.py. For Q49–56, creditSales adds an invoice coverage gate without relaxing credit checks. See payments.test.tsx and test_payment_flow.py.
+
 ## Scope of evidence
 
 The 130 unique answers map to 126 applicable requirements and four explicit exclusions (Q16, Q23, Q26 and Q41). Local verification covers 110 of 126 applicable decisions (87.3%). Sixteen have implementation and local evidence but still require external acceptance. No remaining decision is classified as partially implemented or blocked. Implementation coverage is 126 of 126. This measures coverage of the approved rules, without implying pilot or production sign-off.
@@ -66,11 +70,11 @@ The 130 unique answers map to 126 applicable requirements and four explicit excl
 |Q39|Allow negative vehicle stock|Nonnegative stock only|Signed balances and audit|engine.ts · Ledger.kt · finance.py · SalesExposure.tsx|negativeStock + ERP stock rules|[Q39](ACCEPTANCE_TESTS.md#q39)|sale-rules.test.ts · mobile.spec.ts · test_sales_rules.py · FieldSalesTest.kt|Verified|
 |Q40|Yes|Direct invoicing|Ensure no order prerequisite|finance.py · Billing.tsx|direct sales|[Q40](ACCEPTANCE_TESTS.md#q40)|test_route.py · mobile.spec.ts|Verified|
 |Q41|Not applicable|Direct invoicing|Ensure no order prerequisite|finance.py · Billing.tsx|direct sales|[Q41](ACCEPTANCE_TESTS.md#q41)|test_route.py · mobile.spec.ts|Not applicable by client decision|
-|Q42|Bulk orders / special prices / unavailable stock|Special order draft|Execution and revision history|sales_approval.py · Orders.tsx · approvals.py|orders, specialOrders, submitOrders|[Q42](ACCEPTANCE_TESTS.md#q42)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
-|Q43|Sales manager|Special order draft|Execution and revision history|sales_approval.py · Orders.tsx · approvals.py|orders, specialOrders, submitOrders|[Q43](ACCEPTANCE_TESTS.md#q43)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
-|Q44|Yes|Special order draft|Execution and revision history|sales_approval.py · Orders.tsx · approvals.py|orders, specialOrders, submitOrders|[Q44](ACCEPTANCE_TESTS.md#q44)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
-|Q45|Yes|Special order draft|Execution and revision history|sales_approval.py · Orders.tsx · approvals.py|orders, specialOrders, submitOrders|[Q45](ACCEPTANCE_TESTS.md#q45)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
-|Q46|Yes|Special order draft|Execution and revision history|sales_approval.py · Orders.tsx · approvals.py|orders, specialOrders, submitOrders|[Q46](ACCEPTANCE_TESTS.md#q46)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
+|Q42|Bulk orders / special prices / unavailable stock|Historical review only|Retain prior decisions and block new requests|sales_approval.py · Orders.tsx · approvals.py|orders, defaultTransaction, submitOrders|[Q42](ACCEPTANCE_TESTS.md#q42)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
+|Q43|Sales manager|Historical review only|Retain prior decisions and block new requests|sales_approval.py · Orders.tsx · approvals.py|orders, defaultTransaction, submitOrders|[Q43](ACCEPTANCE_TESTS.md#q43)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
+|Q44|Yes|Historical review only|Retain prior decisions and block new requests|sales_approval.py · Orders.tsx · approvals.py|orders, defaultTransaction, submitOrders|[Q44](ACCEPTANCE_TESTS.md#q44)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
+|Q45|Yes|Historical review only|Retain prior decisions and block new requests|sales_approval.py · Orders.tsx · approvals.py|orders, defaultTransaction, submitOrders|[Q45](ACCEPTANCE_TESTS.md#q45)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
+|Q46|Yes|Historical review only|Retain prior decisions and block new requests|sales_approval.py · Orders.tsx · approvals.py|orders, defaultTransaction, submitOrders|[Q46](ACCEPTANCE_TESTS.md#q46)|test_sales_rules.py · orders.test.ts · sales-review.test.tsx|Verified|
 |Q47|Management approval for both|Submitted transactions|Authorised cancellation and receipt protection|sales_approval.py · Orders.tsx · Billing.tsx|approvalRoles.cancel_order, cancel_invoice|[Q47](ACCEPTANCE_TESTS.md#q47)|test_sales_rules.py|Verified|
 |Q48|Yes|Local draft state|Show ERP fulfilment|catalog.py · Orders.tsx|ERP fulfilment|[Q48](ACCEPTANCE_TESTS.md#q48)|test_sales_rules.py · orders.test.ts|Verified|
 |Q49|Approved customers only|Customer credit ceiling|Prevent unapproved credit|catalog.py · finance.py · sale-rules.ts|ERP customer credit limit|[Q49](ACCEPTANCE_TESTS.md#q49)|test_sales_rules.py · sale-rules.test.ts|Verified|

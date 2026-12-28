@@ -6,6 +6,12 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## 28 December 2026
+
+### Field Sales 2.6
+
+[Choose a transaction](user-guide/15-field-sales/README.md) covers direct invoicing, Pre Order confirmation printing and the credit switch. Special Orders are retired for new work. Previous records remain available for review. Thermal invoices retain the centered 2.5 format without the QR or extra local reference.
+
 ## 27 December 2026
 
 ### Storefront management in QTS Commerce
