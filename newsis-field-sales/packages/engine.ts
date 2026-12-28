@@ -1,7 +1,7 @@
 import { validLocation } from './locations'
 import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
-import { businessDay, creditCheck, grant, needsDiscount, overdue } from './sale-rules'
+import { businessDay, creditCheck, grant, invoiceCreditBlock, needsDiscount, overdue } from './sale-rules'
 import { reportSchema } from './reporting'
 import {
   collectable,
@@ -96,6 +96,8 @@ export const bootstrapSchema = z.object({
             resolution: z.string().optional(),
             reference: z.string().optional(),
             lines: z.array(line).optional(),
+            docstatus: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+            orderDate: z.iso.date().optional(),
             delivered: bps.optional(),
             billed: bps.optional(),
             delivery: z.string().optional(),
@@ -571,14 +573,14 @@ export function apply(s: State, e: FieldEvent): State {
       const cash = e.type === 'sale' ? e.payload.cash : 0
       const c = customer(customerId)
       const review = e.type === 'order' ? e.payload.review : undefined
-      const special = e.type === 'order' && e.payload.special
+      if (e.type === 'order')
+        requireRule(e.payload.special === false, 'This order type is retired. Contact your supervisor.')
       const day = businessDay(e.createdAt)
       if (e.type === 'order' && review) {
         requireRule(
           ['cancel_invoice', 'cancel_order', 'discount', 'overdue'].includes(review) &&
             e.payload.reason.trim() &&
-            e.payload.reason.length <= 500 &&
-            !special,
+            e.payload.reason.length <= 500,
           'Explain your approval request',
         )
         if (review === 'cancel_invoice' || review === 'cancel_order') {
@@ -594,13 +596,10 @@ export function apply(s: State, e: FieldEvent): State {
         'Use at most one paid and one free row per item',
       )
       if (e.type === 'order') {
-        const { special, reason, delivery } = e.payload
-        requireRule(total > 0, 'An order needs a paid item')
-        requireRule(
-          review || (s.policy?.orders && (!special || s.policy.specialOrders)),
-          'Orders need authorisation',
-        )
-        requireRule(reason.length <= 500 && (!special || reason.trim()), 'Explain the special order')
+        const { reason, delivery } = e.payload
+        requireRule(total > 0, 'A Pre Order needs a paid item')
+        requireRule(review || s.policy?.orders, 'Pre Orders need authorisation')
+        requireRule(reason.length <= 500, 'Keep notes within 500 characters')
         requireRule(
           z.iso.date().safeParse(delivery).success && (review || delivery >= day),
           'Check the delivery date',
@@ -631,7 +630,7 @@ export function apply(s: State, e: FieldEvent): State {
             item.expiry >= new Date(Date.parse(e.createdAt) + 19800000).toISOString().slice(0, 10),
           'Expired batch',
         )
-        if (needsDiscount(l, item) && !special && !review)
+        if (needsDiscount(l, item) && !review)
           requireRule(
             e.payload.discountApproval && e.payload.discountApproval === grant(c, lines, 'discount'),
             'Discount exceeds the item limit. Edit the discount before continuing.',
@@ -639,10 +638,9 @@ export function apply(s: State, e: FieldEvent): State {
         requireRule(
           l.qty <= item.stock ||
             review ||
-            special ||
             (e.type === 'sale' && s.policy?.negativeStock === true && !item.batch),
           e.type === 'order'
-            ? 'Unavailable stock requires a special order'
+            ? 'Not enough stock for ' + item.name + '. Reduce the Pre Order quantity.'
             : 'Not enough vehicle stock for ' + item.name,
         )
         item.stock -= l.qty
@@ -653,7 +651,7 @@ export function apply(s: State, e: FieldEvent): State {
           (total > 0 || lines.every((l) => l.freeIssue)) &&
           total === calculate(lines).total &&
           cash <= total,
-        'Invoice total does not match',
+        e.type === 'order' ? 'Order total does not match' : 'Invoice total does not match',
       )
       if (review) {
         next.products = s.products
@@ -663,16 +661,17 @@ export function apply(s: State, e: FieldEvent): State {
       }
       const note = e.type === 'sale' ? e.payload.returnCredit : undefined
       const offset = note?.amount ?? 0
+      const tender =
+        e.type === 'sale' ? (e.payload.payments?.reduce((sum, line) => sum + line.amount, 0) ?? 0) : 0
       if (e.type === 'sale' && note !== undefined) {
         const available = s.policy?.returnCredits?.find(
           (r) => r.note === note?.note && r.customerId === customerId,
         )
-        const other = (e.payload.payments ?? []).reduce((sum, p) => sum + p.amount, 0)
         requireRule(
           available &&
             integer.positive().safeParse(offset).success &&
             offset <= available.amount &&
-            offset + cash + other <= total,
+            offset + cash + tender <= total,
           'Check approved credit note and payment amounts',
         )
         next.policy = structuredClone(s.policy)
@@ -686,6 +685,12 @@ export function apply(s: State, e: FieldEvent): State {
         }
       }
       const owing = total - cash - offset
+      if (e.type === 'sale') {
+        validateSalePayments(e.payload, s.policy, e.createdAt)
+        // Evidence covers tender at checkout but remains outstanding until confirmed.
+        const restriction = invoiceCreditBlock(s.policy, owing - tender)
+        requireRule(!restriction, restriction)
+      }
       const blocked = creditCheck(e.payload.offline ? { ...s, online: false } : s, c, lines, owing, day)
       requireRule(!blocked, blocked)
       if (owing > 0 && overdue(s, c, day))
@@ -705,7 +710,6 @@ export function apply(s: State, e: FieldEvent): State {
         next.products = s.products
         break
       }
-      validateSalePayments(e.payload, s.policy, e.createdAt)
       c.outstanding += owing
       next.invoices.push({
         id: e.id,

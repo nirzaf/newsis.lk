@@ -198,7 +198,9 @@ export function sample(withHistory = false): Bootstrap {
   return {
     policy: {
       orders: true,
-      specialOrders: true,
+      specialOrders: false,
+      defaultTransaction: 'invoice',
+      creditSales: true,
       towns: areas,
       categories: ['Retailer', 'Wholesaler', 'Pharmacy', 'Supermarket', 'Distributor', 'Other'],
       channels: ['Retail', 'Wholesale'],

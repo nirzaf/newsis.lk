@@ -4,7 +4,10 @@ const list = z.array(z.string().trim().min(1).max(140))
 export const policySchema = z.object({
   orders: z.boolean(),
   outletApproval: z.boolean().optional(),
-  specialOrders: z.boolean(),
+  // Stale snapshots may still advertise this retired capability.
+  specialOrders: z.boolean().optional().transform(() => false),
+  defaultTransaction: z.enum(['invoice', 'order']).optional(),
+  creditSales: z.boolean().optional(),
   towns: list,
   categories: list,
   channels: list,

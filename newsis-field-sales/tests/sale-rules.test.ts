@@ -85,21 +85,19 @@ describe('Client-approved sales decisions', () => {
     policy.negativeStock = false
     expect(() => apply(state, sale(state, [line]))).toThrow('stock')
   })
-  it('Q42–48 unavailable orders require a reason and manager review without stock movements', () => {
+  it('Q42–48 Pre Orders respect available stock even when invoices allow negative stock', () => {
     const { state, line, customer } = start()
     const order = {
       lines: [line],
       customerId: customer.id,
-      special: true,
+      special: false,
       delivery: '2099-01-01',
       reason: 'Bulk stock',
       total: 675000,
     }
-    expect(() => apply(state, newEvent(state, 'order', { ...order, special: false }))).toThrow(
-      'special order',
-    )
-    expect(() => apply(state, newEvent(state, 'order', { ...order, reason: ' ' }))).toThrow('special order')
-    const saved = apply(state, newEvent(state, 'order', order))
+    expect(() => apply(state, newEvent(state, 'order', order))).toThrow('Reduce the Pre Order quantity')
+    expect(() => apply(state, newEvent(state, 'order', { ...order, special: true }))).toThrow('retired')
+    const saved = apply(state, newEvent(state, 'order', { ...order, review: 'discount' }))
     expect(saved.products[0].stock).toBe(10)
     expect(saved.customers[0].outstanding).toBe(0)
     expect(saved.invoices).toHaveLength(0)
@@ -160,6 +158,7 @@ describe('Client-approved sales decisions', () => {
     const { state, customer, policy, line } = start()
     const note = { note: 'CN1', customerId: customer.id, amount: 675000 }
     policy.returnCredits = [note]
+    policy.creditSales = false
     customer.creditApproved = false
     const payload = { returnCredit: { note: note.note, amount: note.amount } }
     const saved = apply(state, sale(state, [line], payload))

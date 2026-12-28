@@ -62,14 +62,14 @@ const tabs = (
     [
       ShoppingCart,
       'Orders & credit',
-      'orders specialOrders submitOrders creditDays',
+      'orders submitOrders defaultTransaction creditDays',
       'Online sales above the credit limit show a warning. Overdue debt and bounced cheques require clearance.',
     ],
     [
       Wallet,
       'Payments & cheques',
-      'checkoutMethods splitPayments advances chequeDays chequeReminderDays',
-      'Cash is available. Bank and cheque evidence require finance verification. Cards are disabled.',
+      'creditSales checkoutMethods splitPayments advances chequeDays chequeReminderDays',
+      'When credit sales are off, Sales Invoices must be paid in full. Pre Orders never collect payment. Cash is available. Bank and cheque evidence require finance verification. Cards are disabled.',
     ],
     [
       Undo2,
@@ -114,9 +114,12 @@ const labels: Record<string, string> = {
   categories: 'Customer categories',
   channels: 'Sales channels',
   towns: 'Towns',
-  orders: 'Allow sales orders',
-  specialOrders: 'Allow special orders',
-  submitOrders: 'Submit sales orders to ERPNext',
+  orders: 'Enable Pre Orders',
+  submitOrders: 'Automatically submit Pre Orders to ERPNext',
+  defaultTransaction: 'Default transaction type',
+  creditSales: 'Allow Credit Sales',
+  specialOrders: 'Special Orders (legacy)',
+  special_order: 'Legacy Special Order',
   negativeStock: 'Allow negative vehicle stock',
   allowUnlinkedReturns: 'Allow returns without an invoice after approval',
   allowReturnRefunds: 'Allow refunds for returned goods',
@@ -160,6 +163,8 @@ const hints: Record<string, string> = {
   bankDetails: 'Use only customer-facing payment instructions.',
 }
 function display(key: string, value: unknown) {
+  if (key === 'defaultTransaction' && (value === 'order' || value === 'invoice'))
+    return value === 'order' ? 'Pre Order' : 'Sales Invoice'
   if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled'
   if (!value && value !== 0) return 'None'
   if (key === 'towns' && Array.isArray(value) && !value.length) return 'All towns'
@@ -453,7 +458,12 @@ function SettingControl({
   return (
     <div className="biz-field" data-setting={k}>
       <label htmlFor={props.id}>{title(k)}</label>
-      {k === 'printer' ? (
+      {k === 'defaultTransaction' ? (
+        <select {...props} onChange={(e) => change(e.target.value)}>
+          <option value="order">Pre Order</option>
+          <option value="invoice">Sales Invoice</option>
+        </select>
+      ) : k === 'printer' ? (
         <select {...props} onChange={(e) => change(e.target.value)}>
           <option>CX80B</option>
           <option>Epson LQ-310</option>
@@ -507,6 +517,7 @@ function Editor({
       name,
       ...fields.flatMap((key) => {
         if (key === 'approvalRoles') return [title(key), ...Object.keys(data.roles).map(title)]
+        if (key === 'defaultTransaction') return [title(key), 'Pre Order', 'Sales Invoice']
         if (key === 'checkoutMethods') return [title(key), 'Bank', 'Cheque']
         if (key === 'outcomes') return [title(key), unsuccessful.stock_available, unsuccessful.non_usable]
         if (key === 'monthlyTargets')
@@ -742,7 +753,16 @@ export function BusinessSettings({ session, active }: { session: Session; active
   const { data, error, refetch } = useQuery({
     queryKey: ['rules', session.user],
     enabled: active,
-    queryFn: () => rpc<Settings>('business_settings', session),
+    queryFn: async () => {
+      const settings = await rpc<Settings>('business_settings', session)
+      const roles = { ...settings.roles }
+      delete roles.special_order
+      return {
+        ...settings,
+        roles,
+        values: { defaultTransaction: 'invoice', creditSales: true, ...settings.values },
+      }
+    },
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -829,6 +849,9 @@ function Review({ session, row }: { session: Session; row: Entry }) {
           </p>
         ))}
       </details>
+      {row.kind === 'special_order' && row.state === 'Pending' && (
+        <p>This legacy request can only be rejected. Record the reason in the decision notes.</p>
+      )}
       {row.canDecide && (
         <>
           <label>
@@ -840,15 +863,17 @@ function Review({ session, row }: { session: Session; row: Entry }) {
               placeholder="Required for rejection or a cash difference"
             />
           </label>
-          <button
-            type="button"
-            disabled={act.isPending}
-            onClick={() => {
-              if (confirm('Approve and apply this request in ERPNext?')) act.mutate('Approved')
-            }}
-          >
-            Approve
-          </button>
+          {row.kind !== 'special_order' && (
+            <button
+              type="button"
+              disabled={act.isPending}
+              onClick={() => {
+                if (confirm('Approve and apply this request in ERPNext?')) act.mutate('Approved')
+              }}
+            >
+              Approve
+            </button>
+          )}
           <button
             type="button"
             disabled={!reason.trim() || act.isPending}

@@ -170,6 +170,55 @@ class FieldSalesTest {
         }
     }
 
+    @Test fun legacyConflictDoesNotReleaseAFailedFinancialDependencyOrLoseItsReceipt() {
+        fun order(id: String, special: Boolean) = event(id).apply {
+            val body = JSONObject(getString("payload")).put("type","order")
+                .put("payload",JSONObject().put("special",special))
+            put("payload",body.toString())
+        }
+        val legacy = order("legacy",true)
+        val server = object : Delivery {
+            val attempts = mutableListOf<String>()
+            var approved = false
+            override fun confirmDevice(s: Session) {}
+            override fun registration(s: Session) = JSONObject().apply {
+                if (approved) put("approvedIds", JSONArray().put("legacy"))
+            }
+            override fun push(s: Session, payload: String): String {
+                val id = JSONObject(payload).getString("id")
+                attempts.add(id)
+                if (id == "legacy") {
+                    assertEquals(legacy.getString("payload"),payload)
+                    if (!approved) throw ApiFailure(409)
+                }
+                if (id == "invoice" && attempts.count { it == id } == 1) throw ApiFailure(417)
+                return "ERP-$id"
+            }
+        }
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0,state(1),JSONArray().put(legacy).put(order("pre",false))
+                .put(event("invoice")).put(event("payment").put("dependsOn","invoice")))
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertEquals(listOf("legacy","pre","invoice"),server.attempts)
+            val rows = db.load().getJSONArray("queue")
+            assertEquals("Conflict",rows.getJSONObject(0).getString("status"))
+            assertEquals("ERP-pre",rows.getJSONObject(1).getString("reference"))
+            assertEquals("Failed",rows.getJSONObject(2).getString("status"))
+            assertEquals("Pending",rows.getJSONObject(3).getString("status"))
+        }
+        Ledger(sandbox).use { db ->
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertFalse(OutboxWorker.drain(db,true,server))
+            assertEquals(listOf("legacy","pre","invoice","invoice","payment"),server.attempts)
+            assertFalse(db.pending(user))
+            server.approved = true
+            assertFalse(OutboxWorker.drain(db,true,server))
+            assertEquals(listOf("legacy","pre","invoice","invoice","payment","legacy"),server.attempts)
+            assertEquals("ERP-legacy",db.load().getJSONArray("queue").getJSONObject(0).getString("reference"))
+        }
+    }
+
     @Test fun deliveryRecoversAfterLostResponseAndLocksRevokedDevice() {
         val server = object : Delivery {
             val receipts = mutableMapOf<String,String>()

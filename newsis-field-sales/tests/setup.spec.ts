@@ -197,7 +197,7 @@ for (const readOnly of [true, false])
         await page.getByText('DAG - DIGANA Salon').click()
         await expect(page.getByText('Outstanding')).toHaveCount(0)
         await expect(
-          page.getByRole('button', { name: /New sale|Check in|Collections|Record visit/ }),
+          page.getByRole('button', { name: /New transaction|Check in|Collections|Record visit/ }),
         ).toHaveCount(0)
         await page.context().setOffline(true)
         await page.getByRole('button', { name: 'Products', exact: true }).click()
@@ -426,7 +426,14 @@ test('business settings prevent incomplete and stale publications across tabs', 
           channels: ['Export'],
           towns: [],
           orders: true,
-          specialOrders: true,
+          specialOrders: false,
+          submitOrders: false,
+          creditSales: true,
+          defaultTransaction: 'invoice',
+          splitPayments: true,
+          advances: true,
+          checkoutMethods: ['Bank','Cheque'],
+          chequeReminderDays: 2,
           creditDays: version === 3 ? 30 : 45,
           approvalRoles: {},
           discountLimits: {},
@@ -452,6 +459,14 @@ test('business settings prevent incomplete and stale publications across tabs', 
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const reason = field('Reason for changing policy')
   await expect(tabs).toHaveAttribute('aria-orientation', 'vertical')
+  await tab('Orders & credit').click()
+  await expect(field('Default transaction type')).toHaveValue('invoice')
+  await tab('Payments & cheques').click()
+  await expect(field('Allow Credit Sales')).toBeChecked()
+  await field('Allow Credit Sales').uncheck()
+  await expect(field('Allow Credit Sales')).not.toBeChecked()
+  await field('Allow Credit Sales').check()
+  await tab('Customers & routes').click()
   await tab('Customers & routes').press('ArrowDown')
   await expect(tab('Duty & evidence')).toBeFocused()
   await tab('Duty & evidence').press('Home')

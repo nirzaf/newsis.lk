@@ -65,6 +65,9 @@ function parseRows(key: string, rows: Row[]) {
 }
 
 function parse(key: string, original: unknown, raw: unknown) {
+  if (key === 'defaultTransaction' && raw !== 'invoice' && raw !== 'order')
+    throw Error('Choose Pre Order or Sales Invoice.')
+  if (key === 'creditSales' && typeof raw !== 'boolean') throw Error('Choose whether to allow credit sales.')
   if (key === 'monthlyTargets' || key === 'discountLimits' || key === 'freeLimits')
     return parseRows(key, raw as Row[])
   if (typeof raw !== 'string') return raw
@@ -94,6 +97,7 @@ export function reviewDraft(values: Record<string, unknown>, draft: Record<strin
   const changes: Record<string, unknown> = {}
   const errors: Record<string, string> = {}
   for (const [key, raw] of Object.entries(draft)) {
+    if (key === 'specialOrders') continue
     try {
       const next = parse(key, values[key], raw)
       const comparable = (v: unknown) => (key === 'monthlyTargets' ? toRows(key, v) : v)
@@ -103,8 +107,8 @@ export function reviewDraft(values: Record<string, unknown>, draft: Record<strin
     }
   }
   const effective = { ...values, ...changes }
-  if (!effective.orders && effective.specialOrders && ('orders' in changes || 'specialOrders' in changes))
-    errors['orders' in changes ? 'orders' : 'specialOrders'] =
-      'Allow sales orders or turn off special orders first.'
+  if (!effective.orders && effective.defaultTransaction === 'order' &&
+    ('orders' in changes || 'defaultTransaction' in changes))
+    errors.defaultTransaction = 'Enable Pre Orders or choose Sales Invoice as the default.'
   return { changes, errors, dirty: [...new Set([...Object.keys(changes), ...Object.keys(errors)])] }
 }

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Native, isAndroid } from '../plugins/native'
 import { requireRule } from './engine'
 import type { Snapshot } from './store'
-import { thermalModel, invoiceModel, receipt, invoiceHtml, printMarkup } from './print-layout'
+import { thermalModel, invoiceModel, preOrderReceipt, receipt, invoiceHtml, printMarkup } from './print-layout'
 export { receipt } from './print-layout'
 
 export function defaultPrinter(options: { name: string; address: string }[]) {
@@ -68,28 +68,37 @@ export async function printEvent(
   )
   const confirmed = data.queue.find((q) => q.id === id && q.status === 'Synced')?.reference
   const qr = confirmed || (sale ? event.payload.reference : id)
-  if (!sheet && !isAndroid) {
-    return sendThermal(pages, settings.width, () => localStorage.setItem(key, '1'))
-  }
-  if (!sheet && isAndroid) {
-    let address = settings.address
-    if (!address) {
-      address = defaultPrinter((await Native.printers()).printers)
-      requireRule(address, 'Select a Classic or BLE printer under More → Printer.')
-      localStorage.setItem('ns-printer', address)
-    }
-    // Never retry a partially printed set as another original.
-    localStorage.setItem(key, '1')
-    for (const [index, text] of pages.entries())
-      await Native.print({ address, width: settings.width, text, duplicate: copy || index > 0 })
-    return
-  }
-  const width = sheet && !isAndroid ? (policy?.paperWidth ?? 80) : settings.width
+  if (!sheet) return printThermal(pages, settings, key, copy)
+  const width = !isAndroid ? (policy?.paperWidth ?? 80) : settings.width
   const html = printMarkup(pages, invoice, width, qr, sheet)
   localStorage.setItem(key, '1')
   if (isAndroid) await Native.invoice({ html })
   else await systemPrint(html)
 }
+export async function printOrderConfirmation(data: Snapshot, id: string, duplicate: boolean) {
+  const settings = config(data.state.policy?.paperWidth)
+  const key = 'newsis-pre-order-printed-' + id
+  const copy = duplicate || !!localStorage.getItem(key)
+  const text = preOrderReceipt(data, id, copy, settings.width)
+  await printThermal([text], settings, key, copy)
+}
+
+async function printThermal(pages: string[], settings: ReturnType<typeof config>, key: string, copy: boolean) {
+  if (!isAndroid) {
+    return sendThermal(pages, settings.width, () => localStorage.setItem(key, '1'))
+  }
+  let address = settings.address
+  if (!address) {
+    address = defaultPrinter((await Native.printers()).printers)
+    requireRule(address, 'Select a Classic or BLE printer under More → Printer.')
+    localStorage.setItem('ns-printer', address)
+  }
+  // Never retry a partially printed set as another original.
+  localStorage.setItem(key, '1')
+  for (const [index, text] of pages.entries())
+    await Native.print({ address, width: settings.width, text, duplicate: copy || index > 0 })
+}
+
 export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
   const [connection, setConnection] = useState(printerLabel)
   const [searching, setSearching] = useState(false)
@@ -209,7 +218,7 @@ export function PrinterSettings({ paperWidth }: { paperWidth?: number } = {}) {
 
 export async function printSample(kind: SampleKind, roll: 58 | 80, paperWidth?: number) {
   const sheet = kind === 'invoice' || kind === 'sheet-collection'
-  const width = sheet && !isAndroid ? (paperWidth ?? 80) : roll
+  const width = !isAndroid ? (paperWidth ?? 80) : roll
   const { text, qr } = samplePage(kind, width)
   if (!sheet && !isAndroid) return sendThermal([text], roll)
   if (isAndroid && !sheet) {

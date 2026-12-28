@@ -18,7 +18,7 @@ export function StockWarnings() {
       ))}
       <small>
         {cart.order
-          ? 'Choose a special order for unavailable stock. Orders do not move inventory.'
+          ? 'Reduce the quantity to available stock before saving a Pre Order.'
           : 'You can continue. If ERPNext blocks the stock movement, the sale will stay queued for review.'}
       </small>
     </section>
@@ -68,7 +68,7 @@ export function ApprovalAction({
         {last?.status === 'Rejected' && <small className="nf-warn">Rejected · {last.resolution}</small>}
         {!targetId && (
           <small>
-            The basket moves to Sales orders. Sync to check the decision. Approval covers one use.
+            The basket moves to Pre Orders. Sync to check the decision. Approval covers one use.
           </small>
         )}
         <label>

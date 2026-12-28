@@ -9,13 +9,24 @@ describe('business settings drafts', () => {
     for (const raw of ['', '1.5', String(lo - 1), String(hi + 1)])
       expect(check(raw).errors[name]).toBeTruthy()
   })
-  it('validates related controls without silently changing either setting', () => {
-    const current = { orders: true, specialOrders: true }
-    expect(reviewDraft(current, { orders: false }).errors.orders).toMatch(/special orders/)
-    expect(reviewDraft(current, { orders: false, specialOrders: false }).errors).toEqual({})
-    expect(
-      reviewDraft({ orders: false, specialOrders: false }, { specialOrders: true }).errors.specialOrders,
-    ).toBeTruthy()
+  it('ignores retired settings and validates the effective default without changing it silently', () => {
+    const current = { orders: true, specialOrders: true, defaultTransaction: 'order' }
+    expect(reviewDraft(current, { orders: false }).errors.defaultTransaction).toMatch(/Sales Invoice/)
+    const draft = { orders: false, defaultTransaction: 'invoice', specialOrders: true }
+    expect(reviewDraft(current, draft)).toMatchObject({
+      changes: { orders: false, defaultTransaction: 'invoice' },
+      errors: {},
+    })
+    expect(reviewDraft({ orders: false }, { defaultTransaction: 'order' }).errors.defaultTransaction).toBeTruthy()
+    expect(reviewDraft({ orders: false }, { orders: true, defaultTransaction: 'order' }).errors).toEqual({})
+    expect(reviewDraft({ specialOrders: false }, { specialOrders: true }).dirty).toEqual([])
+    expect(reviewDraft({ orders: true, specialOrders: true }, { orders: false }).errors).toEqual({})
+  })
+  it('rejects unsupported transaction defaults and non-boolean credit settings', () => {
+    for (const value of ['special', 'normal', '', null, true])
+      expect(reviewDraft({ orders: true }, { defaultTransaction: value }).errors.defaultTransaction).toBeTruthy()
+    expect(reviewDraft({}, { creditSales: 'false' }).errors.creditSales).toBeTruthy()
+    expect(reviewDraft({ creditSales: true }, { creditSales: false }).changes).toEqual({ creditSales: false })
   })
   it('preserves SKU maps and rejects duplicate, negative and over-limit entries', () => {
     const values = { discountLimits: { A: 250 }, freeLimits: {} }

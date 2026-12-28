@@ -1239,7 +1239,7 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 							}}
 						>
 							<ShoppingBag size={20} />
-							New sale
+							New transaction
 						</button>
 						<div className="nf-pair">
 							<button

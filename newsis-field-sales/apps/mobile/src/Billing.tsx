@@ -137,14 +137,14 @@ export function Catalog({ selling }: { selling: boolean }) {
 	if (selling && !state.sessionId)
 		return (
 			<>
-				<Title>New sale</Title>
+				<Title>New transaction</Title>
 				<Lock />
 			</>
 		);
 	if (selling && !customer)
 		return (
 			<>
-				<Title sub="Choose a customer to begin">New sale</Title>
+				<Title sub="Choose a customer to begin">New transaction</Title>
 				<CustomerSelect
 					selected=""
 					change={(id) => update({ customerId: id, lines: [] })}
@@ -175,7 +175,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 					) : undefined
 				}
 			>
-				{selling ? "New sale" : state.readOnly ? "Products" : "Vehicle stock"}
+				{selling ? "New transaction" : state.readOnly ? "Products" : "Vehicle stock"}
 			</Title>
 			<div className="nf-stack">
 				<small>
@@ -341,7 +341,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 							disabled={busy}
 							onClick={() => go("Checkout")}
 						>
-							<span>Review sale · {count}</span>
+							<span>Review · {count}</span>
 							<strong>{money(pricing.total)}</strong>
 							<ChevronRight size={18} />
 						</button>

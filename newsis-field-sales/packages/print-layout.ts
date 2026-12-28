@@ -403,3 +403,76 @@ export function printMarkup(
     '</body></html>'
   )
 }
+
+export function preOrderReceipt({ state, queue }: Snapshot, id: string, copy: boolean, width: 58 | 80) {
+  requireRule(!state.readOnly, 'Printing is unavailable in browse-only mode')
+  const event = state.events.find((e) => e.id === id)
+  requireRule(
+    event?.type === 'order' && event.payload.special === false && !event.payload.review,
+    'Choose a saved Pre Order',
+  )
+  const order = event.payload
+  const customer = state.customers.find((c) => c.id === order.customerId)
+  requireRule(customer && (!event.route || event.route === state.route), 'Document is outside the assigned route')
+  const row = queue.find((q) => q.id === id)
+  const decision = customer.saleReviews?.find((entry) => entry.id === id)
+  const status = decision?.status || state.report?.orders?.[id]
+  const reference = decision?.reference || (row?.status === 'Synced' && row.reference)
+  const sync = row?.status ?? (status ? 'Synced' : 'Saved locally')
+  const columns = width === 58 ? 30 : 42
+  const rule = '-'.repeat(columns)
+  const out = [company, contact, rule, 'PRE ORDER CONFIRMATION', copy ? '(Copy)' : '(Original)']
+  if (!production) out.push(training)
+  out.push(rule, reference ? 'Sales Order: ' + reference : 'Order reference: ' + id)
+  if (status) out.push('ERPNext: ' + status)
+  out.push(
+    'Sync: ' + (sync === 'Pending' ? 'Pending Sync' : sync),
+    'Customer: ' + customer.name,
+    'Customer code: ' + customer.id,
+  )
+  if (customer.address) out.push('Address: ' + customer.address)
+  if (customer.mobile || customer.phone) out.push('Tel: ' + (customer.mobile || customer.phone))
+  out.push(
+    'Sales rep: ' + state.salesperson,
+    'Order date: ' + (decision?.orderDate || new Date(event.createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })),
+    'Requested delivery: ' + order.delivery,
+    rule,
+  )
+  for (const line of order.lines) {
+    const name = line.itemName || state.products.find((p) => p.sku === line.sku)?.name
+    out.push(name ? line.sku + ' ' + name : line.sku)
+    if (line.freeIssue) out.push('Qty ' + line.qty + ' FREE ISSUE')
+    else {
+      out.push('Qty ' + line.qty + ' x LKR ' + money(line.price))
+      const discount = line.discountAmount ? money(line.discountAmount) + ' per piece' : line.discountBps / 100 + '%'
+      out.push('Discount: ' + discount)
+    }
+  }
+  const { discount, tax } = calculate(order.lines)
+  out.push(rule, 'Total discount: LKR ' + money(discount))
+  if (tax) out.push('Tax: LKR ' + money(tax))
+  out.push('Estimated order total: LKR ' + money(order.total))
+  if (order.reason.trim()) out.push('Notes: ' + order.reason)
+  out.push(rule, 'Order confirmation only. No invoice issued or payment received for this order.')
+
+  // Wrap before the printer splits words or shrinks a long multilingual line.
+  return out.map((value) => {
+    let line = ''
+    const lines: string[] = []
+    for (const word of clean(value).replace(/\p{Cc}/gu, '').split(' ')) {
+      if (line && line.length + word.length + 1 > columns) {
+        lines.push(line)
+        line = ''
+      }
+      if (line) line += ' '
+      for (const char of word) {
+        if (line.length + char.length > columns) {
+          lines.push(line)
+          line = ''
+        }
+        line += char
+      }
+    }
+    return [...lines, line].join('\n')
+  }).join('\n')
+}

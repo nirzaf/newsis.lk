@@ -7,6 +7,8 @@ export interface SaleReview {
   resolution?: string
   reference?: string
   lines?: Line[]
+  docstatus?: 0 | 1 | 2
+  orderDate?: string
   delivered?: number
   billed?: number
   delivery?: string
@@ -66,6 +68,12 @@ export function overdue(s: State, customer: Customer, today = businessDay()) {
         (i.serverDue ?? i.outstanding ?? i.total - i.paid) > 0,
     )
   )
+}
+
+export function invoiceCreditBlock(policy: State['policy'], unpaid: number) {
+  return policy?.creditSales === false && unpaid > 0
+    ? 'Credit sales are disabled. Pay the invoice in full.'
+    : ''
 }
 
 export function creditCheck(

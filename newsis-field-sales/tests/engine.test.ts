@@ -43,6 +43,35 @@ describe('Vehicle ledger', () => {
     expect(() => apply(s, invoice(s))).toThrow('Credit')
     expect(s.products[0].stock).toBe(18)
   })
+  it.each([true, false])('requires full invoice payment when credit sales are off, online=%s', (online) => {
+    const s = start()
+    s.online = online
+    if (!s.policy) throw Error('No training policy')
+    delete s.policy.creditSales
+    const partial = invoice(s, 2, 89999)
+    const saved = apply(s, partial)
+    s.policy.creditSales = false
+    expect(apply(saved, partial)).toBe(saved)
+    expect(() => apply(s, partial)).toThrow('Pay the invoice in full')
+    expect(() => apply(s, invoice(s, 2, 0))).toThrow('Pay the invoice in full')
+    expect(apply(s, invoice(s, 2, 90000)).invoices[0].paid).toBe(90000)
+    s.policy.splitPayments = true
+    const bank = {
+      method: 'Bank' as const,
+      amount: 1,
+      bankId: s.policy.banks[0],
+      photo: evidence.photo,
+      referenceNo: 'TEST',
+    }
+    partial.payload.payments = [bank]
+    const mixed = apply(s, partial)
+    expect(mixed.invoices[0]).toMatchObject({ paid: 89999, pendingBank: 1 })
+    expect(mixed.customers[0].outstanding).toBe(s.customers[0].outstanding + 1)
+    s.customers[0].creditApproved = false
+    expect(() => apply(s, partial)).toThrow('approved credit limit')
+    bank.photo = ''
+    expect(() => apply(s, partial)).toThrow('evidence')
+  })
   it('deducts once and preserves replay identity after restart', () => {
     const s = start(),
       sale = invoice(s)

@@ -11,6 +11,12 @@ internal data class Session(val user: String, val device: String, val sid: Strin
     fun publicView() = JSONObject().put("user", user).put("deviceId", device).put("expiresAt", expires).put("roles", roles)
 }
 
+internal fun legacySpecial(body: String): Boolean {
+    val event = JSONObject(body)
+    val payload = event.optJSONObject("payload") ?: return false
+    return event.optString("type") == "order" && payload.opt("special") == true && payload.isNull("review")
+}
+
 internal class Ledger(context: Context) : AutoCloseable {
     companion object {
         init { System.loadLibrary("sqlcipher") }
@@ -409,19 +415,34 @@ internal class Ledger(context: Context) : AutoCloseable {
             arrayOf(state.toString(),s.user,s.device))
     }
 
+    private data class Head(val id: String, val nextRun: Long, val tries: Int)
+
+    // Only a legacy special order held for review can be passed. Keep every other
+    // dependency, live lease and network backoff in the original FIFO sequence.
+    private fun head(s: Session): Head? {
+        db.rawQuery("""SELECT id,status,next_run,tries FROM outbox
+            WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid""",
+            arrayOf(s.user,s.device)).use {
+            while (it.moveToNext()) {
+                val id = it.getString(0)
+                if (it.getString(1) in setOf("Failed", "Conflict")) {
+                    if (legacySpecial(pendingBody(s,id))) continue
+                    return null
+                }
+                return Head(id,it.getLong(2),it.getInt(3))
+            }
+            return null
+        }
+    }
+
     fun claim(s: Session): Claim? = transaction {
         if (session().sid != s.sid) throw FieldError("Session changed.")
         val now = System.currentTimeMillis()
-        // FIFO enforces check-in, sale, payment and checkout ordering. A failed head needs human review.
-        db.rawQuery("""SELECT id,status,next_run,tries FROM outbox
-            WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid LIMIT 1""",
-            arrayOf(s.user,s.device)).use {
-            if (!it.moveToFirst() || it.getString(1) in setOf("Failed", "Conflict") || it.getLong(2) > now) return@transaction null
-            val id = it.getString(0)
-            val body = text("SELECT substr(body,?,100000) FROM outbox WHERE id=?", arrayOf(id))
-            db.execSQL("UPDATE outbox SET status='Syncing',tries=tries+1,next_run=? WHERE id=?",arrayOf<Any?>(now+120000,id))
-            Claim(id,body,it.getInt(3)+1)
-        }
+        val row = head(s) ?: return@transaction null
+        if (row.nextRun > now) return@transaction null
+        val body = pendingBody(s,row.id)
+        db.execSQL("UPDATE outbox SET status='Syncing',tries=tries+1,next_run=? WHERE id=?",arrayOf<Any?>(now+120000,row.id))
+        Claim(row.id,body,row.tries+1)
     }
 
     fun finish(s: Session, item: Claim, reference: String?, retry: Boolean, error: String?, conflict: Boolean = false) = transaction {
@@ -433,10 +454,7 @@ internal class Ledger(context: Context) : AutoCloseable {
             arrayOf<Any?>(System.currentTimeMillis(),s.user,s.device))
     }
 
-    fun pending(s: Session): Boolean = synchronized(mutex) {
-        db.rawQuery("SELECT status FROM outbox WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid LIMIT 1",
-            arrayOf(s.user,s.device)).use { it.moveToFirst() && it.getString(0) !in setOf("Failed", "Conflict") }
-    }
+    fun pending(s: Session): Boolean = synchronized(mutex) { head(s) != null }
 
     override fun close() = synchronized(mutex) { db.close() }
 }

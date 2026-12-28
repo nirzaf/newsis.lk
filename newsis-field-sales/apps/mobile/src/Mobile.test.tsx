@@ -88,7 +88,7 @@ it("records a mixed sale once, reserves stock and retains the receipt on printer
 	expect(screen.getByText("Out of stock")).toBeTruthy();
 	click(/Add Safe Hair Oil/);
 	expect(button(/Increase Safe Hair Oil/).disabled).toBe(true);
-	click(/Review sale/);
+	click(/Review ·/);
 	click(/^Credit$/);
 	expect(button(/Confirm sale/).disabled).toBe(true);
 	click(/^Mixed$/);
@@ -173,7 +173,7 @@ it("uses one shared stock pool and supports free-only invoices without a payment
 	fireEvent.click(free);
 	expect(button(/Add Safe Hair Oil/).disabled).toBe(true);
 	expect(button(/Increase free Safe Hair/).disabled).toBe(true);
-	click(/Review sale/);
+	click(/Review ·/);
 	expect(screen.getByText(/No payment is due/)).toBeTruthy();
 	expect(screen.queryByRole("button", { name: "Credit" })).toBeNull();
 	click(/Confirm sale/);
@@ -210,7 +210,7 @@ it("keeps catalog-only items searchable and blocks unauthorized offers", () => {
 	expect(screen.queryByLabelText("Free issue N045")).toBeNull();
 	expect(screen.queryByLabelText("Edit discount N045")).toBeNull();
 	expect(screen.queryByLabelText("Request discount N045")).toBeNull();
-	expect(button(/Review sale/).textContent).toContain("450.00");
+	expect(button(/Review ·/).textContent).toContain("450.00");
 	fireEvent.change(screen.getByLabelText(/Search products/), {
 		target: { value: "N061" },
 	});
@@ -277,13 +277,13 @@ it("resumes an open sale from Home and offers the visit after a new invoice", as
 	expect(screen.queryByText("Continue open sale")).toBeNull();
 	click(/^Sell$/);
 	click(/Hilltop Salon/);
-	expect(screen.queryByRole("button", { name: /Review sale/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Review ·/ })).toBeNull();
 	click(/Add Safe Hair Oil/);
 	click(/^In cart/);
 	expect(screen.queryByText(/Styling Powder/)).toBeNull();
 	click(/^Home$/);
 	click(/Continue open sale/);
-	click(/Review sale/);
+	click(/Review ·/);
 	click(/Confirm sale/);
 	await screen.findByRole("heading", { name: "Invoice" });
 	click(/Record visit outcome/);
@@ -343,4 +343,19 @@ it("groups city variants, keeps old records accessible and filters counts by are
 	fireEvent.change(area, { target: { value: "city:" } });
 	expect(button(/Greenleaf Pharmacy/)).toBeTruthy();
 	expect(screen.queryByText("Lakeview Stores")).toBeNull();
+});
+
+it("uses the Pre Order default for new baskets without overriding an invoice selection", () => {
+	mount(true, (s) => {
+		if (s.policy) s.policy.defaultTransaction = "order";
+	});
+	click(/^Sell$/);
+	click(/Hilltop/);
+	click(/Add Safe Hair Oil/);
+	click(/Review ·/);
+	expect(button(/^Pre Order$/).getAttribute("aria-pressed")).toBe("true");
+	click(/^Sales Invoice$/);
+	click(/^Back$/);
+	click(/Review ·/);
+	expect(button(/^Sales Invoice$/).getAttribute("aria-pressed")).toBe("true");
 });

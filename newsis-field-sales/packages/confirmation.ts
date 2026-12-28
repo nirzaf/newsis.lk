@@ -15,3 +15,14 @@ export function projectedInvoices(state: State, queue: QueueRow[]) {
   }
   return ids
 }
+
+// A rejected legacy order has no stock, cash or balance effect. Keep its
+// original event and queue row for review, even when refreshing route data.
+export function canRefreshRoute(state: State, queue: QueueRow[]) {
+  return queue.every((row) => {
+    if (row.status === 'Synced') return true
+    if (row.status !== 'Failed' && row.status !== 'Conflict') return false
+    const event = state.events.find((e) => e.id === row.id)
+    return event?.type === 'order' && event.payload.special === true && !event.payload.review
+  })
+}

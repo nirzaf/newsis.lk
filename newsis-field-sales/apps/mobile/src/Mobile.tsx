@@ -2,7 +2,7 @@ import { useInstalledVersion } from "../../../src/AndroidRelease";
 import { production } from "../../../packages/environment";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { projectedInvoices } from "../../../packages/confirmation";
+import { canRefreshRoute, projectedInvoices } from "../../../packages/confirmation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Banknote,
@@ -24,6 +24,7 @@ import {
 import type { Kind, MobileProps } from "../../../packages/contracts";
 import {
 	Context,
+	day,
 	type Cart,
 	type Desk,
 	type Page,
@@ -61,8 +62,8 @@ const kinds: Record<Kind, string> = {
 	checkout: "Check-out",
 	customer: "New customer",
 	visit: "Visit",
-	sale: "Sale",
-	order: "Sales order",
+	sale: "Sales Invoice",
+	order: "Pre Order",
 	payment: "Collection",
 	return: "Return",
 	transfer: "Vehicle transfer",
@@ -132,7 +133,7 @@ function More() {
 				{(state.policy?.orders ||
 					state.events.some((e) => e.type === "order")) && (
 					<Row
-						label="Sales orders"
+						label="Pre Orders"
 						icon={ShoppingBag}
 						onClick={() => go("Orders")}
 					/>
@@ -254,7 +255,7 @@ function Sync() {
 						{state.customers.length} customers · {state.products.length}{" "}
 						products · {state.invoices.length} invoices
 					</p>
-					{state.draft || queue.some((q) => q.status !== "Synced") ? (
+					{state.draft || !canRefreshRoute(state, queue) ? (
 						<small>
 							Finish any draft and sync pending records before downloading new
 							data.
@@ -271,7 +272,7 @@ function Sync() {
 							syncing ||
 							!online ||
 							!!state.draft ||
-							queue.some((q) => q.status !== "Synced")
+							!canRefreshRoute(state, queue)
 						}
 						onClick={() => run(sync)}
 					>
@@ -324,17 +325,21 @@ function Sync() {
 				)}
 				{queue.some((q) => q.status === "Conflict") && (
 					<div className="nf-card nf-stack" role="alert">
-						<strong>Sync paused for review</strong>
+						<strong>Sync review needed</strong>
 						<p>
 							Keep this record on the device. Ask a supervisor to approve the
-							conflict, then retry the original transaction. Later records will
-							wait.
+							conflict before retrying. Retired orders stay separate and do not block other uploads.
 						</p>
 					</div>
 				)}
 				<section className="nf-list">
 					{[...queue].reverse().map((q) => {
 						const e = state.events.find((row) => row.id === q.id);
+						const label = e?.type === "order" && e.payload.special
+							? "Legacy Special Order"
+							: e?.type === "order" && e.payload.review
+								? "Approval request"
+								: e ? kinds[e.type] : "Record";
 						const customerId =
 							e && "customerId" in e.payload ? e.payload.customerId : undefined;
 						const customer = state.customers.find((c) => c.id === customerId);
@@ -355,7 +360,7 @@ function Sync() {
 											? ""
 											: "amber"
 								}
-								label={`${e ? kinds[e.type] : "Record"} · ${q.status}`}
+								label={`${label} · ${q.status}`}
 								detail={
 									<>
 										{customer && `${customer.name} · `}
@@ -587,6 +592,13 @@ export default function Mobile(props: MobileProps) {
 	// Persist edits in the same serial store as the outbox. Dispatch clears the
 	// draft atomically, so an empty cart after a save must not restore stale work.
 	const update = (next: Cart) => {
+		// Apply the current default only at customer selection, never on recovery
+		// or when editing an existing basket with an explicit invoice selection.
+		if (next.customerId && !next.lines.length && !next.order &&
+			next.customerId !== cart.customerId && state.policy?.orders &&
+			state.policy.defaultTransaction === "order") {
+			next = { ...next, order: { special: false, delivery: day(), reason: "" } };
+		}
 		setCart(next);
 		if (!next.lines.length && !cart.lines.length) return;
 		void props.saveDraft(next.lines.length ? next : undefined).catch(() =>

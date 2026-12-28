@@ -1,3 +1,4 @@
+import { canRefreshRoute } from './confirmation'
 import { signal } from './observability'
 import { Native, isAndroid } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
@@ -395,7 +396,7 @@ export class FieldStore {
     // During a shift, a manual refresh is safe only after every posting has
     // already been acknowledged. Never rebase a draft or a pending invoice.
     const settled = this.data.queue.every((q) => q.status === 'Synced')
-    const refreshShift = manual && settled
+    const refreshShift = manual && canRefreshRoute(this.data.state, this.data.queue)
     // Keep the lightweight device check frequent. Full invoice histories can
     // be large so only download on request, first contact, closing or expiry.
     const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
@@ -459,14 +460,18 @@ export class FieldStore {
       for (const entry of batch) {
         const row = entry as QueueRow & { retryAt?: number; attempts?: number }
         if (row.status === 'Synced') continue
-        if (row.status === 'Conflict' && !access.approvedIds?.includes(row.id)) break
-        if (
-          !manual &&
-          (row.status === 'Failed' || row.status === 'Conflict' || (row.retryAt ?? 0) > Date.now())
-        )
-          break
         const event = this.data.state.events.find((e) => e.id === row.id)
         requireRule(event, 'Transaction payload unavailable. Contact support.')
+        // Replay the original UUID for a lost receipt. Only a rejected legacy order
+        // can be left for review while the remaining FIFO continues.
+        const legacy =
+          event.type === 'order' && event.payload.special === true && event.payload.review == null
+        const review = row.status === 'Conflict' || row.status === 'Failed'
+        if ((row.status === 'Conflict' && !access.approvedIds?.includes(row.id)) || (!manual && review)) {
+          if (legacy) continue
+          break
+        }
+        if (!manual && (row.retryAt ?? 0) > Date.now()) break
         const change = (patch: Partial<typeof row>) =>
           this.serial(() =>
             this.write({
@@ -484,7 +489,9 @@ export class FieldStore {
           if (['invoice', 'payment', 'return'].includes(operation)) signal(operation)
         } catch (e) {
           if (['invoice', 'payment', 'return'].includes(operation)) signal(operation, true)
-          const permanent = e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code)
+          const denied = e instanceof ApiError && [401, 403].includes(e.code)
+          const permanent =
+            e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code) && !(legacy && denied)
           const attempts = (row.attempts ?? 0) + 1
           await change({
             status: e instanceof ApiError && e.code === 409 ? 'Conflict' : permanent ? 'Failed' : 'Pending',
@@ -492,7 +499,8 @@ export class FieldStore {
             attempts,
             retryAt: Date.now() + Math.min(900000, 2000 * 2 ** Math.min(attempts, 9)) + Math.random() * 1500,
           })
-          if (e instanceof ApiError && [401, 403].includes(e.code)) throw e
+          if (denied) throw e
+          if (legacy && permanent) continue
           return
         }
       }
@@ -502,7 +510,7 @@ export class FieldStore {
   }
   private async updateRoute(refreshShift: boolean) {
     const snapshot = this.data
-    if (!snapshot.queue.every((q) => q.status === 'Synced')) return
+    if (snapshot.state.pendingRecovery || !canRefreshRoute(snapshot.state, snapshot.queue)) return
     if ((snapshot.state.sessionId && !refreshShift) || snapshot.state.draft) return
     const updated = setup(await download(this.session), this.session.deviceId)
     requireRule(updated.user === this.session.user, 'Incorrect assignment')
@@ -554,7 +562,7 @@ export class FieldStore {
       if (updated.policy?.recovery) updated.recovery = current.recovery
     }
     await this.serial(async () => {
-      if (snapshot.version !== this.data.version || !this.data.queue.every((q) => q.status === 'Synced'))
+      if (snapshot.version !== this.data.version || !canRefreshRoute(this.data.state, this.data.queue))
         return
       await this.write({ ...this.data, state: withHistory(updated, snapshot.state), lastSync: Date.now() })
       this.lastDownload = Date.now()

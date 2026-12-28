@@ -61,6 +61,15 @@ function format(k: string, v: unknown) {
   if (typeof v === 'object') return JSON.stringify(v)
   return String(v)
 }
+function displayField(row: RecordRow, field: string) {
+  if (field === 'type' && row.type === 'sale') return 'Sales Invoice'
+  if (field === 'type' && row.type === 'order') {
+    // Older rows lack the flag needed to distinguish legacy Special Orders.
+    if (row.special === true) return 'Legacy Special Order'
+    return row.special === false ? 'Pre Order' : 'Order'
+  }
+  return format(field, row[field])
+}
 function exportRows(rows: RecordRow[], keys: string[]) {
   const cell = (v: string) => '"' + (/^[=+@\-\t\r]/.test(v) ? "'" : '') + v.replaceAll('"', '""') + '"'
   const blob = new Blob(
@@ -169,7 +178,9 @@ export default function Dashboard({ session, logout }: { session: Session; logou
         hours: hours(r.startedAt, r.endedAt, data?.asOf),
       }))
     return raw
-      .filter((r) => Object.values(r).join(' ').toLowerCase().includes(q.toLowerCase()))
+      .filter((r) =>
+        [...Object.values(r), displayField(r, 'type')].join(' ').toLowerCase().includes(q.toLowerCase()),
+      )
       .sort(
         (a, b) =>
           String(a[sort]).localeCompare(String(b[sort]), undefined, { numeric: true }) * (desc ? -1 : 1),
@@ -189,7 +200,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
   const columns = useMemo(
     () =>
       helper.columns(
-        visibleFields.map((k) => helper.accessor((r) => format(k, r[k]), { id: k, header: fmt(k) })),
+        visibleFields.map((k) => helper.accessor((r) => displayField(r, k), { id: k, header: fmt(k) })),
       ),
     [visibleFields],
   )
@@ -482,7 +493,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
                                 <summary>Review</summary>
                                 {fields.map((k) => (
                                   <p key={k}>
-                                    {fmt(k)} · {format(k, item[k])}
+                                    {fmt(k)} · {displayField(item, k)}
                                   </p>
                                 ))}
                                 {key === 'visits' && (

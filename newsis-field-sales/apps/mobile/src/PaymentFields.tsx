@@ -178,6 +178,7 @@ export function usePayments(total: number, checkout: boolean) {
   const cash = lines.find((l) => l.method === 'Cash')?.amount ?? 0
   const proposed = lines.reduce((sum, line) => sum + line.amount, 0)
   const available = methods.filter((m) => !drafts.some((d) => d.method === m))
+  if (checkout && policy?.creditSales === false && proposed < total) needs.push('full payment')
   if (proposed > total) needs.push('payments within the total')
   if (total > 0 && mixed && !split && cash >= total) needs.push('cash below the invoice total')
   if (!checkout && split && proposed !== total) needs.push('lines matching the allocation')
@@ -218,7 +219,8 @@ export function usePayments(total: number, checkout: boolean) {
         <p>Free issue only. No payment is due.</p>
       ) : (
         <>
-          {checkout && buttons(['Cash', 'Credit', 'Mixed'])}
+          {checkout && buttons(policy?.creditSales === false ? ['Cash'] : ['Cash', 'Credit', 'Mixed'])}
+          {checkout && policy?.creditSales === false && <small>Full payment is required. Credit sales are disabled.</small>}
           {buttons(checkout ? methods.slice(1) : methods)}
           {drafts.some((d) => d.method !== 'Cash') && (
             <p>

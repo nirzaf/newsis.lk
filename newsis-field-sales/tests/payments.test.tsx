@@ -379,3 +379,23 @@ it('keeps excess on split collections as pending customer credit without reservi
   expect(apply(next, event)).toBe(next)
   expect(() => apply(previous, { ...event, payload: { ...event.payload, advance: 4999 } })).toThrow('advance')
 })
+
+it('requires full payment when credit is disabled and still accepts verified inputs for a split', () => {
+  const dispatch = page(false, true, (s) => {
+    if (s.policy) s.policy.creditSales = false
+  })
+  expect(screen.queryByRole('button', { name: 'Credit' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Mixed' })).toBeNull()
+  expect(button(/Confirm sale/).disabled).toBe(false)
+  field(/Add payment method/, 'Bank')
+  field(/Cash received/, '175')
+  field(/Bank amount/, '274.99')
+  field(/^Bank$/, 'Training Bank')
+  field(/Transfer reference/, bank.referenceNo)
+  fireEvent.click(button(/Photograph transfer receipt/))
+  expect(button(/Confirm sale/).disabled).toBe(true)
+  expect(dispatch).not.toHaveBeenCalled()
+  field(/Bank amount/, '275')
+  fireEvent.click(button(/Confirm sale/))
+  expect(dispatch).toHaveBeenCalledWith('sale', { ...sale, cash: 17500, payments: [{ ...bank, amount: 27500 }] })
+})

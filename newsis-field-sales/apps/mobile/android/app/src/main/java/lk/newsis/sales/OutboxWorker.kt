@@ -60,6 +60,7 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
                         db.logout(session.sid)
                         throw FieldError("Sign in online and confirm device approval.", "AUTH_REQUIRED")
                     }
+                    if (!retry && legacySpecial(claim.body)) return@repeat
                     return retry
                 } catch (_: IOException) {
                     db.finish(session,claim,null,true,"Connection interrupted. Retry scheduled.")

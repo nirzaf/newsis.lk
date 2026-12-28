@@ -59,6 +59,189 @@ async function route() {
   })
   return { start, store, sale, latest: () => saved }
 }
+async function legacyQueue() {
+  const { store, sale, start, latest } = await route()
+  const preOrder = await store.dispatch('order', {
+    customerId: sale.payload.customerId,
+    lines: sale.payload.lines,
+    total: sale.payload.total,
+    delivery: '2099-01-01',
+    reason: '',
+    special: false,
+  })
+  store.stop()
+  // Simulate an older persisted outbox, without enabling creation of special orders.
+  const snapshot = structuredClone(latest())
+  const legacy = {
+    ...preOrder,
+    id: 'legacy',
+    payload: { ...preOrder.payload, special: true, reason: 'Old request' },
+  }
+  snapshot.state.events.splice(1, 0, legacy)
+  snapshot.queue.splice(1, 0, { id: legacy.id, status: 'Pending' })
+  vi.mocked(loadBrowser).mockResolvedValueOnce({ ...snapshot, state: JSON.stringify(snapshot.state) })
+  const restored = start()
+  await restored.initialize()
+  return { restored, latest, start, legacy, sale, preOrder }
+}
+
+it.each([409, 417])(
+  'isolates a legacy order rejection (%i) and preserves the remaining FIFO across restart',
+  async (code) => {
+    const { restored, start, latest, legacy, sale, preOrder } = await legacyQueue()
+    vi.mocked(push)
+      .mockResolvedValueOnce({ reference: 'SHIFT' })
+      .mockRejectedValueOnce(new ApiError(code, 'Review required'))
+      .mockResolvedValueOnce({ reference: 'INV-1' })
+      .mockResolvedValueOnce({ reference: 'SO-1' })
+    await restored.sync()
+    expect(
+      vi
+        .mocked(push)
+        .mock.calls.slice(1)
+        .map(([, event]) => event),
+    ).toEqual([legacy, sale, preOrder])
+    expect(latest().queue.map((q) => q.reference)).toEqual(['SHIFT', undefined, 'INV-1', 'SO-1'])
+    expect(latest().queue[1].status).toBe(code === 409 ? 'Conflict' : 'Failed')
+    restored.stop()
+    const restarted = start()
+    await restarted.initialize()
+    const next = await restarted.dispatch('order', preOrder.payload)
+    vi.mocked(push).mockResolvedValueOnce({ reference: 'SO-2' })
+    await restarted.sync()
+    expect(push).toHaveBeenCalledTimes(5)
+    expect(vi.mocked(push).mock.calls[4][1]).toEqual(next)
+    expect(latest().state.events[1]).toEqual(legacy)
+    const refreshed = sample()
+    refreshed.products[0].stock = 17
+    vi.mocked(download).mockResolvedValue(refreshed)
+    if (code === 409) {
+      vi.mocked(download).mockClear()
+      await restarted.sync(true)
+      expect(download).toHaveBeenCalledTimes(1)
+      expect(latest().state.events[1]).toEqual(legacy)
+      expect(latest().queue[1].status).toBe('Conflict')
+      expect(push).toHaveBeenCalledTimes(5)
+      vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', approvedIds: [legacy.id] })
+    }
+    vi.mocked(push).mockResolvedValueOnce({ reference: 'EXISTING-RECEIPT' })
+    await restarted.sync(true)
+    expect(
+      vi
+        .mocked(push)
+        .mock.calls.slice(5)
+        .map(([, event]) => event),
+    ).toEqual([legacy])
+    expect(latest().queue[1].reference).toBe('EXISTING-RECEIPT')
+  },
+)
+
+it('keeps network backoff and access denial ahead of the financial tail even for a legacy order', async () => {
+  const { restored, latest } = await legacyQueue()
+  vi.mocked(push)
+    .mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockRejectedValueOnce(new TypeError('offline'))
+  await restored.sync()
+  await restored.sync()
+  expect(push).toHaveBeenCalledTimes(2)
+  vi.mocked(push).mockRejectedValueOnce(new ApiError(403, 'Denied'))
+  await expect(restored.sync(true)).rejects.toMatchObject({ code: 403 })
+  expect(push).toHaveBeenCalledTimes(3)
+  await restored.sync()
+  expect(push).toHaveBeenCalledTimes(3)
+  expect(
+    latest()
+      .queue.slice(1)
+      .map((q) => q.status),
+  ).toEqual(['Pending', 'Pending', 'Pending'])
+})
+
+it('reconciles a lost legacy receipt once and never passes a rejected Pre Order', async () => {
+  const { restored, latest, legacy, preOrder, sale } = await legacyQueue()
+  const tail = await restored.dispatch('sale', { ...sale.payload, reference: '', cash: sale.payload.total })
+  vi.mocked(push)
+    .mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockResolvedValueOnce({ reference: 'ORIGINAL' })
+    .mockResolvedValueOnce({ reference: 'INV-1' })
+    .mockRejectedValueOnce(new ApiError(417, 'Review required'))
+  await restored.sync()
+  await restored.sync()
+  expect(latest().queue[1].reference).toBe('ORIGINAL')
+  expect(
+    latest()
+      .queue.slice(-2)
+      .map((q) => q.status),
+  ).toEqual(['Failed', 'Pending'])
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SO-1' }).mockResolvedValueOnce({ reference: 'INV-2' })
+  await restored.sync(true)
+  expect(
+    vi
+      .mocked(push)
+      .mock.calls.slice(1)
+      .map(([, event]) => event),
+  ).toEqual([legacy, sale, preOrder, preOrder, tail])
+})
+
+const bank = {
+  method: 'Bank' as const,
+  amount: 10000,
+  bankId: 'Training Bank',
+  referenceNo: 'TEST',
+  photo: 'data:image/jpeg;base64,YWJj',
+}
+
+it('queues only fully covered mixed invoices with credit disabled and preserves uncleared exposure', async () => {
+  const { store, latest, sale, start } = await route()
+  const policy = latest().state.policy
+  if (!policy) throw Error('Missing fixture policy')
+  policy.creditSales = false
+  policy.returnCredits = [{ note: 'CN-1', customerId: sale.payload.customerId, amount: 20000 }]
+  const input = {
+    ...sale.payload,
+    reference: '',
+    returnCredit: { note: 'CN-1', amount: 20000 },
+    payments: [bank],
+  }
+  const before = structuredClone(latest())
+  await expect(store.dispatch('sale', { ...input, cash: input.cash - 1 })).rejects.toThrow('Credit sales')
+  await expect(store.dispatch('sale', { ...input, payments: [{ ...bank, photo: '' }] })).rejects.toThrow()
+  expect(latest()).toEqual(before)
+  const mixed = await store.dispatch('sale', input)
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  expect(latest().state.invoices.at(-1)).toMatchObject({ paid: 35000, pendingBank: 10000 })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await restored.sync()
+  expect(vi.mocked(push).mock.calls[2][1]).toEqual(mixed)
+  expect(latest().queue.at(-1)?.status).toBe('Synced')
+})
+
+it('keeps a rejected mixed partial invoice ahead of later sales and retries its exact tender', async () => {
+  const { store, latest, sale } = await route()
+  const mixed = await store.dispatch('sale', { ...sale.payload, reference: '', payments: [bank] })
+  const next = await store.dispatch('sale', { ...sale.payload, reference: '', cash: sale.payload.total })
+  vi.mocked(push)
+    .mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockResolvedValueOnce({ reference: 'INV-1' })
+    .mockRejectedValueOnce(new ApiError(417, 'Full payment required'))
+  await store.sync()
+  await store.sync()
+  expect(
+    latest()
+      .queue.slice(2)
+      .map((q) => q.status),
+  ).toEqual(['Failed', 'Pending'])
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'INV-2' }).mockResolvedValueOnce({ reference: 'INV-3' })
+  await store.sync(true)
+  expect(
+    vi
+      .mocked(push)
+      .mock.calls.slice(2)
+      .map(([, event]) => event),
+  ).toEqual([mixed, mixed, next])
+})
+
 it('resumes after an interrupted acknowledgement without recreating the sale', async () => {
   const { store, start, sale, latest } = await route()
   expect(receipt(latest(), sale.id)).toContain('PROVISIONAL')

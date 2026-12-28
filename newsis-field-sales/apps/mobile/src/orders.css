@@ -1,0 +1,32 @@
+.nf fieldset.nf-transaction {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 4px;
+}
+.nf .nf-transaction button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 0.75rem;
+  border-radius: 12px;
+  text-align: left;
+}
+.nf .nf-transaction button[aria-pressed="true"] {
+  background: var(--fill);
+  color: white;
+}
+.nf .nf-transaction button[aria-pressed="true"] small {
+  color: inherit;
+}
+.nf .nf-order > summary {
+  min-height: 48px;
+  cursor: pointer;
+}
+.nf .nf-order > * + * {
+  margin-top: 0.65rem;
+}

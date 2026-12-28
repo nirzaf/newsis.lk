@@ -1,3 +1,4 @@
+import { printPreOrder } from '../apps/mobile/src/PreOrderPrint'
 import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context, type Desk } from '../apps/mobile/src/desk'
@@ -406,4 +407,84 @@ it('only sends Android samples to BLE after explicit selection', async () => {
   await printSample('sale', 80)
   expect(native.Native.print).toHaveBeenCalledWith(expect.objectContaining({ address: 'BLE:fixture', width: 80 }))
   expect(native.Native.printers).not.toHaveBeenCalled()
+})
+
+function preOrderFixture() {
+  const { data, policy } = fixture()
+  const lines = [
+    { sku: 'N045', qty: 2, price: 45000, taxBps: 0, discountBps: 1000 },
+    { sku: 'N045', qty: 1, price: 45000, taxBps: 0, discountBps: 0, freeIssue: true },
+  ]
+  const order = newEvent(data.state, 'order', {
+    customerId: 'training-0', lines, total: calculate(lines).total,
+    special: false, delivery: '2027-01-02', reason: 'Side door\nonly\x1b',
+  })
+  order.createdAt = '2026-12-31T21:00:00Z'
+  data.state.events.push(order)
+  return { data, policy, order, id: order.id }
+}
+
+it.each([58, 80] as const)('prints a %i mm Pre Order and reprints with the synced reference', async (width) => {
+  native.isAndroid = true
+  const { data, policy, id } = preOrderFixture()
+  Object.assign(policy, { printer: 'Epson LQ-310', paperWidth: width, creditSales: false, copies: 3 })
+  localStorage.setItem('ns-printer', 'BLE:fixture')
+  data.queue.push({ id, status: 'Pending', reference: 'stale' })
+  const before = JSON.stringify(data)
+  await printPreOrder(data, id, false)
+  expect(JSON.stringify(data)).toBe(before)
+  expect(native.Native.print).toHaveBeenCalledTimes(1)
+  const job = native.Native.print.mock.calls[0][0]
+  expect(job).toMatchObject({ address: 'BLE:fixture', width, duplicate: false })
+  const text: string = job.text
+  const columns = width === 58 ? 30 : 42
+  expect(text.split('\n').every((line) => line.length <= columns)).toBe(true)
+  expect(text.replaceAll('\n', '')).toContain(id)
+  const flat = text.replace(/\s+/g, ' ')
+  for (const value of [
+    'Newsis Ceylon Herbal (Pvt) Ltd.', 'PRE ORDER CONFIRMATION', '(Original)', 'Sync: Pending Sync',
+    'Customer: <script>bad()</script>', 'Sales rep: Training rep', 'Order date: 2027-01-01',
+    'Requested delivery: 2027-01-02', 'N045', 'Qty 2 x LKR 450.00', 'Qty 1 FREE ISSUE', 'Discount: 10%',
+    'Total discount: LKR 90.00', 'Estimated order total: LKR 810.00', 'Notes: Side door only',
+    'Order confirmation only. No invoice issued or payment received for this order.',
+  ]) expect(flat).toContain(value)
+  expect(text).not.toContain('\x1b')
+  expect(text).not.toMatch(/stale|Payment Summary|Balance Amount|SALES INVOICE/)
+  data.queue[0] = { id, status: 'Synced', reference: 'SO-123' }
+  await printPreOrder(data, id, false)
+  const second = native.Native.print.mock.calls[1][0]
+  expect(second.duplicate).toBe(true)
+  expect(second.text).toContain('(Copy)')
+  expect(second.text).toContain('Sales Order: SO-123')
+  expect(second.text.replaceAll('\n', '')).not.toContain(id)
+  expect(second.text).toContain('Sync: Synced')
+  expect(native.Native.invoice).not.toHaveBeenCalled()
+})
+
+it('keeps a failed Bluetooth confirmation marked as a copy on retry', async () => {
+  native.isAndroid = true
+  const { data, id } = preOrderFixture()
+  native.Native.printers.mockResolvedValue({ printers: [{ name: 'CX80B', address: 'fixture' }] })
+  native.Native.print.mockRejectedValueOnce(new Error('Disconnected'))
+  await expect(printPreOrder(data, id, false)).rejects.toThrow('Disconnected')
+  await printPreOrder(data, id, false)
+  expect(native.Native.print.mock.calls.map(([job]) => job.duplicate)).toEqual([false, true])
+})
+
+it('rejects legacy orders, reviews and inaccessible records before printer discovery', async () => {
+  native.isAndroid = true
+  const { data, order, id } = preOrderFixture()
+  order.payload.special = true
+  await expect(printPreOrder(data, id, true)).rejects.toThrow('saved Pre Order')
+  order.payload.special = false
+  order.payload.review = 'cancel_order'
+  await expect(printPreOrder(data, id, false)).rejects.toThrow('saved Pre Order')
+  delete order.payload.review
+  data.state.readOnly = true
+  await expect(printPreOrder(data, id, false)).rejects.toThrow('unavailable')
+  data.state.readOnly = false
+  data.state.customers = []
+  await expect(printPreOrder(data, id, false)).rejects.toThrow('assigned route')
+  expect(native.Native.printers).not.toHaveBeenCalled()
+  expect(native.Native.print).not.toHaveBeenCalled()
 })

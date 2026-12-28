@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { sample } from '../packages/client'
-import { setup, apply, newEvent } from '../packages/engine'
+import { bootstrapSchema, setup, apply, newEvent } from '../packages/engine'
 import { projectedInvoices } from '../packages/confirmation'
 import { receipt } from '../packages/print-layout'
 
@@ -20,37 +20,53 @@ const payload = {
   customerId: 'training-0',
   lines: [{ sku: 'N045', qty: 7, caseSize: 6, price: 45000, taxBps: 0, discountBps: 0 }],
   total: 315000,
-  special: true,
-  reason: 'Agreed packing',
+  special: false,
+  reason: '',
   delivery: '2099-01-01',
 }
 
-it.each([true, false])(
-  'keeps order separate from stock, invoices, cash and credit, special=%s',
-  (special) => {
-    const state = start()
-    state.draft = { customerId: payload.customerId, lines: payload.lines }
-    const order = newEvent(state, 'order', { ...payload, special })
-    const saved = apply(state, order)
-    expect(saved.draft).toBeUndefined()
-    expect(saved.customers).toEqual(state.customers)
-    expect(saved.products).toEqual(state.products)
-    expect(saved.invoices).toEqual([])
-    expect(saved.events).toHaveLength(2)
-    const restored = JSON.parse(JSON.stringify(saved))
-    expect(apply(restored, order)).toBe(restored)
-  },
-)
+it.each([true, false])('keeps order separate from stock, invoices, cash and credit, online=%s', (online) => {
+  const state = start()
+  state.online = online
+  if (state.policy) state.policy.creditSales = false
+  state.draft = { customerId: payload.customerId, lines: payload.lines }
+  const order = newEvent(state, 'order', payload)
+  expect(order.payload.offline).toBe(!online)
+  const saved = apply(state, order)
+  expect(saved.draft).toBeUndefined()
+  expect(saved.customers).toEqual(state.customers)
+  expect(saved.products).toEqual(state.products)
+  expect(saved.invoices).toEqual([])
+  expect(saved.events).toHaveLength(2)
+  const restored = JSON.parse(JSON.stringify(saved))
+  expect(apply(restored, order)).toBe(restored)
+})
 
-it('requires current permission, a reason, allocated UOM, credit and an assigned shop', () => {
+it('preserves an exact historical replay but rejects a new retired order even with stale settings', () => {
+  const state = start()
+  if (!state.policy) throw Error('No training policy')
+  Object.assign(state.policy, { specialOrders: true })
+  const legacy = newEvent(state, 'order', { ...payload, special: true, reason: 'Historical' })
+  expect(() => apply(state, legacy)).toThrow('retired')
+  state.events.push(legacy)
+  const restored = JSON.parse(JSON.stringify(state))
+  expect(apply(restored, legacy)).toBe(restored)
+  expect(() => apply(restored, { ...legacy, payload })).toThrow('collision')
+  const next = apply(restored, newEvent(restored, 'order', payload))
+  expect(next.events[1]).toEqual(legacy)
+  expect(next.events[2].id).not.toBe(legacy.id)
+})
+
+it('requires current permission, valid notes, allocated UOM, credit and an assigned shop', () => {
   const state = start()
   const send = (p: Partial<typeof payload>) => apply(state, newEvent(state, 'order', { ...payload, ...p }))
   expect(() => send({ delivery: '2026-02-31' })).toThrow('date')
-  expect(() => send({ reason: ' ' })).toThrow('special')
+  expect(() => send({ reason: 'a'.repeat(501) })).toThrow('500')
   expect(() => send({ customerId: 'other' })).toThrow('assigned')
   expect(() => send({ lines: [{ ...payload.lines[0], caseSize: 7 }] })).toThrow('price')
   state.customers[0].creditLimit = 1
   expect(apply(state, newEvent(state, 'order', payload)).invoices).toHaveLength(0)
+  if (state.policy) state.policy.creditSales = false
   state.online = false
   expect(() => send({})).toThrow('Credit')
   state.policy = undefined
@@ -100,4 +116,20 @@ it('marks cash projections on a confirmed invoice until the allocation syncs', (
       sale.id,
     ),
   ).toContain('Paid Amount')
+})
+
+it('retains ERP order dates and submission status while retiring old policy flags on download', () => {
+  const data = sample()
+  if (!data.policy) throw Error('Missing sample policy')
+  data.policy.specialOrders = true
+  data.policy.creditSales = false
+  data.policy.defaultTransaction = 'order'
+  const progress = {
+    id: crypto.randomUUID(), kind: 'order' as const, status: 'To Deliver',
+    docstatus: 1 as const, orderDate: '2026-12-28', delivered: 5000, billed: 10000,
+  }
+  data.customers[0].saleReviews = [progress]
+  const parsed = bootstrapSchema.parse(data)
+  expect(parsed.customers[0].saleReviews).toEqual([progress])
+  expect(parsed.policy).toMatchObject({ specialOrders: false, creditSales: false, defaultTransaction: 'order' })
 })
