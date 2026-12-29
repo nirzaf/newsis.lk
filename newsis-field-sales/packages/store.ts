@@ -277,7 +277,7 @@ export class FieldStore {
           (payload as Payloads['checkin']).route === this.data.state.route,
           'Confirm today’s route again.',
         )
-      const transaction = ['sale', 'order', 'payment', 'return', 'transfer'].includes(type)
+      const transaction = ['sale', 'order', 'payment', 'return', 'transfer', 'load'].includes(type)
       const working = await this.workingState(transaction)
       const event = newEvent(working, type, payload)
       if (transaction)

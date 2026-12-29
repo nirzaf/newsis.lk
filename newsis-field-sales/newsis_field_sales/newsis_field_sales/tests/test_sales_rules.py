@@ -667,6 +667,7 @@ class TestApprovedSales(IntegrationTestCase):
         self.assertEqual(frappe.db.get_value("Field Sales Settlement", settlement, "expected"), 0)
 
     def test_cancellation_waits_for_both_deposited_cheque_and_transfer(self):
+        route.approve_training_bank()
         event, invoice = self.send("sale", self.sale(2) | dict(cash=0))
         key, _ = self.send(
             "order",

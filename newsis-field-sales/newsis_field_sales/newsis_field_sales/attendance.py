@@ -204,22 +204,23 @@ def _expire_related(tx, details):
     if tx.kind in ("checkin", "checkout"):
         if frappe.db.exists(SESSION, dict(name=tx.session_id, agent=tx.agent)):
             _delete_photos(SESSION, tx.session_id, tx.kind)
-    elif tx.kind == "visit" and tx.reference:
+    elif (tx.kind == "visit" and tx.reference) or details.get("visitId"):
+        visit_id = details.get("visitId") or tx.reference
         if frappe.db.get_value(
             VISIT,
             dict(
-                name=tx.reference,
+                name=visit_id,
                 agent=tx.agent,
                 workday=tx.session_id,
                 customer=tx.customer,
             ),
             for_update=True,
         ):
-            _delete_photos(VISIT, tx.reference, "visit")
-            _redact_versions(VISIT, tx.reference)
+            _delete_photos(VISIT, visit_id, "visit")
+            _redact_versions(VISIT, visit_id)
             frappe.db.set_value(
                 VISIT,
-                tx.reference,
+                visit_id,
                 dict(lat=0, lng=0, distance=0, exception=0),
             )
     elif tx.kind == "customer" and tx.customer and tx.reference == tx.customer:

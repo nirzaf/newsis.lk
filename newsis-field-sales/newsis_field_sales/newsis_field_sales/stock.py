@@ -1,4 +1,4 @@
-"""Vehicle allocation changes between shifts. No writes to bins or ledgers."""
+"""Vehicle allocations and assigned on-duty depot loads. No writes to bins or ledgers."""
 
 import hashlib
 import json
@@ -118,6 +118,10 @@ def transfer(officer, key, vehicle, direction, quantities):
         items.append(
             dict(item_code=sku, qty=qty, s_warehouse=source, t_warehouse=target)
         )
+    return _post_transfer(settings, officer, key, vehicle, direction, counts, source, target, items)
+
+
+def _post_transfer(settings, officer, key, vehicle, direction, counts, source, target, items):
     doc = submit(
         "Stock Entry",
         company=settings.company,
@@ -266,6 +270,8 @@ def decide(row, approved, reason):
     if not approved:
         return ""
     data = json.loads(row.data)
+    if row.kind == "vehicle_load":
+        return _load(configuration(), row.requester, row.name, data, post=True)
     if row.kind == "stock_discrepancy":
         if data.get("opening"):
             # Acknowledge the variance. A later physical reconciliation needs current balances.
@@ -333,3 +339,54 @@ def decide(row, approved, reason):
         stock_entry_type="Material Transfer",
         items=[dict(item_code=sku, qty=qty, s_warehouse=source, t_warehouse=target)],
     ).name
+
+
+def vehicle_load(ctx, payload, record):
+    """Called only after push locks the assigned device, vehicle and active shift."""
+    from .policy import config
+
+    require(payload.get("destination") == ctx.warehouse, "Use your assigned vehicle")
+    data = dict(
+        source=payload.get("source"), destination=ctx.warehouse,
+        lines=payload.get("lines"), session=record.session_id,
+    )
+    return _load(ctx.settings, ctx.user, record.name, data,
+                 post=config().get("immediateVehicleLoad") is True)
+
+
+def _load(settings, agent, key, data, *, post):
+    from .access import consistent
+    from .approvals import request
+    from .catalog import valid_depot
+
+    source, target = data["source"], data["destination"]
+    assignment = frappe.get_doc("Vehicle Assignment", agent, for_update=True)
+    day = frappe.get_doc("Field Sales Session", data["session"], for_update=True)
+    consistent(
+        assignment.enabled and assignment.warehouse == target
+        and day.agent == agent and day.state == "Open" and day.active_vehicle == target
+        and source == settings.finished and valid_depot(settings),
+        "Depot or assigned vehicle changed. Contact the warehouse.",
+    )
+    check_vehicle(settings, target)
+    lines = data["lines"]
+    require(isinstance(lines, list) and 0 < len(lines) <= 200, "Choose 1 to 200 items")
+    counts = {}
+    for line in lines:
+        require(isinstance(line, dict) and set(line) == {"sku", "qty"})
+        sku = text(line["sku"])
+        require(sku == line["sku"] and sku not in counts, "Duplicate or invalid load item")
+        counts[sku] = integer(line["qty"], 1, 100000)
+    eligible = {p["sku"] for p in catalogue(frappe._dict(settings=settings, warehouse=target))
+                if not p.get("catalogOnly") and not p.get("batch")}
+    consistent(counts.keys() <= eligible, "Load contains an unavailable or unsupported item.")
+    free = inventory(source, True)
+    consistent(
+        all(free.get(sku, 0) >= qty for sku, qty in counts.items()),
+        "Insufficient unreserved depot stock. Ask the warehouse to replenish stock.",
+    )
+    if not post:
+        return request("vehicle_load", target, "On-duty depot load", data, key=key)
+    items = [dict(item_code=sku, qty=qty, s_warehouse=source, t_warehouse=target)
+             for sku, qty in sorted(counts.items())]
+    return _post_transfer(settings, frappe.session.user, key, target, "Load", counts, source, target, items)

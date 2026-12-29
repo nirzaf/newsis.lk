@@ -856,3 +856,71 @@ it('refreshes discount limits and removes a zero-stock web parent without losing
   expect(push).toHaveBeenCalledTimes(2)
   store.stop()
 })
+
+it('V4-12 keeps the exact sale, collection, return and visit across lost acknowledgements and restart', async () => {
+  const { store, start, latest, sale } = await route()
+  const customerId = sale.payload.customerId
+  const payment = await store.dispatch('payment', {
+    customerId, method: 'Cash', amount: 1000, allocations: [{ invoiceId: sale.id, amount: 1000 }],
+  })
+  await store.dispatch('return', {
+    invoiceId: sale.id, sku: 'N045', qty: 1, damaged: true, category: 'Damage', reason: 'Broken seal',
+  })
+  await store.dispatch('visit', {
+    customerId: 'training-1', arrival: payment.createdAt, outcome: 'closed', remark: 'Closed today',
+    latitude: 7, longitude: 80, accuracy: 5,
+  })
+  const events = structuredClone(latest().state.events)
+  const accepted = new Map<string, unknown>()
+  vi.mocked(push).mockImplementation(async (_, event) => {
+    if (!accepted.has(event.id)) {
+      accepted.set(event.id, structuredClone(event))
+      throw new TypeError('Connection lost after server commit')
+    }
+    expect(event).toEqual(accepted.get(event.id))
+    return { reference: 'ERP-' + event.id }
+  })
+  let current = store
+  for (let i = 0; i < events.length; i++) {
+    await current.sync(true)
+    expect(latest().queue[i]).toMatchObject({ id: events[i].id, status: 'Pending' })
+    current.stop()
+    current = start()
+    await current.initialize()
+  }
+  await current.sync(true)
+  expect([...accepted.keys()]).toEqual(events.map((e) => e.id))
+  expect(latest().queue.map((q) => q.status)).toEqual(events.map(() => 'Synced'))
+  expect(latest().state.invoices.filter((inv) => inv.id === sale.id)).toHaveLength(1)
+  expect(push).toHaveBeenCalledTimes(events.length * 2)
+  current.stop()
+})
+
+it('holds multi-item depot loads offline, restores the UUID and syncs once after reconnect', async () => {
+  const { store, start, latest } = await route()
+  const payload = {
+    source: 'Training depot', destination: latest().state.warehouse,
+    lines: [{ sku: 'N045', qty: 3 }, { sku: 'N066', qty: 2 }],
+  }
+  Object.assign(navigator, { onLine: false })
+  const before = structuredClone(latest().state.products)
+  const load = await store.dispatch('load', payload)
+  expect(latest().state.products).toEqual(before)
+  expect(latest().state.policy?.depot?.available).toMatchObject({ N045: 27, N066: 18 })
+  await expect(store.dispatch('load', { ...payload, lines: [{ sku: 'N045', qty: 28 }] })).rejects.toThrow(/Insufficient depot stock/)
+  await expect(store.dispatch('load', { ...payload, destination: 'other' })).rejects.toThrow(/assigned vehicle/)
+  await expect(store.dispatch('load', { ...payload, lines: [...payload.lines, ...payload.lines] })).rejects.toThrow(/distinct/)
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  expect(latest().queue.at(-1)).toMatchObject({ id: load.id, status: 'Pending' })
+  await restored.sync()
+  expect(push).not.toHaveBeenCalled()
+  Object.assign(navigator, { onLine: true })
+  vi.mocked(push).mockImplementation(async (_, event) => ({ reference: event.id }))
+  await restored.sync()
+  await restored.sync()
+  expect(vi.mocked(push).mock.calls.filter(([, event]) => event.id === load.id)).toHaveLength(1)
+  expect(latest().queue.at(-1)).toMatchObject({ status: 'Synced', reference: load.id })
+  restored.stop()
+})

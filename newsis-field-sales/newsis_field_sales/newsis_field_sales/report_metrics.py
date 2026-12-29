@@ -62,6 +62,9 @@ def _stop_links(stops, bills):
         if i == len(stops) or stops[i].outcome != "sale":
             continue
         stop = stops[i]
+        # Automatic visits have exact transaction identities even after late sync.
+        if getattr(stop, "automatic", False):
+            continue
         if i + 1 < len(stops) and (
             departures[i] == departures[i + 1]
             or datetime.fromisoformat(stops[i + 1].arrival) <= issued

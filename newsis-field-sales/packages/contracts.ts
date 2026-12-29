@@ -99,6 +99,7 @@ type AttendanceEvidence = Omit<Evidence, 'photo'> & {
   qrProof?: { scannedAt: string; digest: string }
 }
 export interface Payloads {
+  load: { source: string; destination: string; lines: { sku: string; qty: number }[] }
   transfer: { sku: string; qty: number; destination: string; reason: string }
   checkin: AttendanceEvidence & { route?: string; stock: Record<string, number> }
   checkout: AttendanceEvidence & { stock: Record<string, number>; cash: number; remark: string }
@@ -123,10 +124,11 @@ export interface Payloads {
         reason: string
         changes?: Partial<Record<'name' | 'contactName' | 'phone' | 'address' | 'district' | 'town' | 'email' | 'mobile', string>>
       }
-  visit: Omit<Evidence, 'photo'> & {
+  visit: Partial<Evidence> & {
+    followUp?: string
     photo?: string
     sequenceReason?: string
-    reasonCode?: 'owner_away' | 'no_demand' | 'debt' | 'other'
+    reasonCode?: 'competitor_stock' | 'owner_away' | 'no_demand' | 'debt' | 'other'
     customerId: string
     outcome:
       | 'sale'
@@ -193,6 +195,9 @@ export interface Payloads {
     invoiceId: string
     customerId?: string
     category?: 'Damage' | 'Expiry' | 'Incorrect item' | 'Excess supply' | 'Manufacturing defect' | 'Other'
+      | 'Leaking / packaging defect' | 'Near expiry' | 'Customer complaint / quality issue' | 'Unsold stock'
+    warehouse?: string
+    additionalItems?: { sku: string; qty: number; freeIssue?: boolean }[]
     condition?: 'Good' | 'Damaged' | 'Expired'
     resolution?: 'credit' | 'refund' | 'replacement'
     sku: string
@@ -211,6 +216,7 @@ export type FieldEvent = {
     route?: string
     sessionId: string
     createdAt: string
+    stopId?: string
     previousBalance?: number
     location?: Omit<Evidence, 'photo'>
     type: K

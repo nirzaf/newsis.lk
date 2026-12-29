@@ -29,6 +29,9 @@ import './business.css'
 
 type Settings = {
   version: number
+  bankMaster?: string[]
+  suggestedBanks?: string[]
+  canCreateBank?: boolean
   values: Record<string, unknown>
   roles: Record<string, string[]>
   history: {
@@ -56,7 +59,7 @@ const tabs = (
     [
       Package,
       'Stock & pricing',
-      'negativeStock discountLimits freeLimits',
+      'negativeStock immediateVehicleLoad discountLimits freeLimits',
       'Verify opening stock. Closing counts are optional. ERPNext retains serial, batch and ledger controls.',
     ],
     [
@@ -68,7 +71,7 @@ const tabs = (
     [
       Wallet,
       'Payments & cheques',
-      'creditSales checkoutMethods splitPayments advances chequeDays chequeReminderDays',
+      'creditSales checkoutMethods splitPayments advances chequeDays chequeReminderDays chequeBanks',
       'When credit sales are off, Sales Invoices must be paid in full. Pre Orders never collect payment. Cash is available. Bank and cheque evidence require finance verification. Cards are disabled.',
     ],
     [
@@ -120,6 +123,7 @@ const labels: Record<string, string> = {
   creditSales: 'Allow Credit Sales',
   specialOrders: 'Special Orders (legacy)',
   special_order: 'Legacy Special Order',
+  immediateVehicleLoad: 'Post depot loads immediately without warehouse approval',
   negativeStock: 'Allow negative vehicle stock',
   allowUnlinkedReturns: 'Allow returns without an invoice after approval',
   allowReturnRefunds: 'Allow refunds for returned goods',
@@ -135,6 +139,7 @@ const labels: Record<string, string> = {
   approvalRoles: 'Approval roles',
   retentionDays: 'Evidence retention (days)',
   creditDays: 'Credit period (days)',
+  chequeBanks: 'Approved cheque banks',
   chequeDays: 'Post-date limit (days, maximum 120)',
   chequeReminderDays: 'Deposit reminder (days before)',
   paperWidth: 'Paper width (mm)',
@@ -407,6 +412,36 @@ function SettingControl({
         problem={problem}
       />
     )
+  if (k === 'chequeBanks') {
+    const active = value as string[]
+    const master = data.bankMaster ?? []
+    const suggestions = data.suggestedBanks ?? []
+    return (
+      <fieldset className="biz-methods">
+        <legend>{title(k)}</legend>
+        <p>Only select banks confirmed by Accounts. Changes reach devices on master data refresh.
+          Clear all to disable cheque collection.</p>
+        {suggestions.length > 0 && !data.canCreateBank && (
+          <p>New banks require ERPNext Bank create permission.</p>
+        )}
+        {[...new Set([...master, ...suggestions, ...active])].map((bank) => {
+          const missing = !master.includes(bank)
+          const suggested = suggestions.includes(bank)
+          return (
+            <label key={bank}>
+              <input
+                type="checkbox"
+                checked={active.includes(bank)}
+                disabled={missing && !active.includes(bank) && (!suggested || !data.canCreateBank)}
+                onChange={(e) => change(e.target.checked ? [...active, bank] : active.filter((b) => b !== bank))}
+              />
+              {bank}{missing && (suggested ? ' (new bank)' : ' (missing, remove before saving)')}
+            </label>
+          )
+        })}
+      </fieldset>
+    )
+  }
   if (k === 'checkoutMethods' || k === 'outcomes') {
     const choices = k === 'checkoutMethods' ? ['Bank', 'Cheque'] : ['stock_available', 'non_usable']
     const active = value as string[]
@@ -535,6 +570,9 @@ function Editor({
 
   const review = useRef<HTMLDialogElement>(null)
   const { changes, errors, dirty } = reviewDraft(data.values, draft)
+  const createBanks = ((changes.chequeBanks ?? []) as string[]).filter(
+    (name) => !data.bankMaster?.includes(name),
+  )
   const count = dirty.length
   useEffect(() => {
     if (!count) return
@@ -553,7 +591,9 @@ function Editor({
   }
   const save = useMutation({
     mutationFn: () =>
-      rpc<{ version: number }>('save_business_settings', session, { version: data.version, changes, reason }),
+      rpc<{ version: number }>('save_business_settings', session, {
+        version: data.version, changes, reason, ...(createBanks.length ? { createBanks } : {}),
+      }),
     onError: () => refresh(),
     onSuccess: async () => {
       await refresh()
@@ -653,6 +693,12 @@ function Editor({
               )}
             />
           </div>
+          {createBanks.length > 0 && (
+            <p role="alert">
+              Publishing will create ERPNext Bank records for {createBanks.join(', ')}.
+              No bank accounts will be created.
+            </p>
+          )}
           <strong>Reason for changing policy</strong>
           <p>{reason}</p>
           {stale && <p role="alert">A newer version is available. Go back to review it.</p>}

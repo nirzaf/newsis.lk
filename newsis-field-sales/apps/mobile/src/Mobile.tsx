@@ -43,6 +43,7 @@ import {
 	Register,
 	Visit,
 } from "./Route";
+import { VehicleLoad } from "./Capture";
 import { Catalog, History, Receipt, ReturnPage } from "./Billing";
 import { Review, Orders } from "./Orders";
 import { Reports } from "./Reports";
@@ -66,6 +67,7 @@ const kinds: Record<Kind, string> = {
 	order: "Pre Order",
 	payment: "Collection",
 	return: "Return",
+	load: "Depot load",
 	transfer: "Vehicle transfer",
 };
 type View = { name: Page; id?: string; fresh?: boolean };
@@ -551,6 +553,7 @@ function Screen({ view }: { view: View }) {
 		case "Stock":
 			return (
 				<>
+					<VehicleLoad />
 					<TransferRequest />
 					<Catalog selling={false} />
 				</>

@@ -1,8 +1,12 @@
+import json
 import math
+from datetime import date
+
 import frappe
 from .access import (
     customer_id,
     gps,
+    identity,
     insert,
     integer,
     money,
@@ -462,7 +466,7 @@ def _visit_sales(ctx, record, shop):
             kind=["in", ["sale", "visit"]],
             state="Synced",
         ),
-        fields=["name", "occurred", "kind", "source_route"],
+        fields=["name", "occurred", "kind", "source_route", "details"],
     )
     previous = None
     sales = []
@@ -475,12 +479,59 @@ def _visit_sales(ctx, record, shop):
         if event.kind == "visit":
             if previous is None or when > previous:
                 previous = when
-        else:
+        elif not json.loads(event.details or "{}").get("visitId"):
             sales.append((when, event.name))
     return sorted(key for when, key in sales if previous is None or when > previous)
 
 
-def visit(ctx, p, record):
+def _stop(ctx, record, customer, stop_id):
+    """The locked session and the first synced transaction own this stop."""
+    anchor = frappe.db.get_value(
+        "Mobile Sync Transaction",
+        dict(name=identity(stop_id), agent=ctx.user, device=ctx.device,
+             warehouse=ctx.warehouse, session_id=record.session_id,
+             source_route=record.source_route, customer=customer, state="Synced",
+             kind=["in", ["sale", "order", "payment"]]),
+        ["details"], as_dict=True, for_update=True,
+    )
+    require(anchor, "Visit transaction is unavailable")
+    details = json.loads(anchor.details)
+    require(details.get("stopId") == stop_id and details.get("visitId"))
+    doc = frappe.get_doc("Customer Visit", details["visitId"], for_update=True)
+    require(doc.agent == ctx.user and doc.customer == customer and doc.workday == record.session_id)
+    seconds = (timestamp(record.occurred) - timestamp(doc.departure)).total_seconds()
+    require(0 <= seconds <= 3600, "Visit time is outside the current stop")
+    return doc
+
+
+def automatic_visit(ctx, record, payload, stop_id, point):
+    # Keep the finance document as the sync reference. The visit and its link
+    # commit in the same transaction and are skipped on exact digest replay.
+    outcome = "collection" if record.kind == "payment" else "sale"
+    if stop_id == record.name:
+        doc = insert(
+            "Customer Visit", agent=ctx.user, customer=record.customer,
+            workday=record.session_id, arrival=record.occurred, departure=record.occurred,
+            outcome=outcome, lat=point["latitude"], lng=point["longitude"],
+        )
+    else:
+        doc = _stop(ctx, record, record.customer, stop_id)
+        doc.departure = record.occurred
+        if outcome == "sale":
+            doc.outcome = outcome
+        doc.save(ignore_permissions=True)
+    details = json.loads(record.details or "{}")
+    details.update(stopId=stop_id, visitId=doc.name)
+    methods = [line["method"] for line in payload.get("payments") or []]
+    if record.kind == "sale" and payload.get("cash"):
+        methods.insert(0, "Cash")
+    if record.kind == "payment" and not methods:
+        methods.append(payload["method"])
+    details["visitMethods"] = methods
+    record.details = frappe.as_json(details)
+
+
+def visit(ctx, p, record, stop_id=None):
     from .policy import choices
     from .tour import route_permissions, verify_sequence
 
@@ -500,6 +551,7 @@ def visit(ctx, p, record):
             "displays",
             "sequenceReason",
             "reasonCode",
+            "followUp",
         },
         "Unsupported visit fields",
     )
@@ -514,9 +566,14 @@ def visit(ctx, p, record):
         ):
             raise
         shop, outside = key, True
-    if not outside:
+    existing = None
+    if stop_id:
+        require(not outside and p.get("outcome") in ("sale", "collection"))
+        existing = _stop(ctx, record, shop, stop_id)
+    elif not outside:
         verify_sequence(ctx, record, p, shop)
-    lat, lng = gps(p)
+    located = bool({"latitude", "longitude", "accuracy"}.intersection(p))
+    lat, lng = gps(p) if located else (0, 0)
     start = timestamp(p.get("arrival"))
     require(start <= timestamp(record.occurred))
     outcome = text(p.get("outcome"))
@@ -528,16 +585,25 @@ def visit(ctx, p, record):
         )
     require(isinstance(p.get("remark", ""), str))
     remark = text(p.get("remark"), 500, True)
-    if outcome not in ("sale", "collection", "return"):
+    if p.get("competitor") or p.get("reasonCode") in ("debt", "no_demand"):
         require(remark, "Explain this visit outcome")
     if "reasonCode" in p:
         require(
             outcome == "no_sale"
-            and p["reasonCode"] in ("owner_away", "debt", "no_demand", "other")
+            and p["reasonCode"] in ("competitor_stock", "owner_away", "debt", "no_demand", "other")
         )
         outcome = p["reasonCode"]
     extra = _visit_observations(p)
-    if outcome == "sale":
+    if "followUp" in p:
+        follow = text(p["followUp"], 10)
+        try:
+            require(date.fromisoformat(follow).isoformat() == follow)
+        except ValueError:
+            require(False, "Check the follow-up date")
+        extra["followUp"] = follow
+    if existing:
+        extra["stopId"] = stop_id
+    elif outcome == "sale":
         extra["saleEvents"] = _visit_sales(ctx, record, shop)
     if "sequenceReason" in p:
         extra["sequenceReason"] = text(p["sequenceReason"], 500)
@@ -550,7 +616,7 @@ def visit(ctx, p, record):
         as_dict=True,
     )
     dist = 0
-    if stop and (stop.lat or stop.lng):
+    if located and stop and (stop.lat or stop.lng):
         dlat, dlon = math.radians(lat - stop.lat), math.radians(lng - stop.lng)
         h = (
             math.sin(dlat / 2) ** 2
@@ -559,8 +625,7 @@ def visit(ctx, p, record):
             * math.sin(dlon / 2) ** 2
         )
         dist = round(12742000 * math.asin(min(1, math.sqrt(h))))
-    doc = insert(
-        "Customer Visit",
+    fields = dict(
         agent=ctx.user,
         customer=shop,
         workday=record.session_id,
@@ -573,10 +638,19 @@ def visit(ctx, p, record):
         exception=int(dist > ctx.settings.tolerance),
         remark=remark,
     )
+    if existing:
+        doc = existing
+        doc.departure = record.occurred
+        doc.remark = remark
+        if located:
+            doc.update({k: fields[k] for k in ("lat", "lng", "distance", "exception")})
+        doc.save(ignore_permissions=True)
+    else:
+        doc = insert("Customer Visit", **fields)
     if "photo" in p:
         photo(p["photo"], doc, "visit")
     record.customer = shop
-    record.details = frappe.as_json(
-        dict(latitude=lat, longitude=lng, accuracy=p["accuracy"], **extra)
-    )
+    if located:
+        extra.update(latitude=lat, longitude=lng, accuracy=p["accuracy"])
+    record.details = frappe.as_json(extra)
     return doc.name

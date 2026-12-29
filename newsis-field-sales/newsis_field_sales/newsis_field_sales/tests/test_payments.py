@@ -19,6 +19,7 @@ class TestPayments(TestCase):
         )
         self.options = dict(
             splitPayments=True,
+            chequeBanks=["Example Bank"],
             checkoutMethods=["Bank", "Cheque", "Card"],
             cardMode="Terminal",
         )
@@ -77,6 +78,20 @@ class TestPayments(TestCase):
             checkout=True,
             occurred=self.record.occurred,
         )
+
+    def test_cheque_approval_is_separate_from_transfer_and_checks_legacy(self):
+        self.options["chequeBanks"] = []
+        self.assertRaises(frappe.ValidationError, self.prepare, self.cheque)
+        legacy = self.cheque.copy()
+        legacy["bank"] = legacy.pop("bankId")
+        self.assertRaises(frappe.ValidationError, payments.prepare, self.ctx.settings, legacy)
+        self.assertEqual(self.prepare(self.bank)[0][2]["bank"], "Example Bank")
+        self.options["chequeBanks"] = ["Example Bank", "Removed Bank"]
+        self.assertEqual(
+            policy.approved_cheque_banks(self.options, ["Other", "Example Bank"]),
+            ["Example Bank"],
+        )
+        self.assertEqual(self.prepare(self.cheque)[0][2]["cheque_no"], "A31")
 
     def test_closed_until_explicit_approval(self):
         self.assertRaises(frappe.ValidationError, self.prepare, self.card)

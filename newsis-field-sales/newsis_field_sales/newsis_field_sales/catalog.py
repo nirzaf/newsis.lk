@@ -686,3 +686,41 @@ def download(ctx, full=False, read_only=False):
         products=products,
         invoices=[] if read_only else history(ctx, [r["id"] for r in directory], full),
     )
+
+
+def valid_depot(settings):
+    depot = settings.finished
+    return bool(
+        depot and depot not in (settings.damaged, settings.vehicle_one, settings.vehicle_two)
+        and frappe.db.exists(
+            "Warehouse", dict(name=depot, company=settings.company, disabled=0, is_group=0)
+        )
+    )
+
+
+def load_depot(ctx, products):
+    import json
+
+    if not valid_depot(ctx.settings):
+        return None
+    source = ctx.settings.finished
+    free = inventory(source)
+    # Preserve the rep's local holds across a refresh until the warehouse decides.
+    for raw in frappe.get_all(
+        "Field Approval",
+        filters=dict(kind="vehicle_load", requester=ctx.user, state="Pending", subject=ctx.warehouse),
+        pluck="data",
+    ):
+        data = json.loads(raw)
+        if data["source"] == source:
+            for line in data["lines"]:
+                sku = line["sku"]
+                free[sku] = free.get(sku, 0) - line["qty"]
+    return dict(
+        source=source,
+        immediate=config().get("immediateVehicleLoad") is True,
+        available={
+            p["sku"]: max(0, free.get(p["sku"], 0))
+            for p in products if not p.get("catalogOnly") and not p.get("batch")
+        },
+    )

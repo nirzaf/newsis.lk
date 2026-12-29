@@ -24,6 +24,7 @@ from ..customer_scope import field_only, require_field_customer, route_stops
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
 from .. import catalog, operations, finance, notifications, policy, reporting, tour
 
+from ..stock import vehicle_load
 from ..stock import request_transfer as request_transfer
 from ..settings import (
     business_settings as business_settings,
@@ -43,6 +44,7 @@ from ..recovery import (
     backup_pending as backup_pending,
     restore_pending as restore_pending,
 )
+from ..supervisor_reports import supervisor_reports as supervisor_reports
 from ..reporting import (
     management_reports as management_reports,
     export_reports as export_reports,
@@ -51,6 +53,7 @@ from ..sales_approval import sales_exposure as sales_exposure
 from ..field_requests import outlet_identity as outlet_identity
 
 HANDLERS = {
+    "load": vehicle_load,
     "transfer": operations.vehicle_transfer,
     "checkin": operations.checkin,
     "checkout": operations.checkout,
@@ -175,6 +178,9 @@ def bootstrap(
 
         payments.enrich(ctx, result)
         result["policy"] = policy.options(ctx)
+        depot = catalog.load_depot(ctx, result["products"])
+        if depot:
+            result["policy"]["depot"] = depot
         result["policy"].update(
             returns.snapshot(ctx, [c["id"] for c in result["customers"]])
         )
@@ -252,7 +258,7 @@ def _apply_event(ctx, event, key, session_id, kind):
     if kind in ("checkin", "checkout"):
         consistent(payload.get("photo"), "Attendance requires a selfie")
     point = None
-    if kind in ("sale", "return", "payment", "order", "transfer"):
+    if kind in ("sale", "return", "payment", "order", "transfer", "load"):
         from ..access import gps
 
         point = event.get("location")
@@ -299,6 +305,8 @@ def _apply_event(ctx, event, key, session_id, kind):
             "delivery",
         )
     }
+    if kind == "load":
+        details.update(source=payload.get("source"), destination=payload.get("destination"))
     record = insert(
         "Mobile Sync Transaction",
         event_id=key,
@@ -318,7 +326,13 @@ def _apply_event(ctx, event, key, session_id, kind):
         tour.activate_route(ctx, day, source_route)
     elif kind not in ("checkin", "checkout"):
         operations.active_session(ctx, record)
-    record.reference = HANDLERS[kind](ctx, payload, record)
+    stop_id = event.get("stopId")
+    if kind == "visit" and stop_id:
+        record.reference = operations.visit(ctx, payload, record, stop_id)
+    else:
+        record.reference = HANDLERS[kind](ctx, payload, record)
+    if stop_id and (kind in ("sale", "payment") or (kind == "order" and "review" not in payload)):
+        operations.automatic_visit(ctx, record, payload, stop_id, point)
     if point is not None:
         details = json.loads(record.details or "{}")
         details.update(latitude=lat, longitude=lng, accuracy=point["accuracy"])

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { lastChequeDate, type Method, type PaymentLine } from '../../../packages/payments'
+import { lastChequeDate, paymentBanks, type Method, type PaymentLine } from '../../../packages/payments'
 import { Amount, cents, money, useDesk } from './desk'
 import { Photo } from './Capture'
 
@@ -15,10 +15,20 @@ type Draft = {
   backPhoto?: string
 }
 
-function BankPicker({ bank, select }: { bank?: string; select: (bank: string) => void }) {
+function searchKey(value: string) {
+  return value.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '')
+}
+
+function BankPicker({ bank, method, select }: { bank?: string; method: Method; select: (bank: string) => void }) {
   const [query, setQuery] = useState('')
-  const banks = useDesk().state.policy?.banks ?? []
-  const matches = banks.filter((name) => name.toLowerCase().includes(query.trim().toLowerCase()))
+  const banks = paymentBanks(useDesk().state.policy, method)
+  const term = searchKey(query)
+  const matches = banks.filter((name) => {
+    const initials = name.split(/\s+/).map((word) => word[0]).join('')
+    return searchKey(name).includes(term) || searchKey(initials).startsWith(term)
+  })
+  if (!banks.length && method === 'Cheque')
+    return <p role="alert">No approved cheque banks. Refresh master data or contact accounts.</p>
   if (!banks.length) return <p role="alert">No banks downloaded. Refresh master data before collecting.</p>
   if (bank && banks.includes(bank))
     return (
@@ -62,7 +72,7 @@ function Evidence({ line, patch }: { line: Draft; patch: (change: Partial<Draft>
   const cheque = line.method === 'Cheque'
   return (
     <>
-      <BankPicker bank={line.bankId} select={(bankId) => patch({ bankId, photo: '', backPhoto: '' })} />
+      <BankPicker method={line.method} bank={line.bankId} select={(bankId) => patch({ bankId, photo: '', backPhoto: '' })} />
       {cheque ? (
         <>
           <label>
@@ -165,7 +175,7 @@ export function usePayments(total: number, checkout: boolean) {
     checkout && !total
       ? []
       : drafts.map((d) =>
-          paymentLine(d, adjustable ? (cents(d.value) ?? 0) : total, policy?.banks ?? [], needs),
+          paymentLine(d, adjustable ? (cents(d.value) ?? 0) : total, paymentBanks(policy, d.method), needs),
         )
   if (
     lines.some(

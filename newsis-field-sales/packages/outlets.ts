@@ -1,24 +1,26 @@
+import { visits } from './visits'
 import type { Customer, Payloads, State } from './contracts'
 
 export type Registration = Extract<Payloads['customer'], { photo: string }>
 export const unsuccessful = {
+  competitor_stock: 'No purchase – competitor product available',
   closed: 'Shop closed',
   owner_away: 'Owner unavailable',
   no_demand: 'No demand',
   debt: 'Outstanding debt',
-  stock_available: 'Sufficient NEWSIS stock',
+  stock_available: 'Product available / no order',
   non_usable: 'Outlet unsuitable for sales',
-  other: 'Other',
+  other: 'Other / follow-up required',
 }
 export const visitOptions = {
-  sale: 'Successful sale',
-  collection: 'Collection only',
+  sale: 'Sale completed',
+  collection: 'Payment collected – no sale',
   return: 'Return only',
   ...unsuccessful,
 }
 export type VisitOption = keyof typeof visitOptions
 export function visitCode(key: VisitOption): Pick<Payloads['visit'], 'outcome' | 'reasonCode'> {
-  if (key === 'owner_away' || key === 'no_demand' || key === 'debt' || key === 'other')
+  if (key === 'competitor_stock' || key === 'owner_away' || key === 'no_demand' || key === 'debt' || key === 'other')
     return { outcome: 'no_sale', reasonCode: key }
   return { outcome: key }
 }
@@ -63,7 +65,7 @@ export function duplicateOutlet(
 
 export function nextStop(state: State) {
   const visited = new Set(
-    state.events.flatMap((e) =>
+    visits(state.events).flatMap((e) =>
       e.type === 'visit' && e.sessionId === state.sessionId ? [e.payload.customerId] : [],
     ),
   )

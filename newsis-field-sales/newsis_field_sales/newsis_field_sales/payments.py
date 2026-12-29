@@ -24,7 +24,7 @@ from .access import (
 )
 from .customer_scope import field_only, require_field_customer
 from .install import ACCOUNTS, MANAGER
-from .policy import choices, config
+from .policy import approved_cheque_banks, choices, config
 
 PENDING = ("Received", "Pending deposit", "Deposited")
 COLOMBO = ZoneInfo("Asia/Colombo")
@@ -145,12 +145,12 @@ def _details(settings, line, legacy, occurred):
             require(fields == {"bankId", "photo", "referenceNo"})
             details["cheque_no"] = _bank_reference(settings, bank, line["referenceNo"])
         return details
-    if not legacy or frappe.db.exists("Bank", {}):
-        require(
-            frappe.db.get_value("Bank", {"name": bank}, "name", for_update=True)
-            == bank,
-            "Choose a bank from the current master list",
-        )
+    # Legacy payloads must not bypass revocation by using bank instead of bankId.
+    require(
+        approved_cheque_banks(config(), [bank])
+        and frappe.db.get_value("Bank", {"name": bank}, "name", for_update=True) == bank,
+        "Cheque bank no longer approved. Refresh master data and contact accounts.",
+    )
     if not legacy:
         require(
             fields

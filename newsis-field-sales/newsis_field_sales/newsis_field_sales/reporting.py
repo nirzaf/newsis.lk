@@ -163,43 +163,72 @@ def _event_period(column, start, end):
 def _visit_sessions(scoped, start, end):
     tx = frappe.qb.DocType("Mobile Sync Transaction")
     return scoped.where(
-        (tx.kind == "visit") & _event_period(tx.occurred, start, end)
+        tx.kind.isin(["visit", "sale", "order", "payment"]) & _event_period(tx.occurred, start, end)
     ).select(tx.session_id)
 
 
 def _visits(scoped, start, end):
     tx = frappe.qb.DocType("Mobile Sync Transaction")
     shift = frappe.qb.DocType("Field Sales Session")
-    visit = frappe.qb.DocType("Customer Visit")
-    # Keep every stop on a relevant shift for matching, even across midnight.
-    # The visit counts and management detail rows are filtered after matching.
     sessions = _visit_sessions(scoped, start, end)
     rows = (
-        scoped.join(visit)
-        .on(
-            (visit.name == tx.reference)
-            & (visit.agent == tx.agent)
-            & (visit.workday == shift.name)
-            & (visit.customer == tx.customer)
-        )
-        .where((tx.kind == "visit") & tx.session_id.isin(sessions))
+        scoped.where(tx.kind.isin(["visit", "sale", "order", "payment"]) & tx.session_id.isin(sessions))
         .select(
-            visit.name,
-            visit.arrival,
-            tx.agent,
-            tx.session_id,
-            tx.customer,
-            tx.occurred,
-            tx.creation.as_("synced_at"),
-            tx.details,
+            tx.name.as_("event_id"), tx.kind, tx.reference, tx.amount,
+            tx.agent, tx.session_id, tx.customer, tx.occurred,
+            tx.creation.as_("synced_at"), tx.details,
             _event_route(tx, shift).as_("route"),
-            visit.outcome,
         )
+        .orderby(tx.creation, tx.name)
         .run(as_dict=True)
     )
+    # Resolve only references from the scoped ledger, including child receipts.
+    links = {}
+    groups = defaultdict(list)
     for row in rows:
-        row.sale_events = json.loads(row.pop("details") or "{}").get("saleEvents")
-    return list({r.name: r for r in rows}.values())
+        details = json.loads(row.pop("details") or "{}")
+        key = row.reference if row.kind == "visit" else details.get("visitId")
+        if key:
+            links[row.event_id] = key
+        elif not details.get("parent"):
+            continue
+        groups[key or details["parent"]].append((row, details))
+    if not links:
+        return []
+    docs = frappe.get_all(
+        "Customer Visit", filters={"name": ["in", list(set(links.values()))]},
+        fields=["name", "agent", "customer", "workday", "arrival", "departure", "outcome"],
+    )
+    result = []
+    for doc in docs:
+        entries = groups[doc.name]
+        entries += [child for row, _ in list(entries) for child in groups.get(row.event_id, [])]
+        entries = [(r, data) for r, data in entries if
+                   (r.agent, r.customer, r.session_id) == (doc.agent, doc.customer, doc.workday)]
+        if not entries:
+            continue
+        first = entries[0][0]
+        doc.update(dict(session_id=doc.workday, route=first.route, occurred=doc.departure,
+                        synced_at=first.synced_at, sale_events=None, references=[], methods=[],
+                        follow_up="", sale_cents=0, automatic=False))
+        for row, data in entries:
+            if row.route != first.route:
+                continue
+            if row.kind == "visit":
+                doc.follow_up = data.get("followUp", "")
+                if not doc.automatic:
+                    doc.sale_events = data.get("saleEvents")
+                continue
+            doc.automatic = True
+            if doc.sale_events is None:
+                doc.sale_events = []
+            if row.kind == "sale":
+                doc.sale_events.append(row.event_id)
+                doc.sale_cents += cents(row.amount)
+            doc.references.append(row.reference)
+            doc.methods.extend(data.get("visitMethods", []))
+        result.append(doc)
+    return result
 
 
 def _add_replacements(bills, company):
@@ -596,7 +625,7 @@ def _tables(start, end):
     returns = table("Returns", "Date|Representative|Route|Credit note|Net LKR")
     attendance = table("Attendance", "Colombo date|Time|Representative|Route|Duty")
     stock = table("Stock now", "Vehicle|SKU|Actual units")
-    stops = table("Visits", "Date|Representative|Route|Customer|Outcome")
+    stops = table("Visits", "Date|Representative|Route|Customer|Outcome|References|Invoice LKR|Payment methods|Follow-up")
     performance = table(
         "Monthly targets",
         "Month|Representative|Scope|Sales LKR|Target LKR|Sales %|Collected LKR|Goal LKR|Collection %",
@@ -754,6 +783,10 @@ def _tables(start, end):
                     visit.route,
                     visit.customer,
                     visit.outcome,
+                    ", ".join(visit.references),
+                    _lkr(visit.sale_cents),
+                    ", ".join(visit.methods),
+                    visit.follow_up,
                 ]
             )
     shift = frappe.qb.DocType("Field Sales Session")

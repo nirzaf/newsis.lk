@@ -23,6 +23,68 @@ class TestPaymentFlow(IntegrationTestCase):
     sale = test_route.TestRoute.sale
     rejected = test_route.TestRoute.rejected
 
+    def test_create_suggested_cheque_bank_only_on_confirmed_publication(self):
+        from newsis_field_sales import settings
+
+        frappe.set_user("Administrator")
+        insert("Bank", bank_name="People's Bank")
+        accounts = frappe.db.count("Bank Account")
+        frappe.set_user(pilot.MANAGER_USER)
+        data = settings.business_settings()
+        self.assertNotIn("People’s Bank", data["suggestedBanks"])
+        self.assertFalse(data["canCreateBank"])
+        version = data["version"]
+        name = "Sampath Bank PLC"
+        self.assertIn(name, data["suggestedBanks"])
+        save = settings.save_business_settings
+        changes = {"chequeBanks": [name]}
+        self.assertRaises(frappe.PermissionError, save, version, changes, "Denied", [name])
+        frappe.set_user("Administrator")
+        self.assertRaises(frappe.ValidationError, save, version, changes, "No confirmation")
+        for invalid in ("People’s Bank", "SAMPATH BANK PLC", "LankaPay"):
+            self.assertRaises(
+                frappe.ValidationError, save, version,
+                {"chequeBanks": [invalid]}, "Invalid suggestion", [invalid],
+            )
+        self.assertFalse(frappe.db.exists("Bank", name))
+        save(version, changes, "Confirmed by accounts", [name])
+        self.assertEqual(frappe.db.count("Bank", {"bank_name": name}), 1)
+        self.assertEqual(frappe.db.count("Bank Account"), accounts)
+        self.assertRaises(frappe.ValidationError, save, version, changes, "Stale", [name])
+        frappe.set_user(pilot.REP_USER)
+        self.assertEqual(v1.bootstrap(self.device, pricingVersion="2")["policy"]["chequeBanks"], [name])
+
+    def test_cheque_bank_master_publication_and_refresh(self):
+        from newsis_field_sales import settings
+
+        self.assertRaises(frappe.PermissionError, settings.business_settings)
+        self.assertRaises(
+            frappe.PermissionError, settings.save_business_settings, 0, {"chequeBanks": []}, "Denied"
+        )
+        test_route.approve_training_bank()
+        frappe.set_user("Administrator")
+        second = insert("Bank", bank_name="Second test bank").name
+        frappe.set_user(pilot.MANAGER_USER)
+        data = settings.business_settings()
+        self.assertIn(second, data["bankMaster"])
+        version = data["version"]
+        for invalid in (["Unknown test institution"], [second, second]):
+            self.assertRaises(
+                frappe.ValidationError, settings.save_business_settings,
+                version, {"chequeBanks": invalid}, "Invalid list",
+            )
+        for approved in (["Training Bank"], ["Training Bank", second], []):
+            if approved != ["Training Bank"]:
+                frappe.set_user(pilot.MANAGER_USER)
+                version = settings.save_business_settings(
+                    version, {"chequeBanks": approved}, "Update approved banks"
+                )["version"]
+            frappe.set_user(pilot.REP_USER)
+            policy = v1.bootstrap(self.device, pricingVersion="2")["policy"]
+            self.assertCountEqual(policy["chequeBanks"], approved)
+            self.assertIn(second, policy["banks"])
+            self.assertEqual("Cheque" in policy["checkoutMethods"], bool(approved))
+
     def test_split_sale_replay_and_clearance(self):
         frappe.set_user("Administrator")
         settings = frappe.get_single("Field Sales Settings")
@@ -50,6 +112,7 @@ class TestPaymentFlow(IntegrationTestCase):
         sale = self.sale(3) | dict(payments=[cheque, transfer])
         options = dict(
             checkoutMethods=["Bank", "Cheque", "Card"],
+            chequeBanks=[bank.name],
             cardMode="Test terminal",
             creditSales=False,
             splitPayments=False,
@@ -175,6 +238,7 @@ class TestPaymentFlow(IntegrationTestCase):
         self.assertEqual(len(detail["history"]), 1)
 
     def test_cheque_after_settlement_bounce_and_independent_release(self):
+        test_route.approve_training_bank()
         self.send("checkin", dict(stock=self.stock, **test_route.evidence()))
         sale, invoice = self.send("sale", self.sale(2))
         cheque, _ = self.send(
@@ -316,6 +380,7 @@ class TestPaymentFlow(IntegrationTestCase):
         self.rejected(self.event("payment", modern))
 
     def test_rejected_hold_reconsidered_once_by_separate_finance_officer(self):
+        test_route.approve_training_bank()
         frappe.set_user("Administrator")
         manager, accounts = [
             insert(

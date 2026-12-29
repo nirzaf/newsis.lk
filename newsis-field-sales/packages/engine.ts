@@ -1,3 +1,4 @@
+import { stopId } from './visits'
 import { validLocation } from './locations'
 import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
@@ -246,6 +247,7 @@ export function newEvent<K extends Kind>(
     'customerId' in payload &&
     s.customers.find((c) => c.id === payload.customerId)
   return {
+    stopId: stopId(s, type, payload, id, createdAt),
     ...(buyer ? { previousBalance: Math.max(0, buyer.outstanding - (buyer.pendingCheque ?? 0)) } : {}),
     id,
     createdAt,
@@ -294,6 +296,24 @@ export function apply(s: State, e: FieldEvent): State {
       'Invoice unavailable',
     )
   switch (e.type) {
+    case 'load': {
+      const { source, destination, lines } = e.payload
+      const depot = s.policy?.depot
+      requireRule(s.policy && depot && source === depot.source && destination === s.warehouse && source !== destination,
+        'Use the assigned vehicle and depot')
+      requireRule(Array.isArray(lines) && lines.length > 0 && lines.length <= 200 &&
+        new Set(lines.map((l) => l.sku)).size === lines.length, 'Select 1–200 distinct items')
+      const available = { ...depot.available }
+      for (const line of lines) {
+        const item = product(line.sku)
+        requireRule(!item.catalogOnly && !item.batch && qty.safeParse(line.qty).success, 'Check load quantity and item')
+        requireRule(Object.hasOwn(available, line.sku) && available[line.sku] >= line.qty,
+          'Insufficient depot stock for ' + item.name)
+        available[line.sku] -= line.qty
+      }
+      next.policy = { ...s.policy, depot: { ...depot, available } }
+      break
+    }
     case 'transfer': {
       const p = e.payload
       const item = product(p.sku)
@@ -508,17 +528,19 @@ export function apply(s: State, e: FieldEvent): State {
       } else {
         const expected = nextStop(s)
         requireRule(
-          !expected || expected.id === p.customerId || p.sequenceReason?.trim(),
+          !expected || expected.id === p.customerId || p.sequenceReason?.trim() ||
+            (e.stopId && e.stopId === stopId(s, 'visit', p, e.id, e.createdAt)),
           'Explain why you changed the visit sequence.',
         )
       }
       const field = z.string().trim().min(1).max(140)
-      const observations = gps
+      const observations = gps.partial()
         .extend({
           customerId: field,
           sequenceReason: z.string().trim().min(1).max(500).optional(),
           photo: evidence.optional(),
-          reasonCode: z.enum(['owner_away', 'no_demand', 'debt', 'other']).optional(),
+          followUp: z.iso.date().optional(),
+          reasonCode: z.enum(['competitor_stock', 'owner_away', 'no_demand', 'debt', 'other']).optional(),
           arrival: z.iso.datetime({ offset: true }),
           outcome: z.enum([
             'sale',
@@ -542,14 +564,16 @@ export function apply(s: State, e: FieldEvent): State {
         })
         .strict()
       requireRule(
-        observations.safeParse(p).success && Date.parse(p.arrival) <= Date.parse(e.createdAt),
+        observations.safeParse(p).success &&
+          ([p.latitude, p.longitude, p.accuracy].every(v => v === undefined) ||
+            [p.latitude, p.longitude, p.accuracy].every(Number.isFinite)) && Date.parse(p.arrival) <= Date.parse(e.createdAt),
         'Check visit evidence, time and observation fields.',
       )
       if (p.outcome === 'non_usable' || p.outcome === 'stock_available') {
         requireRule(s.policy?.outcomes.includes(p.outcome), 'This outcome is unavailable.')
       }
       requireRule(!p.reasonCode || p.outcome === 'no_sale', 'Choose one visit reason.')
-      if (!['sale', 'collection', 'return'].includes(p.outcome))
+      if (p.competitor || (p.outcome === 'no_sale' && ['debt', 'no_demand'].includes(p.reasonCode ?? '')))
         requireRule(p.remark.trim(), 'Explain this visit outcome.')
       requireRule(!p.competitor || p.photo, 'Photograph the competitor product.')
       const questions = p.survey?.map((entry) => entry.question) ?? []
@@ -751,7 +775,6 @@ export function apply(s: State, e: FieldEvent): State {
     }
     case 'return': {
       const p = e.payload
-      const item = product(p.sku)
       const category = p.category ?? (p.damaged ? 'Damage' : 'Other')
       const condition = p.condition ?? (p.damaged ? 'Damaged' : 'Good')
       const resolution = p.resolution ?? 'credit'
@@ -759,17 +782,24 @@ export function apply(s: State, e: FieldEvent): State {
         typeof p.invoiceId === 'string' &&
           typeof p.damaged === 'boolean' &&
           (p.freeIssue === undefined || typeof p.freeIssue === 'boolean') &&
-          ['Damage', 'Expiry', 'Incorrect item', 'Excess supply', 'Manufacturing defect', 'Other'].includes(
+          ['Damage', 'Expiry', 'Incorrect item', 'Excess supply', 'Manufacturing defect', 'Other',
+            'Leaking / packaging defect', 'Near expiry', 'Customer complaint / quality issue', 'Unsold stock'].includes(
             category,
           ) &&
           ['Good', 'Damaged', 'Expired'].includes(condition) &&
           p.damaged === (condition !== 'Good') &&
+          (category !== 'Unsold stock' || s.policy?.allowUnsoldReturns === true) &&
+          (!['Leaking / packaging defect', 'Near expiry', 'Customer complaint / quality issue'].includes(category) || p.damaged) &&
+          (p.warehouse === undefined || (!!p.category && !!p.warehouse &&
+            (p.warehouse === s.policy?.returnWarehouses?.[condition] ||
+              (condition === 'Good' && p.warehouse === s.policy?.returnWarehouses?.Damaged)))) &&
           (category !== 'Damage' || condition === 'Damaged') &&
           (category !== 'Expiry' || condition === 'Expired'),
         'Check return reason and condition',
       )
       requireRule(
-        qty.safeParse(p.qty).success && z.string().trim().min(1).max(500).safeParse(p.reason).success,
+        z.string().trim().min(1).max(500).safeParse(p.reason).success &&
+          (category !== 'Other' || p.reason.trim().toLowerCase() !== 'other'),
         'Check eligible quantity and reason',
       )
       requireRule(
@@ -788,78 +818,70 @@ export function apply(s: State, e: FieldEvent): State {
             (!inv || (inv.outstanding ?? balance(inv)) === 0)),
         'Check the selected return settlement. Refunds require a paid invoice.',
       )
-      requireRule(
-        !item.catalogOnly && ['pcs', 'nos'].includes(item.unit.toLowerCase()),
-        'This return requires ERPNext review',
-      )
       // Approval reserves pieces only. It never changes ERP balances or vehicle stock on the device.
       const pending =
         s.policy?.pendingReturns ??
         s.events.flatMap((entry) =>
           entry.type === 'return' && entry.sessionId === e.sessionId
-            ? [
-                {
-                  id: entry.id,
-                  invoiceId: entry.payload.invoiceId,
-                  sku: entry.payload.sku,
-                  customerId:
-                    entry.payload.customerId ??
-                    s.invoices.find((i) => i.id === entry.payload.invoiceId)?.customerId ??
-                    '',
-                  freeIssue: !!entry.payload.freeIssue,
-                  qty: entry.payload.qty,
-                },
-              ]
+            ? [entry.payload, ...(entry.payload.additionalItems ?? [])].map((part) => ({
+                id: entry.id, invoiceId: entry.payload.invoiceId, sku: part.sku,
+                customerId: entry.payload.customerId ??
+                  s.invoices.find((i) => i.id === entry.payload.invoiceId)?.customerId ?? '',
+                freeIssue: !!part.freeIssue, qty: part.qty,
+              }))
             : [],
         )
-      const reserved = pending.reduce(
-        (n, r) =>
-          r.invoiceId === p.invoiceId &&
-          r.customerId === shop.id &&
-          r.sku === p.sku &&
-          r.freeIssue === !!p.freeIssue
-            ? n + r.qty
-            : n,
-        0,
-      )
-      if (inv) {
-        const originals = inv.lines.filter((x) => x.sku === p.sku && !!x.freeIssue === !!p.freeIssue)
-        const l = lookup(originals[0], 'Not sold on this invoice')
+      const extra = p.additionalItems ?? []
+      requireRule(Array.isArray(extra) && extra.length <= 19 &&
+        (!extra.length || (inv && resolution === 'credit' && p.category && p.warehouse)), 'Use a linked credit note')
+      const seen = new Set<string>()
+      const reservations = [p, ...extra].map((part) => {
+        requireRule(part && qty.safeParse(part.qty).success &&
+          (part.freeIssue === undefined || typeof part.freeIssue === 'boolean'), 'Check eligible quantity')
+        requireRule(!seen.has(lineKey(part)), 'Duplicate return line')
+        seen.add(lineKey(part))
+        const item = product(part.sku)
         requireRule(
-          inv.returnEligible !== false &&
-            originals.length === 1 &&
-            Number.isSafeInteger(l.qty) &&
-            (!l.unit || l.unit === item.unit) &&
-            (l.freeIssue || l.price > 0),
+          !item.catalogOnly && ['pcs', 'nos'].includes(item.unit.toLowerCase()),
           'This return requires ERPNext review',
         )
-        const old = inv.returned?.[lineKey(l)] ?? 0
-        requireRule(Number.isSafeInteger(old) && old + reserved + p.qty <= l.qty, 'Check eligible quantity')
-      } else {
-        requireRule(
-          s.policy?.allowUnlinkedReturns !== false &&
-            !p.freeIssue &&
-            integer.safeParse(sellingPrice(item, shop.id) * p.qty).success &&
-            sellingPrice(item, shop.id) > 0,
-          'Select a priced product or use the original invoice',
+        const reserved = pending.reduce(
+          (n, r) =>
+            r.invoiceId === p.invoiceId &&
+            r.customerId === shop.id &&
+            r.sku === part.sku &&
+            r.freeIssue === !!part.freeIssue
+              ? n + r.qty
+              : n,
+          0,
         )
-        requireRule(!reserved, 'This item is already awaiting management approval')
-      }
-      if (s.policy)
-        next.policy = {
-          ...s.policy,
-          pendingReturns: [
-            ...pending,
-            {
-              id: e.id,
-              invoiceId: p.invoiceId,
-              customerId: shop.id,
-              sku: p.sku,
-              freeIssue: !!p.freeIssue,
-              qty: p.qty,
-            },
-          ],
+        if (inv) {
+          const originals = inv.lines.filter((x) => x.sku === part.sku && !!x.freeIssue === !!part.freeIssue)
+          const l = lookup(originals[0], 'Not sold on this invoice')
+          requireRule(
+            inv.returnEligible !== false &&
+              originals.length === 1 &&
+              Number.isSafeInteger(l.qty) &&
+              (!l.unit || l.unit === item.unit) &&
+              (l.freeIssue || l.price > 0),
+            'This return requires ERPNext review',
+          )
+          const old = inv.returned?.[lineKey(l)] ?? 0
+          requireRule(Number.isSafeInteger(old) && old + reserved + part.qty <= l.qty, 'Check eligible quantity')
+        } else {
+          requireRule(
+            s.policy?.allowUnlinkedReturns !== false &&
+              !part.freeIssue &&
+              integer.safeParse(sellingPrice(item, shop.id) * part.qty).success &&
+              sellingPrice(item, shop.id) > 0,
+            'Select a priced product or use the original invoice',
+          )
+          requireRule(!reserved, 'This item is already awaiting management approval')
         }
+        return { id: e.id, invoiceId: p.invoiceId, customerId: shop.id,
+          sku: part.sku, freeIssue: !!part.freeIssue, qty: part.qty }
+      })
+      if (s.policy) next.policy = { ...s.policy, pendingReturns: [...pending, ...reservations] }
       break
     }
   }

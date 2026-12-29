@@ -2,12 +2,67 @@
 
 import json
 import re
+import unicodedata
 import frappe
 
 from .access import authorized, configuration, insert, integer, require, text
 from .install import MANAGER
 
 VERSION = "Field Policy Version"
+# Suggestions only. Publication requires both policy authority and ERP Bank create permission.
+SUGGESTED_BANKS = (
+    "Bank of Ceylon",
+    "People’s Bank",
+    "Commercial Bank of Ceylon PLC",
+    "Hatton National Bank PLC (HNB)",
+    "Sampath Bank PLC",
+    "National Development Bank PLC (NDB)",
+    "Seylan Bank PLC",
+    "DFCC Bank PLC",
+    "Nations Trust Bank PLC",
+    "Pan Asia Banking Corporation PLC",
+    "Union Bank of Colombo PLC",
+    "Cargills Bank PLC",
+    "Regional Development Bank (RDB)",
+    "State Mortgage & Investment Bank (SMIB)",
+    "Sanasa Development Bank PLC",
+    "Amana Bank PLC",
+    "National Savings Bank (NSB)",
+    "Housing Development Finance Corporation Bank (HDFC)",
+)
+
+
+def bank_key(name):
+    name = unicodedata.normalize("NFKC", name).casefold()
+    name = re.sub(r"\s*\([a-z]{2,5}\)$", "", name.strip())
+    return "".join(c for c in name.replace("&", "and") if c.isalnum())
+
+
+def missing_suggestions(master):
+    keys = {bank_key(name) for name in master}
+    return [name for name in SUGGESTED_BANKS if bank_key(name) not in keys]
+
+
+def ensure_cheque_banks(selected, confirmed):
+    master = frappe.get_all("Bank", pluck="name")
+    missing = set(selected) - set(master)
+    require(
+        len({bank_key(name) for name in selected}) == len(selected)
+        and missing <= set(missing_suggestions(master)),
+        "Select distinct ERPNext banks or exact suggested names",
+    )
+    require(
+        isinstance(confirmed, list) and all(isinstance(n, str) for n in confirmed)
+        and set(confirmed) == missing and len(confirmed) == len(missing),
+        "Bank master changed. Reload and review the banks to create.",
+    )
+    if missing and not frappe.has_permission("Bank", "create"):
+        raise frappe.PermissionError(frappe._("Bank create permission required"))
+    for name in sorted(missing):
+        bank = frappe.get_doc(doctype="Bank", bank_name=name).insert()
+        require(bank.name == name, "Unexpected ERPNext bank name")
+
+
 DEFAULTS = dict(
     categories=[
         "Retailer",
@@ -34,6 +89,7 @@ DEFAULTS = dict(
     competitor=True,
     retentionDays=90,
     legalHold=False,
+    immediateVehicleLoad=False,
     negativeStock=True,
     discountLimits={},
     freeLimits={},
@@ -46,6 +102,7 @@ DEFAULTS = dict(
     checkoutMethods=["Bank", "Cheque"],
     splitPayments=True,
     advances=True,
+    chequeBanks=["Bank of Ceylon"],
     chequeDays=120,
     chequeReminderDays=3,
     allowUnlinkedReturns=True,
@@ -116,7 +173,11 @@ def effective(row):
 
 
 def public_settings(values):
-    return {k: values[k] for k in DEFAULTS}
+    result = {k: values[k] for k in DEFAULTS}
+    # An absent default must be explicitly selected before creating a Bank.
+    if result["chequeBanks"] == ["Bank of Ceylon"] and not frappe.db.exists("Bank", "Bank of Ceylon"):
+        result["chequeBanks"] = []
+    return result
 
 
 def validate(values):
@@ -211,6 +272,7 @@ def business_settings():
         order_by="revision desc",
         limit=25,
     )
+    master = frappe.get_all("Bank", pluck="name", order_by="name")
     history = []
     for row in rows:
         old = json.loads(row.previous_values)
@@ -231,11 +293,16 @@ def business_settings():
         values=public_settings(values),
         history=history,
         roles=ROLES,
+        bankMaster=master,
+        suggestedBanks=missing_suggestions(master),
+        canCreateBank=bool(frappe.has_permission("Bank", "create")),
     )
 
 
 @frappe.whitelist(methods=["POST"])
-def save_business_settings(version: int, changes: dict, reason: str):
+def save_business_settings(
+    version: int, changes: dict, reason: str, createBanks: list | None = None
+):
     user = authorized(MANAGER)
     require(
         isinstance(changes, dict)
@@ -253,7 +320,12 @@ def save_business_settings(version: int, changes: dict, reason: str):
         changes = {**changes, "defaultTransaction": "invoice"}
     values = {**old, **changes}
     validate(values)
+    reason = text(reason, 400)
     require(values != old, "No settings changed")
+    if "chequeBanks" in changes:
+        ensure_cheque_banks(values["chequeBanks"], createBanks if createBanks is not None else [])
+    else:
+        require(not createBanks)
     overrides = json.loads(previous.policy_values) if previous else {}
     if "specialOrders" in overrides:
         overrides["specialOrders"] = False
@@ -262,7 +334,7 @@ def save_business_settings(version: int, changes: dict, reason: str):
         revision_id=f"POL-{version + 1:08d}",
         revision=version + 1,
         changed_by=user,
-        reason=text(reason, 400),
+        reason=reason,
         effective_at=frappe.utils.now_datetime(),
         previous_values=frappe.as_json(
             {k: old[k] for k in overrides.keys() | changes.keys()}

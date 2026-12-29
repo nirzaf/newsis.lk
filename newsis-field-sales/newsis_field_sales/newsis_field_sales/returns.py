@@ -33,8 +33,16 @@ REASONS = (
     "Incorrect item",
     "Excess supply",
     "Manufacturing defect",
+    "Leaking / packaging defect",
+    "Near expiry",
+    "Customer complaint / quality issue",
+    "Unsold stock",
     "Other",
 )
+
+
+def _items(data):
+    return [data, *data.get("additionalItems", [])]
 
 
 def _pending(customers, *, lock=False):
@@ -63,21 +71,11 @@ def snapshot(ctx, customers):
     for key, raw in _pending(customers):
         data = json.loads(raw)
         if data["company"] == ctx.settings.company:
-            pending.append(
-                dict(
-                    id=key,
-                    **{
-                        field: data[field]
-                        for field in (
-                            "invoiceId",
-                            "customerId",
-                            "sku",
-                            "freeIssue",
-                            "qty",
-                        )
-                    },
-                )
-            )
+            for item in _items(data):
+                pending.append(dict(
+                    id=key, invoiceId=data["invoiceId"], customerId=data["customerId"],
+                    sku=item["sku"], freeIssue=item["freeIssue"], qty=item["qty"],
+                ))
     a = frappe.qb.DocType("Field Approval")
     t = frappe.qb.DocType("Mobile Sync Transaction")
     note = frappe.qb.DocType("Sales Invoice")
@@ -103,7 +101,33 @@ def snapshot(ctx, customers):
         .select(note.customer, note.name, note.outstanding_amount, a.data)
         .orderby(note.posting_date, note.name)
     ).run()
+    history = []
+    rows = (
+        frappe.qb.from_(t)
+        .join(a).on((a.name == t.name) & (a.subject == t.name))
+        .where(
+            (t.kind == "return") & (t.agent == ctx.user) & (t.warehouse == ctx.warehouse)
+            & t.customer.isin(customers) & (t.state == "Synced") & a.kind.isin(KINDS)
+            & (a.requester == ctx.user)
+        )
+        .select(t.name, t.occurred, a.state, a.result, a.data)
+        .orderby(t.creation, order=frappe.qb.desc).limit(100)
+    ).run()
+    for key, occurred, state, result, raw in rows:
+        data = json.loads(raw)
+        if data["company"] == ctx.settings.company:
+            history.append(dict(
+                id=key, at=str(occurred), status=state, note=result or "",
+                customerId=data["customerId"], invoiceId=data["invoiceId"],
+                category=data["category"], warehouse=data["warehouse"],
+                items=[dict(sku=i["sku"], qty=i["qty"], freeIssue=i["freeIssue"]) for i in _items(data)],
+            ))
+    options = config()
     return dict(
+        returnHistory=history,
+        allowUnsoldReturns=options.get("allowUnsoldReturns") is True,
+        returnWarehouses=dict(Good=ctx.warehouse, Damaged=ctx.settings.damaged or "",
+                              Expired=options.get("expiredWarehouse") or ctx.settings.damaged or ""),
         pendingReturns=pending,
         returnCredits=[
             dict(customerId=customer, note=name, amount=-cents(outstanding))
@@ -140,7 +164,7 @@ def _stock_postings(bill, company, since):
             & (entry.creation >= since)
             & (entry.actual_qty + item.stock_qty == 0)
         )
-        .select(bill.name, bill.customer, entry.item_code, entry.warehouse, entry.actual_qty)
+        .select(bill.name, bill.customer, entry.item_code, entry.warehouse, entry.actual_qty, item.is_free_item)
     )
 
 
@@ -240,25 +264,26 @@ def vehicle_movements(ctx):
         .select(approval.data, tx.details)
     ).run(as_dict=True)
 
-    # Each field return posts one line per voucher. Key by voucher so approval
-    # replays and repeated references cannot grant additional stock.
+    # A single approved voucher can restore several distinct paid or free lines.
     posted = {}
     replacements = {}
     for note in notes:
         data = json.loads(note.data)
+        part = next((i for i in _items(data) if i["sku"] == note.item_code
+                     and i["freeIssue"] == bool(note.is_free_item)), None)
         if (
-            data["company"] != company
+            not part
+            or data["company"] != company
             or data["customerId"] != note.customer
-            or data["sku"] != note.item_code
             or data["warehouse"] != note.warehouse
-            or type(data["qty"]) is not int
-            or data["qty"] <= 0
-            or data["qty"] != note.actual_qty
+            or type(part["qty"]) is not int
+            or part["qty"] <= 0
+            or part["qty"] != note.actual_qty
             or (data["condition"] == "Good") != (note.warehouse == ctx.warehouse)
         ):
             continue
         if note.warehouse == ctx.warehouse:
-            posted[note.name] = (note.item_code, int(note.actual_qty))
+            posted[note.name, note.item_code, note.is_free_item] = (note.item_code, int(note.actual_qty))
         if data["resolution"] == "replacement":
             name = json.loads(note.details).get("replacement")
             if name:
@@ -336,6 +361,8 @@ def _warehouse(settings, vehicle, condition):
 
 def _allowed(data):
     options = config()
+    if data["category"] == "Unsold stock":
+        require(options.get("allowUnsoldReturns") is True, "Unsold returns are disabled")
     if not data["invoiceId"]:
         require(
             options.get("allowUnlinkedReturns", True) is True,
@@ -572,23 +599,34 @@ def request(ctx, p, record):
         reason=text(p.get("reason"), 500),
     )
     _allowed(data)
-    data["warehouse"] = _warehouse(ctx.settings, ctx.warehouse, condition)
-    reserved = []
-    for _, raw in _pending([customer], lock=True):
-        other = json.loads(raw)
-        if all(other[key] == data[key] for key in ("invoiceId", "sku", "freeIssue", "company")):
-            reserved.append(other)
-    if doc:
-        line = _original(doc, ctx.settings, ctx.warehouse, data)
-        data["rate"] = cents(line.rate)
-        _, shares = _linked_taxes(doc, line, data, reserved)
-    else:
-        require(not reserved, "This product already has a pending return without an invoice")
-        data["rate"] = cents(_unlinked(ctx, data)["rate"])
-        _, shares = _current_taxes(data)
-    amount = integer(data["rate"] * data["qty"] + sum(shares.values()), 0 if free else 1, 1_000_000_000)
-    data.update(gross=amount, taxCents=shares)
-    require(not free or not amount)
+    require(category != "Other" or data["reason"].casefold() != "other", "Explain the return")
+    require(category not in ("Leaking / packaging defect", "Near expiry", "Customer complaint / quality issue")
+            or damaged, "Separate these items for inspection")
+    extra = p.get("additionalItems", [])
+    require(isinstance(extra, list) and len(extra) <= 19)
+    require(not extra or (doc and resolution == "credit" and p.get("category") in REASONS))
+    if "warehouse" in p:
+        require(p.get("category") in REASONS, "Select a return reason")
+    if condition == "Good" and p.get("warehouse") == ctx.settings.damaged and p.get("warehouse"):
+        data["inspectionOnly"] = True
+    data["warehouse"] = _warehouse(ctx.settings, ctx.warehouse, "Damaged" if data.get("inspectionOnly") else condition)
+    if "warehouse" in p:
+        require(p["warehouse"] == data["warehouse"], "Check the authorized return warehouse")
+    held = [json.loads(raw) for _, raw in _pending([customer], lock=True)]
+    _reserve(ctx, doc, data, held)
+    seen = {(data["sku"], free)}
+    for part in extra:
+        require(isinstance(part, dict) and set(part) <= {"sku", "qty", "freeIssue"})
+        item = dict(customerId=customer, sku=text(part.get("sku")), qty=integer(part.get("qty"), 1, 100000),
+                    freeIssue=part.get("freeIssue", False))
+        require(type(item["freeIssue"]) is bool)
+        key = (item["sku"], item["freeIssue"])
+        require(key not in seen, "Duplicate return line")
+        seen.add(key)
+        _reserve(ctx, doc, item, held)
+        data.setdefault("additionalItems", []).append(item)
+    amount = integer(sum(i["gross"] for i in _items(data)), 0, 1_000_000_000)
+
     if resolution == "refund" and doc:
         require(
             cents(doc.outstanding_amount) == 0,
@@ -601,15 +639,39 @@ def request(ctx, p, record):
         if resolution == "refund"
         else "return_inspection"
     )
+    products = ", ".join(f"{i['qty']} × {i['sku']}" + (" (free)" if i["freeIssue"] else "")
+                         for i in _items(data))
     summary = (
-        f"Inspect {data['qty']} × {data['sku']} ({condition}) for {customer}. "
+        f"Inspect {products} ({condition}) → {data['warehouse']} for {customer}. "
         f"{data['invoiceId'] or 'No original invoice'} · {resolution} · LKR {money(amount):,.2f}. "
         f"{category} — {data['reason']}"
     )
+    require(len(summary) <= 1000, "Split this return into smaller requests for inspection")
     record.customer = customer
     record.reason = category
     record.details = frappe.as_json({**json.loads(record.details), **data, "inspection": "Pending"})
     return approvals.request(kind, record.name, summary[:1000], data, key=record.name)
+
+
+def _reserve(ctx, doc, data, held):
+    free = data["freeIssue"]
+    reserved = [
+        item for other in held
+        if other["invoiceId"] == (doc.name if doc else "") and other["company"] == ctx.settings.company
+        for item in _items(other)
+        if item["sku"] == data["sku"] and item["freeIssue"] == free
+    ]
+    if doc:
+        line = _original(doc, ctx.settings, ctx.warehouse, data)
+        data["rate"] = cents(line.rate)
+        _, shares = _linked_taxes(doc, line, data, reserved)
+    else:
+        require(not reserved, "This product already has a pending return without an invoice")
+        data["rate"] = cents(_unlinked(ctx, data)["rate"])
+        _, shares = _current_taxes(data)
+    amount = integer(data["rate"] * data["qty"] + sum(shares.values()), 0 if free else 1, 1_000_000_000)
+    data.update(gross=amount, taxCents=shares)
+    require(not free or not amount)
 
 
 def _due(name):
@@ -827,6 +889,37 @@ def _disburse(row, tx, approved, reason):
     return payment
 
 
+def _approved_item(row, tx, settings, original, data):
+    qty = data["qty"]
+    if original:
+        line = _original(original, settings, tx.warehouse, data)
+        taxes, shares = _linked_taxes(original, line, data)
+        item = dict(
+            item_code=line.item_code,
+            uom=line.uom,
+            rate=line.rate,
+            is_free_item=int(data["freeIssue"]),
+            price_list_rate=line.price_list_rate,
+            discount_amount=line.discount_amount,
+            discount_percentage=line.discount_percentage,
+        )
+    else:
+        require(row.kind == "return_without_invoice")
+        item = _unlinked(frappe._dict(settings=settings, warehouse=tx.warehouse), data)
+        taxes, shares = _current_taxes(data)
+    consistent(
+        cents(item["rate"]) == data["rate"],
+        "Return price changed. Request fresh approval.",
+    )
+    net = data["rate"] * qty
+    amount = net + sum(shares.values())
+    consistent(
+        amount == data.get("gross", net) and shares == data.get("taxCents", {}),
+        "Return tax changed. Reject and resubmit for approval of the gross amount.",
+    )
+    return item, taxes, shares, line.name if original else None
+
+
 def decide(row, approved, reason):
     """The approval router owns role checks, segregation of duties and the decision lock."""
     data = json.loads(row.data)
@@ -856,40 +949,26 @@ def decide(row, approved, reason):
         settings.company == data["company"]
         and not frappe.get_doc("Customer", tx.customer, for_update=True).disabled
     )
-    warehouse = _warehouse(settings, tx.warehouse, data["condition"])
+    warehouse = _warehouse(settings, tx.warehouse, "Damaged" if data.get("inspectionOnly") else data["condition"])
     consistent(
         warehouse == data["warehouse"],
         "Return warehouse changed. Review the return again.",
     )
     original = None
-    qty = data["qty"]
     if data["invoiceId"]:
         original = frappe.get_doc("Sales Invoice", data["invoiceId"], for_update=True)
-        line = _original(original, settings, tx.warehouse, data)
-        taxes, shares = _linked_taxes(original, line, data)
-        item = dict(
-            item_code=line.item_code,
-            uom=line.uom,
-            rate=line.rate,
-            is_free_item=int(data["freeIssue"]),
-            price_list_rate=line.price_list_rate,
-            discount_amount=line.discount_amount,
-            discount_percentage=line.discount_percentage,
-        )
-    else:
-        require(row.kind == "return_without_invoice")
-        item = _unlinked(frappe._dict(settings=settings, warehouse=tx.warehouse), data)
-        taxes, shares = _current_taxes(data)
-    consistent(
-        cents(item["rate"]) == data["rate"],
-        "Return price changed. Request fresh approval.",
-    )
-    net = data["rate"] * qty
-    amount = net + sum(shares.values())
-    consistent(
-        amount == data.get("gross", net) and shares == data.get("taxCents", {}),
-        "Return tax changed. Reject and resubmit for approval of the gross amount.",
-    )
+    items = []
+    shares = {}
+    net = amount = 0
+    for part in _items(data):
+        item, taxes, allocated, source = _approved_item(row, tx, settings, original, part)
+        for account, value in allocated.items():
+            shares[account] = shares.get(account, 0) + value
+        net += part["rate"] * part["qty"]
+        amount += part.get("gross", part["rate"] * part["qty"])
+        items.append(dict(**item, qty=-part["qty"], warehouse=warehouse, sales_invoice_item=source))
+    qty = data["qty"]
+    require(len(items) == 1 or (original and data["resolution"] == "credit"))
     resolution = data["resolution"]
     original_due = cents(original.outstanding_amount) if original else 0
     if resolution == "refund":
@@ -921,39 +1000,30 @@ def decide(row, approved, reason):
         taxes=_voucher_taxes(taxes, shares, net, -1),
         return_against=data["invoiceId"] or None,
         update_outstanding_for_self=int(separate),
-        items=[
-            dict(
-                **item,
-                qty=-qty,
-                warehouse=warehouse,
-                sales_invoice_item=line.name if original else None,
-            )
-        ],
+        items=items,
     )
     require(
-        note.docstatus == 1
-        and note.is_return
-        and note.update_stock
-        and len(note.items) == 1
-        and note.items[0].warehouse == warehouse
-        and note.items[0].stock_qty == -qty
-        and bool(note.items[0].is_free_item) == data["freeIssue"]
-        and cents(note.grand_total) == -amount,
+        note.docstatus == 1 and note.is_return and note.update_stock
+        and note.customer == tx.customer and (note.return_against or "") == data["invoiceId"]
+        and len(note.items) == len(items) and cents(note.grand_total) == -amount,
         "ERP return differs from approved quantity or price",
     )
-    if original:
-        insert(
-            "Sales Return Inspection",
-            transaction_id=tx.name,
-            invoice=original.name,
-            credit_note=note.name,
-            item_code=data["sku"],
-            qty=qty,
-            reason=data["reason"],
-            damaged=int(data["condition"] != "Good"),
-            free_issue=int(data["freeIssue"]),
-            warehouse=warehouse,
+    for index, (posted, part) in enumerate(zip(note.items, _items(data))):
+        require(
+            posted.item_code == part["sku"] and posted.warehouse == warehouse
+            and posted.stock_qty == -part["qty"] and bool(posted.is_free_item) == part["freeIssue"]
+            and cents(posted.rate) == part["rate"]
+            and (not original or posted.sales_invoice_item == items[index]["sales_invoice_item"]),
+            "ERP return line differs from inspection",
         )
+        if original:
+            insert(
+                "Sales Return Inspection",
+                transaction_id=tx.name if not index else str(uuid5(UUID(tx.name), f"line-{index}")),
+                invoice=original.name, credit_note=note.name, item_code=part["sku"], qty=part["qty"],
+                reason=data["reason"], damaged=int(data["condition"] != "Good"),
+                free_issue=int(part["freeIssue"]), warehouse=warehouse,
+            )
     # An unlinked inspection lives in Field Approval. Never fabricate an original invoice.
     if resolution == "refund":
         details["gross"] = amount
