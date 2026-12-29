@@ -629,10 +629,10 @@ class TestApprovedSales(IntegrationTestCase):
         self.assertEqual(v1.bootstrap(self.device, "2")["policy"]["returnStock"]["cancelledSales"], [event])
 
     def test_external_cash_cancellation_refresh_and_handover(self):
-        event, grant = self.uncosted_sale()
-        with patch.dict(frappe.conf, field_sales_zero_valuation=grant):
-            invoice = v1.push(event)["reference"]
-        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[grant["sku"]], -2)
+        event = self.event("sale", self.sale(2) | dict(cash=self.rate * 2))
+        recovery.backup_pending(event)
+        invoice = v1.push(event)["reference"]
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 48)
         frappe.set_user("Administrator")
         payment = frappe.db.get_value(
             "Payment Entry Reference", dict(reference_name=invoice), "parent"
@@ -646,10 +646,10 @@ class TestApprovedSales(IntegrationTestCase):
         for _ in range(2):
             data = v1.bootstrap(self.device, "2")
             self.assertEqual(data["policy"]["returnStock"], dict(
-                sessionId=self.session_id, changes=[dict(sku=grant["sku"], qty=2)],
+                sessionId=self.session_id, changes=[dict(sku=self.sku, qty=2)],
                 cancelledSales=[event["id"]],
             ))
-            self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == grant["sku"]), 0)
+            self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == self.sku), 50)
         self.assertEqual(v1.push(event)["reference"], invoice)
         self.assertEqual(frappe.db.count("Sales Invoice"), 1)
         _, settlement = self.send("checkout", dict(cash=0, **route.evidence()))
