@@ -19,6 +19,23 @@ def check_search(buyer, order):
     """Privileged users find website profiles only in the dedicated search."""
     shop = frappe.db.get_value("Customer", {"customer_name": "Training Shop 1"})
     assert shop
+    # The Selling board excludes retail even for a combined sales/accounts
+    # user. This must not change the accounting or Website Retail queries.
+    with patch.object(retail, "restricted", return_value=False):
+        with patch.dict(frappe.form_dict, cmd="insights.api.view.get_chart_data",
+                        dashboard="selling", chart="selling-top-customers"):
+            assert not frappe.get_list("Sales Order", filters={"name": order})
+            method = frappe.form_dict.pop("cmd")
+            request = frappe._dict(path="/api/v2/method/" + method)
+            with patch.object(frappe.local, "request", request, create=True):
+                assert not frappe.get_list("Sales Order", filters={"name": order})
+            frappe.form_dict.cmd = method
+            frappe.form_dict.dashboard = "accounts"
+            frappe.form_dict.chart = "accounts-revenue"
+            assert frappe.get_list("Sales Order", filters={"name": order})
+            frappe.form_dict.chart = "selling-booked"
+            frappe.form_dict.pop("dashboard")
+            assert not frappe.get_list("Sales Order", filters={"name": order})
     linked = frappe.get_all(
         "Dynamic Link",
         filters={

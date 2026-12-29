@@ -71,3 +71,18 @@ The operator handles the first adoption separately, after the reviewed PR passes
 After green PR checks, verify the current controller hashes and back up Medusa under the release lock. Verify the dump. With the reviewed candidate backend image, supply the protected database environment and run `node -` with `deploy/ci/centre-schema.cjs` on stdin and `NEWSIS_SCHEMA=centre-image-v1`. This separate scope requires the Centre base schema and applies only Migration20261228175339. Repeat to verify. Confirm the unique revision index, table and migration ledger. Keep the additive table on rollback.
 
 Preserve the previous operator files. Install the reviewed image migration and updated Centre Media snapshot in the protected verified-schema tree, retaining the other three receipts. Install and compare the reviewed centre-schema.cjs, stage.sh and release.py in the operator bin directory. Check centre_applied before merging. Staging applies the base and image scopes separately to both disposable fixtures.
+
+### Insights 3.52.2 operator installation
+
+Build the pinned deploy/ci/insights.Dockerfile with the source archive specified
+in the file and tag it newsis/erpnext:insights-3.52.2. Preserve the old base.
+Check dependency consistency and the frontend and dashboard island assets.
+Install the reviewed release.py on the operator host before the ERP release.
+The image includes the app code only. After staged checks and a verified site
+backup, schedule maintenance, register insights in sites/apps.txt once and
+install it with bench on the intended site. Keep System Settings → Dashboards
+on Classic for Active Business Customers and Field Sales Bank. Verify the
+Insights Selling totals separately for both sales and combined finance roles.
+Keep Website Retail and accounting access intact. Preserve the backup and
+previous image and controller. After schema changes an image rollback alone
+is insufficient.

@@ -309,13 +309,13 @@ def overlay(root, additions):
 def erp_image(src, sha):
     tag = "newsis/erpnext:ci-" + sha
     # Keep the installed Frappe, ERPNext and HRMS versions fixed.
-    dockerfile = b"""FROM newsis/erpnext:field-0.3.0
+    dockerfile = b"""FROM newsis/erpnext:insights-3.52.2
 USER root
 RUN rm -rf apps/newsis_sidebar/newsis_sidebar apps/newsis_field_sales
 COPY --chown=frappe:frappe newsis_sidebar/newsis_sidebar apps/newsis_sidebar/newsis_sidebar
 COPY --chown=frappe:frappe newsis-field-sales/newsis_field_sales apps/newsis_field_sales
 USER frappe
-RUN env/bin/python -c "import newsis_sidebar.hooks,newsis_field_sales.hooks"
+RUN env/bin/python -c "import insights,newsis_sidebar.hooks,newsis_field_sales.hooks"
 """
     run(
         "docker",
