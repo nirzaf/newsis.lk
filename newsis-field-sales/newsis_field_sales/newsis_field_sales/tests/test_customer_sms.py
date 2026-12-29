@@ -27,12 +27,12 @@ class TestCustomerSMS(IntegrationTestCase):
         self.addCleanup(cfg.stop)
 
     def test_receipt(self):
-        self.send("sale", self.sale())
+        _, invoice = self.send("sale", self.sale())
         frappe.set_user("Administrator")
-        self.assertEqual(frappe.db.count(sms.TABLE), 1)
-        row = frappe.get_doc(sms.TABLE, {"kind": "Payment"})
+        self.assertEqual(frappe.db.count(sms.TABLE), 2)
+        row = frappe.get_doc(sms.TABLE, {"kind": "Payment", "reference": ["!=", invoice]})
         sms.payment_received(frappe.get_doc("Payment Entry", row.reference))
-        self.assertEqual(frappe.db.count(sms.TABLE), 1)
+        self.assertEqual(frappe.db.count(sms.TABLE), 2)
         with (
             patch.object(frappe.db, "commit"),
             patch.object(sms.requests, "post") as post,
@@ -41,8 +41,11 @@ class TestCustomerSMS(IntegrationTestCase):
             post.return_value.json.return_value = {"status": "success"}
             sms.dispatch()
             sms.dispatch()
-            self.assertEqual(post.call_count, 1)
-            body = post.call_args.kwargs["json"]
+            self.assertEqual(post.call_count, 2)
+            bodies = [call.kwargs["json"] for call in post.call_args_list]
+            body, = [b for b in bodies if "Payment received" in b["message"]]
+            notice, = [b for b in bodies if invoice in b["message"]]
+            self.assertNotEqual(notice["message"].split("#")[-1], body["message"].split("#")[-1])
             self.assertEqual(body["recipient"], "94770000000")
             self.assertEqual(body["sender_id"], "NEWSIS")
             token = body["message"].split("#")[-1]
@@ -77,8 +80,52 @@ class TestCustomerSMS(IntegrationTestCase):
         self.assertFalse(row.reload().invoice_pdf)
         self.assertFalse(row.token_digest)
 
+    def test_credit_and_cash_invoice_links(self):
+        _, credit = self.send("sale", self.sale() | dict(cash=0))
+        _, cash = self.send("sale", self.sale(1))
+        frappe.set_user("Administrator")
+        for reference in (credit, cash):
+            doc = frappe.get_doc("Sales Invoice", reference)
+            sms.invoice_submitted(doc)
+            row = frappe.get_doc(sms.TABLE, {"reference": reference})
+            self.assertTrue(sms.invoice_notice(row))
+            with patch.object(frappe.db, "commit"), patch.object(sms.requests, "post") as post:
+                post.return_value.status_code = 200
+                post.return_value.json.return_value = {"status": "success"}
+                sms.send_one(row.name)
+                sms.send_one(row.name)
+                post.assert_called_once()
+                message = post.call_args.kwargs["json"]["message"]
+                self.assertIn(reference, message)
+                self.assertNotIn("due", message.lower())
+                self.assertIn("https://portal.newsis.lk/newsis-receipt#", message)
+                token = message.split("#")[-1]
+            self.assertEqual(row.reload().invoice_names, sms.json.dumps([reference]))
+            frappe.set_user("Guest")
+            sms.invoice_pdf(token)
+            self.assertTrue(frappe.local.response.filecontent.startswith(b"%PDF"))
+            frappe.set_user("Administrator")
+            frappe.db.set_value("Customer", self.customer, "mobile_no", "0770000001")
+            self.assertRaises(frappe.PermissionError, sms.invoice_pdf, token)
+            frappe.db.set_value("Customer", self.customer, "mobile_no", "0770000000")
+            if reference == credit:
+                doc.cancel()
+                self.assertRaises(frappe.PermissionError, sms.invoice_pdf, token)
+        self.assertEqual(frappe.db.count(sms.TABLE), 3)
+
+    def test_invoice_exclusions(self):
+        for change in (dict(docstatus=0), dict(is_return=1), dict(customer=sms.WEB_PARTY),
+                       dict(is_opening="Yes"), dict(currency="USD")):
+            doc = frappe._dict(company=self.company, docstatus=1, customer=self.customer,
+                               currency="LKR", grand_total=100)
+            doc.update(change)
+            sms.invoice_submitted(doc)
+        self.assertFalse(frappe.db.count(sms.TABLE))
+
     def test_balance(self):
-        self.send("sale", self.sale() | dict(cash=0))
+        # Seed an outstanding balance before SMS activation.
+        with patch.dict(frappe.conf.newsis_sms, enabled=False):
+            self.send("sale", self.sale() | dict(cash=0))
         args = (self.company, self.customer)
         self.assertRaises(frappe.PermissionError, sms.balance, *args)
         frappe.set_user("Administrator")
@@ -113,7 +160,9 @@ class TestCustomerSMS(IntegrationTestCase):
         self.assertEqual(row.reload().state, "Review")
 
     def test_stale_balance_and_rollback(self):
-        self.send("sale", self.sale() | dict(cash=0))
+        # Seed an outstanding balance before SMS activation.
+        with patch.dict(frappe.conf.newsis_sms, enabled=False):
+            self.send("sale", self.sale() | dict(cash=0))
         frappe.set_user("Administrator")
         args = (self.company, self.customer)
         preview = sms.balance(*args)
@@ -134,7 +183,9 @@ class TestCustomerSMS(IntegrationTestCase):
         )
 
     def test_ambiguous_delivery_and_explicit_rejection(self):
-        self.send("sale", self.sale() | dict(cash=0))
+        # Seed an outstanding balance before SMS activation.
+        with patch.dict(frappe.conf.newsis_sms, enabled=False):
+            self.send("sale", self.sale() | dict(cash=0))
         frappe.set_user("Administrator")
         args = (self.company, self.customer)
         preview = sms.balance(*args)
@@ -220,7 +271,7 @@ class TestCustomerSMS(IntegrationTestCase):
             ),
         )
         frappe.set_user("Administrator")
-        self.assertEqual(frappe.db.count(sms.TABLE), 2)
+        self.assertEqual(frappe.db.count(sms.TABLE), 4)
         receipt = frappe.get_doc(sms.TABLE, {"reference": payment})
         self.assertEqual(sms.invoices(receipt), sorted(name for _, name in sales))
         self.assertEqual(sms.prepare(receipt).count("https://"), 1)

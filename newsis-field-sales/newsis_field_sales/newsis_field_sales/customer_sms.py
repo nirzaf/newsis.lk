@@ -95,7 +95,9 @@ def queue(kind, company, customer, ref, amount, phone, *, label=None, history=No
     row = frappe.get_doc(
         doctype=TABLE,
         event_id=key,
-        kind=kind,
+        # The existing Payment outbox family carries private invoice PDFs.
+        # Keep distinct event keys even if the two voucher numbers coincide.
+        kind="Payment" if kind == "Invoice" else kind,
         company=company,
         customer=customer,
         reference=ref,
@@ -109,6 +111,52 @@ def queue(kind, company, customer, ref, amount, phone, *, label=None, history=No
     )
     row.insert(ignore_permissions=True)
     return row.state
+
+
+def invoice_total(doc):
+    return cents(doc.rounded_total or doc.grand_total)
+
+
+def eligible_invoice(doc):
+    if (
+        doc.docstatus != 1
+        or doc.is_return
+        or doc.is_opening == "Yes"
+        or doc.currency != "LKR"
+        or doc.customer == WEB_PARTY
+        or invoice_total(doc) <= 0
+    ):
+        return False
+    try:
+        require_field_customer(doc.customer)
+    except frappe.PermissionError:
+        return False
+    return True
+
+
+def invoice_submitted(doc, method=None):
+    if configured_for(doc.company) and eligible_invoice(doc):
+        queue(
+            "Invoice", doc.company, doc.customer, doc.name,
+            invoice_total(doc), contact(doc.customer),
+        )
+
+
+def invoice_notice(row):
+    return row.kind == "Payment" and row.name == event_key(
+        "Invoice", row.company, row.customer, row.reference
+    )
+
+
+def checked_invoice(row):
+    doc = frappe.get_doc("Sales Invoice", row.reference)
+    require(
+        doc.company == row.company
+        and doc.customer == row.customer
+        and eligible_invoice(doc)
+        and invoice_total(doc) == cents(row.amount)
+    )
+    return doc
 
 
 def payment_received(doc, method=None):
@@ -291,8 +339,13 @@ def prepare(row, order_phone=None):
             require((mobile(phone) if phone else contact(row.customer)) == row.mobile)
         return f"NEWSIS: Website order #{row.order_number} confirmed. Total {price}. Thank you."
     require(row.kind == "Payment" and contact(row.customer) == row.mobile)
-    names = invoices(row)
-    message = f"NEWSIS: Payment received {price}. Ref {row.reference}."
+    if invoice_notice(row):
+        doc = checked_invoice(row)
+        names = [doc.name]
+        message = f"NEWSIS: Invoice {doc.name} dated {doc.posting_date}. Total {price}."
+    else:
+        names = invoices(row)
+        message = f"NEWSIS: Payment received {price}. Ref {row.reference}."
     if names:
         token = secrets.token_urlsafe(32)
         row.invoice_pdf = render(names)
@@ -335,7 +388,8 @@ def invoice_pdf(token: str):
         raise frappe.PermissionError
     try:
         require(
-            invoices(row) == json.loads(row.invoice_names)
+            ([checked_invoice(row).name] if invoice_notice(row) else invoices(row))
+            == json.loads(row.invoice_names)
             and contact(row.customer) == row.mobile
         )
     except (frappe.ValidationError, frappe.DoesNotExistError):
