@@ -84,3 +84,50 @@ it('reuses unchanged server collections and never reuses edited local stock', as
   expect(refreshed.customers[0].id).toBe('customer')
   await expect(download(session)).rejects.toThrow(/Incomplete route/)
 })
+
+const account = { user: 'seller', roles: [], deviceId: 'web', csrfToken: 'test', expiresAt: Date.now() + 600000 }
+const original = { id: 'saved' } as import('../packages/contracts').FieldEvent
+
+it.each([
+  { reference: '  ' }, { reference: 123 }, { reference: 'INV', eventId: 'another' },
+  { reference: 'INV', state: 'Pending' }, { reference: 'INV', conflict: '' },
+])('never accepts an ambiguous or misdirected receipt %j', async (message) => {
+  const { push } = await import('../packages/client')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message })))
+  await expect(push(account, original)).rejects.toThrow(/confirm/)
+})
+
+it('handles captive portals and exposes only recognised business reasons', async () => {
+  const { push } = await import('../packages/client')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<html>proxy</html>'))
+    .mockResolvedValueOnce(Response.json({ message: { conflict: 'approval', state: 'Pending',
+      reason: 'Traceback SQLite: synthetic failure' } })))
+  await expect(push(account, original)).rejects.toThrow(/confirm/)
+  await expect(push(account, original)).rejects.toMatchObject({ code: 409, message: expect.not.stringContaining('SQLite') })
+})
+
+it.each([['90', 90000], ['Thu, 01 Jan 1970 00:02:00 GMT', 120000]])('reads Retry-After %s', async (header, deadline) => {
+  const { push } = await import('../packages/client')
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  try {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429, headers: { 'Retry-After': header } })))
+    await expect(push(account, original)).rejects.toMatchObject({ code: 429, retryAt: deadline })
+  } finally { now.mockRestore() }
+})
+
+it.each([400, 417])('does not poison a pending sale on HTTP %i CSRF expiry', async status => {
+  const { push } = await import('../packages/client')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ exc_type: 'CSRFTokenError', message: 'internal' }, { status })))
+  await expect(push(account, original)).rejects.toMatchObject({ code: 401, message: 'Sign in again to resume sync.' })
+})
+
+it('uses server time for a dated retry deadline on a skewed device', async () => {
+  const { push } = await import('../packages/client')
+  const clock = vi.spyOn(Date,'now').mockReturnValue(60000)
+  try {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503, headers: {
+      Date: 'Fri, 02 Jan 1970 00:00:00 GMT', 'Retry-After': 'Fri, 02 Jan 1970 00:02:00 GMT',
+    } })))
+    await expect(push(account, original)).rejects.toMatchObject({ code: 503, retryAt: 180000 })
+  } finally { clock.mockRestore() }
+})

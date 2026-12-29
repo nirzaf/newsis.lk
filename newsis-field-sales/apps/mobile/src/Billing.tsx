@@ -1,3 +1,5 @@
+import { validAllocations } from "../../../packages/invoice-holds";
+import { rowError } from "../../../packages/sync-status";
 import { Native, isAndroid } from "../../../plugins/native";
 import { production } from "../../../packages/environment";
 import { useState } from "react";
@@ -489,7 +491,7 @@ function ReturnHistory({
 			note: "",
 			category: p.category ?? p.reason,
 			warehouse: p.warehouse ?? "",
-			error: q?.error ?? "",
+			error: (q && rowError(q)) ?? "",
 			items: [p, ...(p.additionalItems ?? [])].map((i) => ({
 				sku: i.sku,
 				qty: i.qty,
@@ -688,6 +690,8 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	);
 	const row = queue.find((q) => q.id === source);
 	const clearance = state.report?.receipts?.[source];
+	if (row?.issue === "damaged" || (payment && !validAllocations(payment)))
+		return <Empty>Keep this record. Contact support before printing.</Empty>;
 	if (!invoice && !payment)
 		return <Empty>Record unavailable on this device.</Empty>;
 	const duplicate = !fresh || attempted;

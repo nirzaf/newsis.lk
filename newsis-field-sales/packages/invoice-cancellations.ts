@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { QueueRow, State } from './contracts'
+import { confirmedReference } from './confirmation'
 import { balance } from './engine'
 import { businessDay } from './sale-rules'
 
@@ -14,20 +15,41 @@ const changes = z.object({
 // receipt numbers are never authority to remove an invoice or adjust vehicle stock.
 export function reconcileCancellations<T extends State>(state: T, queue: QueueRow[], raw: unknown): T {
   if (state.readOnly) return state
-  const result = changes.parse(raw)
+  const parsed = changes.safeParse(raw)
+  if (!parsed.success) throw new Error('Invoice cancellation data is incomplete. Reconnect and sync.')
+  const result = parsed.data
   if (result.user !== state.user || result.route !== state.route || result.warehouse !== state.warehouse)
     return state
   if (!result.cancelled.length) return state
-  const cancelled = new Map(result.cancelled.map((row) => [row.reference, row.customerId]))
+  const cancelled = new Map<string, string>()
+  for (const { reference, customerId } of result.cancelled) {
+    if (cancelled.has(reference) && cancelled.get(reference) !== customerId)
+      throw new Error('Conflicting invoice cancellation details. Contact your supervisor.')
+    cancelled.set(reference, customerId)
+  }
   const rows = new Map(queue.map((row) => [row.id, row]))
+  if (rows.size !== queue.length) throw new Error('Duplicate local records. Contact support before reconciling.')
+  const buyerReference = (id: string) => rows.has(id) ? confirmedReference(rows.get(id)) : id
   const sales = new Set(state.cancelledSales)
+  const localSales = new Set<string>()
+  // A closed-shift download uses ERP names directly. Keep the original UUID
+  // excluded from local reports even when it is no longer the invoice ID.
+  for (const event of state.events) {
+    if (event.type !== 'sale') continue
+    localSales.add(event.id)
+    const reference = confirmedReference(rows.get(event.id))
+    if (!reference || !cancelled.has(reference) || !event.payload?.customerId) continue
+    if (cancelled.get(reference) === buyerReference(event.payload.customerId))
+      sales.add(event.id)
+  }
   const customers = new Map(state.customers.map((c) => [c.id, c]))
   const affected = new Set<string>()
   const invoices = state.invoices.filter((invoice) => {
     const row = rows.get(invoice.id)
-    const reference = row ? (row.status === 'Synced' ? row.reference : undefined) : invoice.id
+    const reference = row || localSales.has(invoice.id) ? confirmedReference(row) : invoice.id
     const buyer = customers.get(invoice.customerId)
-    if (!buyer || !reference || cancelled.get(reference) !== (rows.get(buyer.id)?.reference ?? buyer.id))
+    const buyerId = buyerReference(invoice.customerId)
+    if (!buyer || !buyerId || !reference || cancelled.get(reference) !== buyerId)
       return true
 
     // Queued cash may have reduced the projected amount. A newly synced local
@@ -44,14 +66,17 @@ export function reconcileCancellations<T extends State>(state: T, queue: QueueRo
     customers.set(customer.id, customer)
     return false
   })
-  if (!affected.size) return state
+  if (!affected.size) return sales.size === (state.cancelledSales?.length ?? 0)
+    ? state : { ...state, cancelledSales: [...sales] }
   const today = businessDay()
   const overdue = new Set(invoices.filter((i) =>
     i.dueDate && i.dueDate < today && (i.serverDue ?? balance(i)) > 0,
   ).map((i) => i.customerId))
   return {
     ...state, invoices, cancelledSales: [...sales],
-    customers: state.customers.map((c) => affected.has(c.id)
-      ? { ...customers.get(c.id)!, overdue: overdue.has(c.id) } : c),
+    customers: state.customers.map((c) => {
+      const updated = customers.get(c.id)
+      return updated && affected.has(c.id) ? { ...updated, overdue: overdue.has(c.id) } : c
+    }),
   }
 }

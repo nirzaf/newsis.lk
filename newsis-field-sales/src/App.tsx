@@ -1,3 +1,4 @@
+import { displayError as message } from '../packages/sync-status'
 import { AndroidRelease } from './AndroidRelease'
 import { production } from '../packages/environment'
 import { signal } from '../packages/observability'
@@ -23,7 +24,6 @@ import { printEvent, PrinterSettings } from '../packages/receipt'
 // The web app ships these screens too, so changes there need a Field Sales web release.
 import Mobile from '../apps/mobile/src/Mobile'
 const Manager = lazy(() => import('../apps/management/Dashboard'))
-const message = (e: unknown) => (e instanceof Error ? e.message : 'Unable to complete this request.')
 function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string }) {
   const [show, setShow] = useState(false),
     [error, setError] = useState(notice)
@@ -225,8 +225,9 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
           await store.refreshBanks()
           return
         }
+        const before = store.lastConfirmedSync()
         await store.sync(manual)
-        if (navigator.onLine) signal('sync')
+        if (navigator.onLine && store.lastConfirmedSync() !== before && !store.hasPendingUploads()) signal('sync')
         show('')
       } catch (e) {
         signal('sync', true)
@@ -261,7 +262,10 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
       if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers())) {
         void store.refresh().then(() => {
           if (navigator.onLine) void sync(false, !store.hasPendingUploads())
-        }).catch(() => exit('Sign in to resume.'))
+        }).catch(error => {
+          if (error?.code === 'AUTH_REQUIRED') void exit('Sign in to resume. Saved transactions are retained.')
+          else show('Unable to read saved work. Keep this device and contact support.')
+        })
       } else if (navigator.onLine) void sync(false)
     }
     const resume = () => {

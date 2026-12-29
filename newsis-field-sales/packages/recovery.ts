@@ -1,4 +1,5 @@
 import type { FieldEvent, QueueRow, State } from './contracts'
+import { confirmedReference } from './confirmation'
 import { requireRule } from './engine'
 
 export type Registration = {
@@ -20,10 +21,18 @@ export type RecoveryState = State & {
 }
 
 export function requireWindow(state: RecoveryState, lastSync?: number, now = Date.now()) {
-  const start = state.workWindow?.at ?? lastSync ?? state.downloadedAt
-  const hours = Math.min(state.policy?.offlineHours ?? 12, state.workWindow?.hours ?? 12, 12)
+  const window = state.workWindow
+  const start = window ? window.at : lastSync ?? state.downloadedAt
+  const hours = Math.min(state.policy?.offlineHours ?? 12, window ? window.hours : 12, 12)
+  const previous = state.events.at(-1)
+  // A clock rollback inside an otherwise valid permit must not extend it.
+  // A newly issued permit starts an independent window after the clock is fixed.
+  const samePermit = window && previous && 'offlinePermit' in previous && previous.offlinePermit === window.permit
   requireRule(
-    !!start && now >= start && now - start < hours * 3600000,
+    (!window || (typeof window.permit === 'string' && !!window.permit.trim() && window.permit.length <= 2048 &&
+      Number.isInteger(window.hours) && window.hours > 0 && window.hours <= 12)) &&
+      !!start && Number.isSafeInteger(start) && Number.isSafeInteger(now) && now >= start &&
+      now - start < hours * 3600000 && (!samePermit || now >= Date.parse(previous.createdAt)),
     'Offline permission expired. Reconnect and sync to continue. Pending records are safe.',
   )
 }
@@ -43,7 +52,7 @@ export function markOffline(state: RecoveryState, event: FieldEvent) {
 export function expireEvidence(state: RecoveryState, queue: QueueRow[], now = Date.now()): RecoveryState {
   if (state.policy?.legalHold) return state
   const cutoff = now - (state.policy?.retentionDays ?? 90) * 86400000
-  const synced = new Set(queue.filter((q) => q.status === 'Synced').map((q) => q.id))
+  const synced = new Set(queue.filter(confirmedReference).map((q) => q.id))
   let changed = false
   const expiredCustomers = new Set<string>()
   const events = state.events.map((event) => {
@@ -81,18 +90,48 @@ export function expireEvidence(state: RecoveryState, queue: QueueRow[], now = Da
 // Server downloads are private mutable copies. Preserve the IDs used in local
 // receipts, payment allocations and returns after route refresh and recovery.
 export function restoreAliases(updated: State, current: State, queue: QueueRow[]) {
-  const references = new Map(queue.map((row) => [row.id, row.reference]))
-  const aliases = (ids: string[]) => new Map(ids.map((id) => [references.get(id) ?? id, id]))
-  const customers = aliases([
-    ...current.customers.map((c) => c.id),
-    ...current.events.filter((e) => e.type === 'customer' && !('request' in e.payload)).map((e) => e.id),
-  ])
-  const invoices = aliases([
-    ...current.invoices.map((i) => i.id),
-    ...current.events.filter((e) => e.type === 'sale').map((e) => e.id),
-  ])
+  requireRule(updated.user === current.user && updated.deviceId === current.deviceId,
+    'Recovery account or device changed. Sign in again.')
+  const references = new Map(queue.map((row) => [row.id, confirmedReference(row)]))
+  requireRule(references.size === queue.length, 'Duplicate recovery record. Contact support.')
+  const aliases = (ids: string[]) => {
+    const result = new Map<string, string>()
+    for (const id of ids) {
+      const ref = references.get(id)
+      if (!ref) continue
+      requireRule(!result.has(ref) || result.get(ref) === id, 'Duplicate recovery reference. Contact support.')
+      result.set(ref, id)
+    }
+    return result
+  }
+  const knownBuyers = new Set(current.customers.map(c => c.id))
+  for (const event of current.events)
+    if (event.type === 'customer' && event.payload && !('request' in event.payload)) knownBuyers.add(event.id)
+  const customers = aliases([...knownBuyers])
+  const buyers = new Map(current.invoices.map(i => [i.id, i.customerId]))
+  for (const event of current.events)
+    if (event.type === 'sale' && event.payload?.customerId) buyers.set(event.id, event.payload.customerId)
+  const invoices = aliases([...buyers.keys()])
+  const cancelled = new Set(current.cancelledSales)
+  for (const invoice of updated.invoices) {
+    const id = invoices.get(invoice.id)
+    if (!id) continue
+    const buyer = buyers.get(id)
+    requireRule(!cancelled.has(id), 'A cancelled invoice reappeared in route data. Refresh again.')
+    // A replacement only receives pending events. When the old registration
+    // receipt stayed on the original device, retain both official ERP IDs.
+    if (buyer && !knownBuyers.has(buyer) && buyer !== invoice.customerId) {
+      invoices.delete(invoice.id)
+      continue
+    }
+    requireRule(buyer && (references.get(buyer) ?? buyer) === invoice.customerId,
+      'Invoice customer changed. Keep the original record and contact support.')
+  }
   for (const credit of updated.policy?.returnCredits ?? [])
     credit.customerId = customers.get(credit.customerId) ?? credit.customerId
+  // History displays the official invoice number, but looks up the buyer locally.
+  for (const row of updated.policy?.returnHistory ?? [])
+    row.customerId = customers.get(row.customerId) ?? row.customerId
   for (const request of updated.policy?.pendingReturns ?? []) {
     request.customerId = customers.get(request.customerId) ?? request.customerId
     request.invoiceId = invoices.get(request.invoiceId) ?? request.invoiceId

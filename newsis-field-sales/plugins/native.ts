@@ -11,12 +11,8 @@ export interface NativeSnapshot {
   bankDirectory?: unknown
   version: number
   state: string | null
-  queue: {
-    id: string
-    status: 'Pending' | 'Syncing' | 'Synced' | 'Failed' | 'Conflict'
-    error?: string
-    reference?: string
-  }[]
+  queue: import('../packages/contracts').QueueRow[]
+  syncHealth?: import('../packages/contracts').SyncHealth
   lastSync?: number
 }
 

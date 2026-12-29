@@ -810,3 +810,68 @@ test('auto-refresh removes cancelled balances with no movement and when vehicle 
   await expect(page.getByLabel('Allocate to KEEP')).toBeVisible()
   expect(pushes).toBe(0)
 })
+
+test('encrypted browser outbox survives a reload, Retry-After and two tabs without an early or duplicate receipt', async ({ page, context }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with local synthetic responses')
+  const id = crypto.randomUUID()
+  const bodies: unknown[] = []
+  const errors: string[] = []
+  page.on('pageerror', err => errors.push(err.name))
+  await page.setViewportSize({ width: 360, height: 760 })
+  const now = new Date()
+  await page.clock.install({ time: now })
+  await context.route('**/api/**', async route => {
+    const request = route.request()
+    const method = new URL(request.url()).pathname.split('.').pop()
+    const body = request.postData() ? request.postDataJSON() : {}
+    let message: unknown = {}
+    if (method === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'fixture' }
+    if (method === 'register') message = { status: 'Active', recovery: true,
+      pendingIds: bodies.length < 2 ? [id] : [], openSession: 'shift' }
+    if (method === 'bootstrap') message = {
+      user: 'seller', salesperson: 'Seller', route: 'North', warehouse: 'Van', invoices: [],
+      products: [{ sku: '1', name: 'Sample', unit: 'pack', group: 'Hair', price: 100, stock: 10 }],
+      customers: [{ id: 'shop', name: 'Outlet', phone: '', address: '', creditLimit: 0, outstanding: 0 }],
+    }
+    if (method === 'restore_pending') message = {
+      state: 'Saved',
+      event: { id, deviceId: body.deviceId, sessionId: 'shift', stopId: id, type: 'sale',
+        createdAt: now.toISOString(), payload: { customerId: 'shop', cash: 100, total: 100, reference: '',
+          lines: [{ sku: '1', qty: 1, price: 100, discountBps: 0, taxBps: 0 }] } },
+    }
+    if (method === 'backup_pending') message = { state: 'Saved' }
+    if (method === 'push') {
+      bodies.push(body.event)
+      if (bodies.length === 1)
+        return route.fulfill({ status: 429, headers: { 'Retry-After': '120' }, body: '<html>private proxy error</html>' })
+      message = { eventId: id, reference: 'INV-RECOVERED' }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('test')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: /Online · 1 pending/ }).click()
+  await expect(page.getByText(/Next retry when online/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sync & retry' })).toBeDisabled()
+  await expect(page.getByText(/private proxy/)).toHaveCount(0)
+  await page.reload()
+  await page.getByRole('button', { name: /Online · 1 pending/ }).click()
+  await expect(page.getByText(/Next retry when online/)).toBeVisible()
+  const other = await context.newPage()
+  await other.goto('/')
+  await expect(other.getByRole('button', { name: /Online · 1 pending/ })).toBeVisible()
+  expect(bodies).toHaveLength(1)
+  await page.clock.fastForward(125000)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByText('Sales Invoice · Synced')).toBeVisible()
+  await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(other.getByRole('button', { name: /Online · 0 pending/ })).toBeVisible({ timeout: 20000 })
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toEqual(bodies[0])
+  await expect(page.getByText(/Next retry when online/)).toHaveCount(0)
+  await expect(page.getByText(/Last attempt/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(errors).toEqual([])
+})

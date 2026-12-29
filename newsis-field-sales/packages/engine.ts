@@ -30,6 +30,7 @@ const line = z.object({
   batch: z.string().optional(),
 })
 const uuid = z.string().uuid()
+const occurred = z.iso.datetime({ offset: true })
 export const bootstrapSchema = z.object({
   policy: policySchema.optional(),
   report: reportSchema.optional(),
@@ -209,12 +210,20 @@ function lookup<T>(value: T | undefined, message: string): T {
   return value
 }
 export function setup(data: Bootstrap, deviceId: string): State {
-  const parsed = bootstrapSchema.parse(data)
+  const result = bootstrapSchema.safeParse(data)
+  requireRule(result.success, 'Route data is incomplete. Reconnect and refresh before continuing.')
+  const parsed = result.data
   requireRule(
     new Set(parsed.products.map((p) => p.sku)).size === parsed.products.length,
     'Duplicate SKU in allocation',
   )
   const assigned = new Set(parsed.customers.map((customer) => customer.id))
+  requireRule(!assigned.has('') && assigned.size === parsed.customers.length, 'Missing or duplicate customer ID')
+  const bills = new Set(parsed.invoices.map((invoice) => invoice.id))
+  requireRule(!bills.has('') && bills.size === parsed.invoices.length, 'Missing or duplicate invoice ID')
+  const credits = parsed.policy?.returnCredits ?? []
+  requireRule(new Set(credits.map((r) => r.note)).size === credits.length &&
+    credits.every((r) => r.note.trim() && assigned.has(r.customerId)), 'Check credit note references and customers')
   requireRule(
     parsed.invoices.every((invoice) => assigned.has(invoice.customerId)),
     'Invoice outside the assigned route',
@@ -231,6 +240,13 @@ export function newEvent<K extends Kind>(
   const id = crypto.randomUUID(),
     createdAt = new Date().toISOString(),
     payload = structuredClone(input)
+  // Do this only for new work. Replaying an existing event must never depend on
+  // the current device clock or today's shift.
+  if (s.sessionId) {
+    const opening = s.events.findLast(x => x.type === 'checkin' && x.sessionId === s.sessionId)
+    requireRule(!opening || Date.parse(opening.createdAt) <= Date.parse(createdAt),
+      'Transaction time precedes check-in. Check your device clock.')
+  }
   if (type === 'customer') (payload as Payloads['customer']).id = id
   if (type === 'sale') (payload as Payloads['sale']).reference ||= 'NS-' + id.toUpperCase()
   if (type === 'sale' || type === 'order') {
@@ -258,16 +274,28 @@ export function newEvent<K extends Kind>(
     payload,
   } as Extract<FieldEvent, { type: K }>
 }
+// ERP backup serialises object keys in sorted order. Preserve array order, including
+// invoice allocations, and compare only on the duplicate path.
+function canonicalEvent(event: FieldEvent) {
+  return JSON.stringify(event, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value,
+  )
+}
+
 // All changes are prepared on a private snapshot, then committed with the same outbox row.
 export function apply(s: State, e: FieldEvent): State {
   requireRule(uuid.safeParse(e.id).success && e.deviceId === s.deviceId, 'Wrong device or transaction ID')
   const prior = s.events.find((x) => x.id === e.id)
   if (prior) {
-    requireRule(JSON.stringify(prior) === JSON.stringify(e), 'Transaction ID collision')
+    requireRule(canonicalEvent(prior) === canonicalEvent(e), 'Transaction ID collision')
     return s
   }
   requireRule(e.route === undefined || e.route === s.route, 'Wrong route for this transaction')
   requireRule(!s.readOnly, 'Posting disabled')
+  requireRule(!('pendingRecovery' in s && s.pendingRecovery), 'Sync the recovered queue before recording new work.')
+  requireRule(occurred.safeParse(e.createdAt).success, 'Check the transaction time and device clock.')
   if (e.type === 'checkin')
     requireRule(!s.sessionId && e.sessionId === e.id, 'An active shift already exists')
   else requireRule(s.sessionId && e.sessionId === s.sessionId, 'Check in before recording this transaction')
@@ -637,6 +665,7 @@ export function apply(s: State, e: FieldEvent): State {
         requireRule(
           line.safeParse(l).success &&
             (l.caseSize === undefined || l.caseSize === item.caseSize) &&
+            (l.unit === undefined || l.unit === item.unit) &&
             l.amount === undefined &&
             !item.catalogOnly &&
             l.price > 0 &&

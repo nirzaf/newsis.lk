@@ -1,3 +1,4 @@
+import { rowError } from "../../../packages/sync-status";
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Camera, CameraDirection } from "@capacitor/camera";
@@ -375,7 +376,7 @@ export function VehicleLoad() {
 			const notice = state.policy?.notices?.find(n => n.kind === "vehicle_load" && n.id === e.id);
 			const posted = notice?.result || (row?.status === "Synced" && row.reference !== e.id && row.reference);
 			const status = posted ? "Posted · " + posted : notice?.state === "Rejected" ? "Rejected · " + notice.reason :
-				row?.status === "Synced" ? "Awaiting warehouse approval" : row?.error || "Pending Sync";
+				row?.status === "Synced" ? "Awaiting warehouse approval" : (row && rowError(row)) || "Pending Sync";
 			return <div key={e.id} style={{ overflowWrap: "anywhere" }} role="status">
 				<strong>{status}</strong>
 				<div>{e.payload.lines.map(l => l.sku + " × " + l.qty).join(", ")}</div>

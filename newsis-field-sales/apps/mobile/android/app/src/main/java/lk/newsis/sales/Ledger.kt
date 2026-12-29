@@ -17,12 +17,30 @@ internal fun legacySpecial(body: String): Boolean {
     return event.optString("type") == "order" && payload.opt("special") == true && payload.isNull("review")
 }
 
-internal class Ledger(context: Context) : AutoCloseable {
+internal class Ledger(context: Context, private val nowMs: () -> Long = System::currentTimeMillis) : AutoCloseable {
     companion object {
         init { System.loadLibrary("sqlcipher") }
         // WebView calls and WorkManager share this Android process. Serialize only DB access.
         private val mutex = Any()
         const val lifetime = 12 * 60 * 60 * 1000L
+
+        // Older clients could accept a blank or malformed receipt. Quarantine
+        // before any worker, evidence expiry or upgrade check trusts that status.
+        // Never re-post blindly: the server may already have committed the event.
+        private fun verifyReceipts(db: SQLiteDatabase) {
+            val suspect = mutableListOf<Long>()
+            db.rawQuery("SELECT rowid,substr(reference,1,141) FROM outbox WHERE status='Synced'",
+                emptyArray<String>()).use {
+                while (it.moveToNext()) if (!validReference(it.getString(1))) suspect.add(it.getLong(0))
+            }
+            for (row in suspect) {
+                db.execSQL("""UPDATE ledger SET last_sync=NULL WHERE EXISTS (
+                    SELECT 1 FROM outbox WHERE rowid=? AND user=ledger.user AND device=ledger.device)""",arrayOf<Any?>(row))
+                db.execSQL("""UPDATE outbox SET status='Failed',issue='damaged',next_run=0,
+                    error='Receipt missing. Ask support to verify the original. Do not re-enter it.'
+                    WHERE rowid=?""",arrayOf<Any?>(row))
+            }
+        }
     }
 
     private val db = synchronized(mutex) {
@@ -30,34 +48,52 @@ internal class Ledger(context: Context) : AutoCloseable {
         val key = Vault.open(context, file)
         try {
             // Default corruption handler may delete the file; field data must survive investigation.
-            SQLiteDatabase.openOrCreateDatabase(file, key, null) { _, error -> throw error }.also {
-                it.execSQL("PRAGMA synchronous=FULL")
-                it.beginTransaction()
+            val connection = SQLiteDatabase.openOrCreateDatabase(file, key, null) { _, error -> throw error }
+            try {
+                connection.execSQL("PRAGMA synchronous=FULL")
+                connection.beginTransaction()
                 try {
-                    when (it.version) {
+                    when (connection.version) {
                         0 -> {
-                            it.execSQL("CREATE TABLE auth(id INTEGER PRIMARY KEY CHECK(id=1),user TEXT,device TEXT,sid TEXT,csrf TEXT,expires INTEGER,roles TEXT)")
-                            it.execSQL("CREATE TABLE ledger(user TEXT,device TEXT,version INTEGER,state TEXT,last_sync INTEGER, PRIMARY KEY(user,device))")
-                            it.execSQL("""CREATE TABLE outbox(
+                            connection.execSQL("CREATE TABLE auth(id INTEGER PRIMARY KEY CHECK(id=1),user TEXT,device TEXT,sid TEXT,csrf TEXT,expires INTEGER,roles TEXT)")
+                            connection.execSQL("CREATE TABLE ledger(user TEXT,device TEXT,version INTEGER,state TEXT,last_sync INTEGER, PRIMARY KEY(user,device))")
+                            connection.execSQL("""CREATE TABLE outbox(
                                 id TEXT PRIMARY KEY,user TEXT NOT NULL,device TEXT NOT NULL,body TEXT NOT NULL,
                                 dependency TEXT,status TEXT NOT NULL,tries INTEGER DEFAULT 0,next_run INTEGER DEFAULT 0,
                                 error TEXT,reference TEXT)""")
-                            it.execSQL("CREATE INDEX user_queue ON outbox(user,device,status)")
-                            it.version = 1
+                            connection.execSQL("CREATE INDEX user_queue ON outbox(user,device,status)")
+                            connection.version = 1
                         }
-                        1, 2 -> Unit
+                        1, 2, 3 -> Unit
                         else -> throw FieldError("A newer version of NEWSIS Sales is required.")
                     }
-                    if (it.version == 1) {
+                    if (connection.version == 1) {
                         // Additive migration: do not reconstruct the queue or change its FIFO rowids.
-                        it.execSQL("ALTER TABLE outbox ADD COLUMN backed_up INTEGER NOT NULL DEFAULT 0")
-                        it.version = 2
+                        connection.execSQL("ALTER TABLE outbox ADD COLUMN backed_up INTEGER NOT NULL DEFAULT 0")
+                        connection.version = 2
+                    }
+                    if (connection.version == 2) {
+                        // Never rebuild the table: preserve row order, existing leases,
+                        // immutable UUIDs, receipts and any in-flight encrypted evidence.
+                        connection.execSQL("ALTER TABLE outbox ADD COLUMN last_attempt INTEGER")
+                        connection.execSQL("ALTER TABLE outbox ADD COLUMN server_retry INTEGER")
+                        connection.execSQL("ALTER TABLE outbox ADD COLUMN issue TEXT")
+                        connection.execSQL("UPDATE outbox SET issue='review' WHERE status='Conflict'")
+                        connection.execSQL("UPDATE outbox SET issue='validation' WHERE status='Failed'")
+                        connection.execSQL("""CREATE TABLE sync_pause(user TEXT,device TEXT,attempts INTEGER,
+                            last_attempt INTEGER,next_run INTEGER,server_limit INTEGER,PRIMARY KEY(user,device))""")
+                        connection.version = 3
                     }
                     // Separate cache so background updates never invalidate an in-flight ledger commit.
-                    it.execSQL("""CREATE TABLE IF NOT EXISTS bank_directory(
+                    connection.execSQL("""CREATE TABLE IF NOT EXISTS bank_directory(
                         user TEXT,device TEXT,revision INTEGER,body TEXT,PRIMARY KEY(user,device))""")
-                    it.setTransactionSuccessful()
-                } finally { it.endTransaction() }
+                    verifyReceipts(connection)
+                    connection.setTransactionSuccessful()
+                } finally { connection.endTransaction() }
+                connection
+            } catch (failure: Exception) {
+                connection.close()
+                throw failure
             }
         } finally { key.fill(0) }
     }
@@ -80,6 +116,8 @@ internal class Ledger(context: Context) : AutoCloseable {
         db.execSQL("INSERT OR REPLACE INTO auth VALUES(1,?,?,?,?,?,?)",
             arrayOf<Any?>(s.user,s.device,s.sid,s.csrf,s.expires,s.roles.toString()))
         db.execSQL("INSERT OR IGNORE INTO ledger(user,device,version) VALUES(?,?,0)", arrayOf(s.user,s.device))
+        db.execSQL("""UPDATE outbox SET next_run=0 WHERE user=? AND device=? AND status IN ('Pending','Conflict')
+            AND issue='auth' AND coalesce(server_retry,0)<=?""",arrayOf<Any?>(s.user,s.device,nowMs()))
     }
 
     fun logout(sid: String? = null) = transaction {
@@ -133,7 +171,7 @@ internal class Ledger(context: Context) : AutoCloseable {
         db.execSQL("""INSERT INTO bank_directory(user,device,revision,body) VALUES(?,?,?,?)
             ON CONFLICT(user,device) DO UPDATE SET revision=excluded.revision,body=excluded.body
             WHERE excluded.revision > bank_directory.revision
-               OR (excluded.revision = bank_directory.revision AND excluded.body <> bank_directory.body)""", arrayOf(s.user,s.device,revision,body))
+               OR (excluded.revision = bank_directory.revision AND excluded.body <> bank_directory.body)""", arrayOf<Any?>(s.user,s.device,revision,body))
     }
 
     fun load(): JSONObject = transaction {
@@ -151,14 +189,27 @@ internal class Ledger(context: Context) : AutoCloseable {
         val state = text("SELECT substr(state,?,100000) FROM ledger WHERE user=? AND device=?", args)
         snapshot.put("state",if (state.isEmpty()) JSONObject.NULL else state)
         val queue = JSONArray()
-        db.rawQuery("SELECT id,status,error,reference FROM outbox WHERE user=? AND device=? ORDER BY rowid", args).use {
-            while (it.moveToNext()) queue.put(JSONObject().put("id",it.getString(0)).put("status",it.getString(1))
-                .put("error",it.getString(2)).put("reference",it.getString(3)))
+        snapshot.put("syncHealth",health(s))
+        db.rawQuery("""SELECT id,status,error,substr(reference,1,141),tries,last_attempt,next_run,backed_up,issue,server_retry
+            FROM outbox WHERE user=? AND device=? ORDER BY rowid""", args).use {
+            while (it.moveToNext()) {
+                val row = JSONObject().put("id",it.getString(0)).put("status",it.getString(1))
+                    .put("error",it.getString(2))
+                    .put("attempts",it.getInt(4)).put("backedUp",it.getInt(7) == 1).put("issue",it.getString(8))
+                if (it.getString(1) == "Synced" && validReference(it.getString(3))) row.put("reference",it.getString(3))
+                if (!it.isNull(5)) row.put("lastAttempt",it.getLong(5))
+                if (it.getLong(6) > 0 && (it.getString(1) == "Pending" || it.getString(8) == "backup"))
+                    row.put("retryAt",it.getLong(6))
+                if (!it.isNull(9)) row.put("serverRetryAt",it.getLong(9))
+                queue.put(row)
+            }
         }
         snapshot.put("queue",queue)
     }
 
-    fun commit(version: Long, state: String, events: JSONArray): Long = transaction {
+    data class Download(val sid: String, val route: String, val warehouse: String, val received: Long)
+
+    fun commit(version: Long, state: String, events: JSONArray, download: Download? = null): Long = transaction {
         val s = session()
         val data = JSONObject(state)
         require(data.getString("user") == s.user && data.getString("deviceId") == s.device)
@@ -202,7 +253,7 @@ internal class Ledger(context: Context) : AutoCloseable {
                 }
             }
             if (event.optString("type") == "sale") sales.add(event)
-            val dependency = row.optString("dependsOn").takeIf { it.isNotEmpty() }
+            val dependency = if (row.isNull("dependsOn")) null else row.optString("dependsOn").takeIf { it.isNotEmpty() }
             if (dependency != null) db.rawQuery("SELECT 1 FROM outbox WHERE id=? AND user=? AND device=?",
                 arrayOf(dependency,s.user,s.device)).use { require(it.moveToFirst()) }
             db.execSQL("INSERT INTO outbox(id,user,device,body,dependency,status) VALUES(?,?,?,?,?,'Pending')",
@@ -214,6 +265,11 @@ internal class Ledger(context: Context) : AutoCloseable {
             verifySales(previous, data, sales)
         }
         db.execSQL("UPDATE ledger SET version=?,state=? WHERE user=? AND device=?",arrayOf<Any?>(version+1,state,s.user,s.device))
+        if (download != null && download.sid == s.sid && data.opt("route") == download.route &&
+            data.opt("warehouse") == download.warehouse && data.optLong("downloadedAt") in download.received..nowMs()) {
+            db.execSQL("UPDATE ledger SET last_sync=? WHERE user=? AND device=? AND coalesce(last_sync,0)<?",
+                arrayOf<Any?>(download.received,s.user,s.device,download.received))
+        }
         version + 1
     }
 
@@ -330,34 +386,125 @@ internal class Ledger(context: Context) : AutoCloseable {
 
     data class Claim(val id: String, val body: String, val attempt: Int)
 
-    fun retry(s: Session, approved: Set<String> = emptySet(), manual: Boolean = true,
-              blockedBackups: Set<String> = emptySet()) = transaction {
-        if (session().sid != s.sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
-        if (manual) db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND status IN ('Pending','Failed')",
-            arrayOf(s.user,s.device))
-        for (id in blockedBackups)
-            db.execSQL("""UPDATE outbox SET status='Failed',error='Invoice backup rejected. Review the original with your supervisor.'
-                WHERE user=? AND device=? AND id=? AND backed_up=0 AND status IN ('Pending','Failed')""",
-                arrayOf(s.user,s.device,id))
-        for (id in approved - blockedBackups)
-            db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND id=? AND status='Conflict'",
-                arrayOf(s.user,s.device,id))
+    private fun requireOwner(s: Session) {
+        val current = session()
+        if (current.user != s.user || current.device != s.device || current.sid != s.sid)
+            throw FieldError("Sign in again to resume synchronisation.", "AUTH_REQUIRED")
     }
 
-    fun unprotected(s: Session): List<Pair<String,Boolean>> = synchronized(mutex) {
-        db.rawQuery("""SELECT id,status FROM outbox WHERE user=? AND device=? AND status!='Synced'
-            AND backed_up=0 ORDER BY rowid""", arrayOf(s.user,s.device)).use {
+    private fun health(s: Session): JSONObject? = db.rawQuery("""SELECT attempts,last_attempt,next_run,server_limit
+        FROM sync_pause WHERE user=? AND device=?""",arrayOf(s.user,s.device)).use {
+        if (!it.moveToFirst()) null else JSONObject().put("attempts",it.getInt(0)).put("lastAttempt",it.getLong(1))
+            .put("retryAt",it.getLong(2)).put("serverLimit",it.getInt(3)==1)
+    }
+
+    fun paused(s: Session, manual: Boolean = false): Boolean = synchronized(mutex) {
+        requireOwner(s)
+        val pause = health(s) ?: return@synchronized false
+        val now = nowMs()
+        pause.getLong("retryAt") > now && (pause.getBoolean("serverLimit") ||
+            (!manual && pause.getLong("lastAttempt") <= now))
+    }
+
+    fun pause(s: Session, serverLimit: Boolean, until: Long? = null) = transaction {
+        val now = nowMs()
+        val previous = health(s)
+        val tries = (previous?.optInt("attempts") ?: 0) + 1
+        val deadline = maxOf(until ?: 0,now + RetryPolicy.delay(tries),previous?.optLong("retryAt") ?: 0)
+        val limited = serverLimit || (previous?.optBoolean("serverLimit") == true && previous.getLong("retryAt") > now)
+        db.execSQL("INSERT OR REPLACE INTO sync_pause VALUES(?,?,?,?,?,?)",
+            arrayOf<Any?>(s.user,s.device,tries,now,deadline,if (limited) 1 else 0))
+    }
+
+    fun registered(s: Session) = transaction {
+        requireOwner(s)
+        db.execSQL("DELETE FROM sync_pause WHERE user=? AND device=? AND (server_limit=0 OR next_run<=?)",
+            arrayOf<Any?>(s.user,s.device,nowMs()))
+    }
+
+    fun retry(s: Session, approved: Set<String> = emptySet(), manual: Boolean = true) = transaction {
+        requireOwner(s)
+        val now = nowMs()
+        // A process can die between a remote commit and a local finish. Reclaim
+        // its lease, including wall-clock rollback, without reusing its attempt.
+        db.execSQL("""UPDATE outbox SET status='Pending',next_run=0,issue='temporary',
+            error='Checking the original receipt. Do not re-enter this transaction.'
+            WHERE user=? AND device=? AND status='Syncing' AND (next_run<=? OR next_run>?)""",
+            arrayOf<Any?>(s.user,s.device,now,now+RetryPolicy.lease))
+        if (manual) db.execSQL("""UPDATE outbox SET next_run=0,status='Pending',error=NULL,issue=NULL
+            WHERE user=? AND device=? AND status IN ('Pending','Failed')
+            AND coalesce(issue,'')!='damaged' AND coalesce(server_retry,0)<=?""",arrayOf<Any?>(s.user,s.device,now))
+        if (manual) db.execSQL("""UPDATE outbox SET next_run=0,issue='review'
+            WHERE user=? AND device=? AND status='Conflict' AND issue='backup'
+            AND backed_up=0 AND coalesce(server_retry,0)<=?""",arrayOf<Any?>(s.user,s.device,now))
+        for (id in approved)
+            db.execSQL("""UPDATE outbox SET next_run=0,status='Pending',error=NULL,issue=NULL
+                WHERE user=? AND device=? AND id=? AND status='Conflict' AND coalesce(server_retry,0)<=?""",
+                arrayOf<Any?>(s.user,s.device,id,now))
+    }
+
+    fun unprotected(s: Session, recovery: Boolean): List<Pair<String,Boolean>> = synchronized(mutex) {
+        requireOwner(s)
+        val now = nowMs()
+        db.rawQuery("""SELECT id,status FROM outbox WHERE user=? AND device=? AND backed_up=0
+            AND (status='Conflict' OR (?='1' AND status='Pending'))
+            AND (server_retry IS NULL OR server_retry<=?) AND (next_run<=? OR last_attempt>? OR (status='Conflict' AND issue='review'))
+            AND NOT (status='Conflict' AND coalesce(issue,'')='backup' AND next_run=0)
+            ORDER BY last_attempt,rowid LIMIT 24""",arrayOf(s.user,s.device,if (recovery) "1" else "0",now.toString(),now.toString(),now.toString())).use {
             buildList { while (it.moveToNext()) add(it.getString(0) to (it.getString(1) == "Conflict")) }
         }
     }
 
     fun pendingBody(s: Session, id: String): String = synchronized(mutex) {
-        if (session().sid != s.sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
+        requireOwner(s)
         text("SELECT substr(body,?,100000) FROM outbox WHERE id=? AND user=? AND device=?", arrayOf(id,s.user,s.device))
     }
 
-    fun backedUp(s: Session, id: String) = transaction {
-        db.execSQL("UPDATE outbox SET backed_up=1 WHERE id=? AND user=? AND device=?",arrayOf(id,s.user,s.device))
+    private fun reviewMessage(issue: String?) = when (issue) {
+        "rejected" -> "Supervisor rejected this record. Contact your manager. Do not re-enter it."
+        "review" -> "Waiting for supervisor approval. Keep this record on the device."
+        else -> null
+    }
+
+    fun backedUp(s: Session, id: String, state: String) = transaction {
+        requireOwner(s)
+        val issue = when (state) {
+            "Pending" -> "review"
+            "Rejected" -> "rejected"
+            "Recorded" -> {
+                // The server already has this UUID. Replay it to fetch the
+                // actual reference, never acknowledge from checkpoint state.
+                db.execSQL("""UPDATE outbox SET status='Pending',backed_up=1,issue=NULL,error=NULL,
+                    next_run=0,server_retry=NULL,last_attempt=? WHERE id=? AND user=? AND device=?
+                    AND status IN ('Pending','Conflict')""",arrayOf<Any?>(nowMs(),id,s.user,s.device))
+                return@transaction
+            }
+            "Approved", "Saved" -> null
+            else -> throw UnconfirmedReceipt()
+        }
+        db.execSQL("""UPDATE outbox SET backed_up=1, next_run=0,server_retry=NULL,last_attempt=?,
+            status=CASE WHEN ? IS NOT NULL THEN 'Conflict' ELSE status END,
+            issue=CASE WHEN ? IS NOT NULL THEN ? WHEN issue='backup' THEN NULL ELSE issue END,
+            error=CASE WHEN ? IS NOT NULL THEN coalesce(?,error) WHEN issue='backup' THEN NULL ELSE error END
+            WHERE id=? AND user=? AND device=? AND status IN ('Pending','Conflict')""",
+            arrayOf<Any?>(nowMs(),issue,issue,issue,issue,reviewMessage(issue),id,s.user,s.device))
+    }
+
+    fun backupFailed(s: Session, id: String, retry: Boolean, serverRetryAt: Long? = null, auth: Boolean = false) = transaction {
+        val now = nowMs()
+        val tries = db.rawQuery("SELECT tries FROM outbox WHERE user=? AND device=? AND id=?",
+            arrayOf(s.user,s.device,id)).use { if (it.moveToFirst()) it.getInt(0) + 1 else return@transaction }
+        val retryAt = if (retry) maxOf(serverRetryAt ?: 0,now+RetryPolicy.delay(tries)) else 0L
+        val error = when {
+            auth -> "Sign in again to resume synchronisation."
+            retry -> "Backup not confirmed. Saved on this device. Retrying automatically."
+            else -> "Backup rejected. Ask your supervisor to review the original. Do not re-enter it."
+        }
+        db.execSQL("""UPDATE outbox SET tries=?,last_attempt=?,next_run=?,server_retry=?,issue=?,error=?,
+            status=CASE WHEN status='Conflict' THEN status ELSE ? END
+            WHERE user=? AND device=? AND id=? AND backed_up=0 AND status IN ('Pending','Conflict')""",
+            arrayOf<Any?>(tries,now,retryAt,serverRetryAt,if (auth) "auth" else "backup",error,
+                if (retry) "Pending" else "Failed",s.user,s.device,id))
     }
 
     // The only caller receives this record directly from the authenticated ERP endpoint,
@@ -365,7 +512,8 @@ internal class Ledger(context: Context) : AutoCloseable {
     fun restore(s: Session, version: Long, id: String, response: JSONObject) = transaction {
         if (session().sid != s.sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
         val event = response.getJSONObject("event")
-        require(event.getString("deviceId") == s.device && event.getString("id") == id)
+        require(response.opt("state") in setOf("Saved","Approved","Pending","Rejected"))
+        require(validBody(event,s,id) && event.has("type"))
         val snapshot = load()
         require(snapshot.getLong("version") == version)
         val state = JSONObject(snapshot.getString("state"))
@@ -378,8 +526,13 @@ internal class Ledger(context: Context) : AutoCloseable {
         val queue = snapshot.getJSONArray("queue")
         val previous = queue.optJSONObject(queue.length()-1)?.getString("id")
         val status = if (response.getString("state") in setOf("Pending","Rejected")) "Conflict" else "Pending"
-        db.execSQL("INSERT INTO outbox(id,user,device,body,dependency,status,backed_up) VALUES(?,?,?,?,?,?,1)",
-            arrayOf(id,s.user,s.device,event.toString(),previous,status))
+        val issue = when (response.getString("state")) {
+            "Pending" -> "review"
+            "Rejected" -> "rejected"
+            else -> null
+        }
+        db.execSQL("INSERT INTO outbox(id,user,device,body,dependency,status,backed_up,issue,error) VALUES(?,?,?,?,?,?,1,?,?)",
+            arrayOf(id,s.user,s.device,event.toString(),previous,status,issue,reviewMessage(issue)))
         db.execSQL("UPDATE ledger SET version=?,state=? WHERE user=? AND device=?", arrayOf<Any>(version+1,state.toString(),s.user,s.device))
     }
 
@@ -398,7 +551,7 @@ internal class Ledger(context: Context) : AutoCloseable {
         val events = state.optJSONArray("events") ?: return@transaction
         val queue = snapshot.getJSONArray("queue")
         val synced = (0 until queue.length()).map { queue.getJSONObject(it) }
-            .filter { it.getString("status") == "Synced" }.map { it.getString("id") }.toSet()
+            .filter { it.getString("status") == "Synced" && validReference(it.opt("reference")) }.map { it.getString("id") }.toSet()
         var dirty = false
         val expiredCustomers = mutableSetOf<String>()
         for (i in 0 until events.length()) {
@@ -436,65 +589,139 @@ internal class Ledger(context: Context) : AutoCloseable {
             arrayOf(state.toString(),s.user,s.device))
     }
 
-    private data class Head(val id: String, val nextRun: Long, val tries: Int)
+    private fun validBody(event: JSONObject, s: Session, id: String): Boolean {
+        if (event.opt("id") != id || event.opt("deviceId") != s.device) return false
+        // The pilot v1 upgrade fixture contains only id and deviceId. Leave
+        // that immutable legacy envelope for server validation.
+        if (!event.has("type")) return !event.has("payload")
+        val payload = event.optJSONObject("payload") ?: return false
+        if (event.opt("type") !in setOf("sale","payment","return","order","customer","visit",
+                "transfer","load","checkin","checkout")) return false
+        if (event.optString("type") == "payment") {
+            val lines = payload.optJSONArray("allocations") ?: return false
+            for (i in 0 until lines.length())
+                if (lines.optJSONObject(i)?.opt("invoiceId") !is String) return false
+        }
+        return true
+    }
 
-    // Only reviewed or delayed invoices and retired special orders can be
-    // passed. Never jump a live delivery lease or a shift boundary.
-    private fun head(s: Session): Head? {
+    private fun parse(body: String) = try { JSONObject(body) } catch (_: org.json.JSONException) { null }
+
+    private fun intact(s: Session, id: String, event: JSONObject?): Boolean {
+        if (event != null && validBody(event,s,id)) return true
+        db.execSQL("""UPDATE outbox SET status='Failed',issue='damaged',next_run=0,
+            error='Local record incomplete. Keep this device and contact support. Do not re-enter it.'
+            WHERE id=? AND user=? AND device=? AND status!='Synced' AND coalesce(issue,'')!='damaged'""",
+            arrayOf(id,s.user,s.device))
+        return false
+    }
+
+    fun backupBody(s: Session, id: String): String? = transaction {
+        val body = pendingBody(s,id)
+        if (intact(s,id,parse(body))) body else null
+    }
+
+    private fun awaiting(s: Session, id: String): Boolean = db.rawQuery(
+        "SELECT 1 FROM outbox WHERE id=? AND user=? AND device=? AND status!='Synced'",
+        arrayOf(id,s.user,s.device)).use { it.moveToFirst() }
+
+    private fun waitForLink(s: Session,id: String) {
+        db.execSQL("""UPDATE outbox SET issue='dependency',
+            error='Waiting for a linked transaction. If this persists, contact your supervisor.'
+            WHERE id=? AND user=? AND device=? AND status='Pending' AND issue IS NULL""",arrayOf(id,s.user,s.device))
+    }
+
+    private data class Head(val id: String, val body: String, val tries: Int, val ready: Boolean)
+
+    // Distinguish a blocked link from ordinary FIFO order. An unresolved shift
+    // boundary or unrecognisable body cannot safely be passed.
+    private fun head(s: Session, recovery: Boolean): Head? {
+        requireOwner(s)
+        val now = nowMs()
+        val waiting = Head("","",0,false)
         val holds = InvoiceHolds()
         var delayed: Head? = null
-        val now = System.currentTimeMillis()
-        db.rawQuery("""SELECT id,status,next_run,tries FROM outbox
-            WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid""",
-            arrayOf(s.user,s.device)).use {
+        // A manual retry or approval can make an EARLIER row eligible while a
+        // later worker owns a live lease. Check for that lease before scanning.
+        db.rawQuery("""SELECT 1 FROM outbox WHERE user=? AND device=? AND status='Syncing'
+            AND next_run>? AND next_run<=? LIMIT 1""",
+            arrayOf(s.user,s.device,now.toString(),(now+RetryPolicy.lease).toString())).use {
+            if (it.moveToFirst()) return waiting
+        }
+        db.rawQuery("""SELECT o.id,o.status,o.next_run,o.tries,o.backed_up,o.last_attempt,o.server_retry,o.issue,
+            o.dependency IS NOT NULL AND (p.rowid IS NULL OR p.rowid>=o.rowid)
+            FROM outbox o LEFT JOIN outbox p ON p.id=o.dependency AND p.user=o.user AND p.device=o.device
+            WHERE o.user=? AND o.device=? AND o.status!='Synced' ORDER BY o.rowid""",arrayOf(s.user,s.device)).use {
             while (it.moveToNext()) {
-                val row = Head(it.getString(0),it.getLong(2),it.getInt(3))
+                val id = it.getString(0)
                 val status = it.getString(1)
-                if (status == "Syncing" && row.nextRun > now) return row
-                val review = status == "Failed" || status == "Conflict"
-                val waiting = status == "Pending" && row.nextRun > now
-                if (!holds.active && !review && !waiting) return row
-                val body = pendingBody(s,row.id)
-                val event = JSONObject(body)
+                val body = pendingBody(s,id)
+                val event = parse(body)
+                if (!intact(s,id,event) || event == null) {
+                    if (event?.opt("id") == id && event.opt("deviceId") == s.device && holds.isolatePayment(event)) continue
+                    return delayed
+                }
                 when (holds.next(event)) {
                     InvoiceHolds.Action.STOP -> return delayed
-                    InvoiceHolds.Action.WAIT -> continue
+                    InvoiceHolds.Action.WAIT -> {
+                        if (it.isNull(7)) waitForLink(s,id)
+                        continue
+                    }
                     InvoiceHolds.Action.READY -> Unit
                 }
-                if (review && legacySpecial(body)) continue
-                if ((review || waiting) && event.optString("type") == "sale") {
-                    holds.hold(event)
-                    if (waiting && delayed == null) delayed = row
-                    continue
-                }
-                return if (review) delayed else row
+                val review = status == "Failed" || status == "Conflict"
+                if (review && legacySpecial(body) && it.getString(7) != "damaged") continue
+                val linked = it.getInt(8) != 0 || holds.prerequisites(event).any { key -> awaiting(s,key) }
+                val deferred = status == "Pending" && (it.getLong(6)>now ||
+                    (it.getLong(2)>now && it.getLong(5)<=now) || (recovery && it.getInt(4)==0))
+                if (!review && !linked && !deferred) return Head(id,body,it.getInt(3),true)
+                if (linked && it.isNull(7)) waitForLink(s,id)
+                if (deferred && !linked) delayed = waiting
+                if (event.optString("type") !in setOf("sale","payment","return","customer","visit","order"))
+                    return delayed
+                holds.hold(event)
             }
-            // Keep WorkManager scheduled for a transient failure, never for a
-            // supervisor hold alone. Registration is also checked periodically.
-            return delayed
         }
+        return delayed
     }
 
-    fun claim(s: Session): Claim? = transaction {
-        if (session().sid != s.sid) throw FieldError("Session changed.")
-        val now = System.currentTimeMillis()
-        val row = head(s) ?: return@transaction null
-        if (row.nextRun > now) return@transaction null
-        val body = pendingBody(s,row.id)
-        db.execSQL("UPDATE outbox SET status='Syncing',tries=tries+1,next_run=? WHERE id=?",arrayOf<Any?>(now+120000,row.id))
-        Claim(row.id,body,row.tries+1)
+    fun claim(s: Session, recovery: Boolean = false): Claim? = transaction {
+        val row = head(s,recovery)?.takeIf { it.ready } ?: return@transaction null
+        val now = nowMs()
+        db.execSQL("""UPDATE outbox SET status='Syncing',tries=tries+1,next_run=?,last_attempt=?,
+            issue=NULL,error=NULL,server_retry=NULL WHERE id=? AND user=? AND device=?""",
+            arrayOf<Any?>(now+RetryPolicy.lease,now,row.id,s.user,s.device))
+        Claim(row.id,row.body,row.tries+1)
     }
 
-    fun finish(s: Session, item: Claim, reference: String?, retry: Boolean, error: String?, conflict: Boolean = false) = transaction {
-        val delay = (15000L shl item.attempt.coerceAtMost(8)) + kotlin.random.Random.nextLong(10000)
-        val status = when { error == null -> "Synced"; retry -> "Pending"; conflict -> "Conflict"; else -> "Failed" }
-        db.execSQL("UPDATE outbox SET status=?,reference=?,error=?,next_run=? WHERE id=? AND tries=? AND status='Syncing'",
-            arrayOf<Any?>(status,reference,error,System.currentTimeMillis()+delay,item.id,item.attempt))
-        if (error==null) db.execSQL("UPDATE ledger SET last_sync=? WHERE user=? AND device=?",
-            arrayOf<Any?>(System.currentTimeMillis(),s.user,s.device))
+    fun finish(s: Session, item: Claim, reference: String?, retry: Boolean, error: String?,
+               conflict: Boolean = false, issue: String? = null, serverRetryAt: Long? = null,
+               requireReviewBackup: Boolean = false): Boolean = transaction {
+        val now = nowMs()
+        val success = error == null && !retry && !conflict && validReference(reference)
+        val status = when { success -> "Synced"; retry || error == null -> "Pending"; conflict -> "Conflict"; else -> "Failed" }
+        val problem = issue ?: when (status) {
+            "Pending" -> "temporary"
+            "Failed" -> "validation"
+            "Conflict" -> "review"
+            else -> null
+        }
+        val nextRun = if (status == "Pending") maxOf(serverRetryAt ?: 0,now+RetryPolicy.delay(item.attempt)) else 0L
+        val message = if (success) null else error ?: "Receipt not confirmed. Retrying the original transaction automatically."
+        db.execSQL("""UPDATE outbox SET status=?,reference=?,error=?,next_run=?,issue=?,server_retry=?,
+            backed_up=CASE WHEN ?=1 THEN 0 ELSE backed_up END
+            WHERE id=? AND user=? AND device=? AND tries=? AND status='Syncing' AND next_run>? AND next_run<=?""",
+            arrayOf<Any?>(status,reference.takeIf { success },message,nextRun,problem,serverRetryAt,if (requireReviewBackup) 1 else 0,
+                item.id,s.user,s.device,item.attempt,now,now+RetryPolicy.lease))
+        // Same connection, inside the write transaction. Losing a lease must
+        // never update last_sync, even when the response was a valid receipt.
+        val changed = db.rawQuery("SELECT changes()",emptyArray<String>()).use { it.moveToFirst() && it.getInt(0)==1 }
+        if (changed && success) db.execSQL("UPDATE ledger SET last_sync=? WHERE user=? AND device=?",
+            arrayOf<Any?>(now,s.user,s.device))
+        changed
     }
 
-    fun pending(s: Session): Boolean = synchronized(mutex) { head(s) != null }
+    fun pending(s: Session, recovery: Boolean = false): Boolean = transaction { head(s,recovery) != null }
 
     override fun close() = synchronized(mutex) { db.close() }
 }

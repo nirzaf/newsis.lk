@@ -973,3 +973,29 @@
 .nf .nf-pack[open] {
 	padding-bottom: 0.75rem;
 }
+
+.nf .nf-sync-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  gap: 12px;
+}
+.nf .nf-sync-counts div {
+  border-inline-start: 3px solid #cfdedb;
+  padding-inline-start: 10px;
+}
+.nf .nf-sync-counts .needs-review {
+  border-color: #bb6508;
+}
+.nf .nf-sync-counts dt {
+  font-size: 0.875rem;
+}
+.nf .nf-sync-counts dd {
+  margin: 2px 0 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 640px) {
+  .nf .nf-sync-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

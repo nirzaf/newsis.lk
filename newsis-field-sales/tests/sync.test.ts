@@ -24,7 +24,7 @@ afterEach(() => {
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
-async function route(initial = sample()) {
+async function route(initial = sample(), online = true) {
   let disk: NativeSnapshot = { version: 0, state: null, queue: [] }
   vi.mocked(loadBrowser).mockImplementation(async () => structuredClone(disk))
   vi.mocked(saveBrowser).mockImplementation(async (_, next) => {
@@ -34,7 +34,7 @@ async function route(initial = sample()) {
   vi.mocked(download).mockResolvedValue(initial)
   vi.mocked(rpc).mockResolvedValue({ status: 'Active' })
   vi.stubGlobal('navigator', {
-    onLine: true,
+    onLine: online,
     locks: { request: (_: string, _opts: object, go: (lock: boolean) => Promise<void>) => go(true) },
   })
   let saved: Snapshot
@@ -592,7 +592,9 @@ it('Q29 removes only expired synced attendance evidence and GPS, respecting lega
   const { latest, sale } = await route()
   const { state, queue } = latest()
   const now = Date.parse(sale.createdAt) + 90 * 86400000
-  const synced = queue.map((q) => ({ ...q, status: 'Synced' as const }))
+  const incomplete = queue.map((q) => ({ ...q, status: 'Synced' as const }))
+  expect(expireEvidence(state, incomplete, now)).toBe(state)
+  const synced = incomplete.map(q => ({ ...q, reference: 'ERP-' + q.id }))
   state.events[1].location = { latitude: 1, longitude: 2, accuracy: 5 }
   expect(expireEvidence(state, queue, now)).toBe(state)
   state.policy!.legalHold = true
@@ -1200,3 +1202,341 @@ it('retries a failed cancellation read without blocking uploads or trusting a mi
   expect(latest().state.customers[3].serverDue).toBe(15000)
   expect(push).toHaveBeenCalledTimes(2)
 })
+
+it('does not turn malformed backup results into a durable checkpoint and continues another stop', async () => {
+  const { store, sale, latest } = await route()
+  const other = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '', cash: 45000 })
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register') return { status: 'Active', recovery: true }
+    if ((body as { event: { id: string } }).event.id === sale.id) return { state: 'Unknown' }
+    return { state: 'Saved' }
+  })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await store.sync()
+  expect(vi.mocked(push).mock.calls.map(([, e]) => e.id)).toEqual([latest().queue[0].id, other.id])
+  expect(latest().queue[1]).toMatchObject({ status: 'Pending', issue: 'backup', retryAt: expect.any(Number) })
+})
+
+it('isolates transient backup failures without losing the held allocation or hammering backup', async () => {
+  const { store, sale, latest, start } = await route()
+  await store.dispatch('payment', { customerId: sale.payload.customerId, method: 'Cash', amount: 1000,
+    allocations: [{ invoiceId: sale.id, amount: 1000 }] })
+  const other = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '', cash: 45000 })
+  let rejected = 0
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register') return { status: 'Active', recovery: true }
+    if ((body as { event: { id: string } }).event.id === sale.id && ++rejected === 1) throw new ApiError(503, 'unavailable')
+    return { state: 'Saved' }
+  })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await store.sync()
+  store.stop()
+  const next = start()
+  await next.initialize()
+  await next.sync()
+  expect(rejected).toBe(1)
+  expect(vi.mocked(push).mock.calls.map(([, e]) => e.id)).toEqual([latest().queue[0].id, other.id])
+  await next.sync(true)
+  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+})
+
+it('honours a server embargo across manual retries and restart, then resumes automatically', async () => {
+  const { store, latest, start } = await route()
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  vi.mocked(push).mockRejectedValueOnce(Object.assign(new ApiError(429, 'wait'), { retryAt: now + 30000 }))
+    .mockResolvedValue({ reference: 'OK' })
+  await store.sync()
+  store.stop()
+  const next = start()
+  await next.initialize()
+  await next.sync(true)
+  expect(push).toHaveBeenCalledTimes(1)
+  clock.mockReturnValue(now + 30001)
+  await next.sync()
+  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+})
+
+it('keeps a rejected backup for review without treating it as permission to post', async () => {
+  const { store, latest, sale } = await route()
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => name === 'register'
+    ? { status: 'Active', recovery: true }
+    : { state: (body as { event: { id: string } }).event.id === sale.id ? 'Rejected' : 'Saved' })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await store.sync()
+  await store.sync(true)
+  expect(push).toHaveBeenCalledTimes(1)
+  expect(latest().queue[1]).toMatchObject({ status: 'Conflict', issue: 'rejected' })
+})
+
+it('coalesces simultaneous foreground and reconnect passes before requesting a web lock', async () => {
+  const { store } = await route()
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await Promise.all([store.sync(), store.sync(true), store.sync()])
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
+it('detects an invalid reference and recovers the exact receipt after a local acknowledgement write abort', async () => {
+  const { store, start, sale, latest } = await route()
+  const results = new Map<string, string>()
+  vi.mocked(push).mockImplementation(async (_, event) => {
+    if (event.id === sale.id && !results.has(event.id))
+      vi.mocked(saveBrowser).mockRejectedValueOnce(new Error('synthetic disk error'))
+    results.set(event.id, 'ERP-' + event.id)
+    return { reference: results.get(event.id)! }
+  })
+  await expect(store.sync()).rejects.toThrow()
+  expect(latest().queue[1].status).not.toBe('Synced')
+  store.stop()
+  const next = start()
+  await next.initialize()
+  await next.sync()
+  expect(latest().queue[1]).toMatchObject({ id: sale.id, reference: 'ERP-' + sale.id, status: 'Synced' })
+  expect(results.size).toEqual(2)
+})
+
+it('drains 1,001 mixed offline entries across dropped acknowledgements, 503s and process restarts', async () => {
+  const initial = sample()
+  initial.products[0].stock = 300
+  const { start, store, latest, sale } = await route(initial, false)
+  const started = performance.now()
+  // Preserve the serialized store across restarts, but don't keep a test spy
+  // copy of every intermediate 1,000-record snapshot in the Vitest call log.
+  const save = vi.mocked(saveBrowser)
+  const persist = save.getMockImplementation()!
+  save.mockImplementation((key, value) => {
+    save.mockClear()
+    return persist(key, value)
+  })
+  Object.assign(navigator, { onLine: false })
+  let random = 71
+  for (let i = 0; i < 250; i++) {
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0
+    const customerId = 'training-' + (i ? random >>> 30 : 0)
+    const bill = i ? await store.dispatch('sale', { ...sale.payload, customerId, reference: '', cash: 44000 }) : sale
+    const collect = await store.dispatch('payment', { customerId, amount: 1000, method: 'Cash',
+      allocations: [{ invoiceId: bill.id, amount: 1000 }] })
+    await store.dispatch('return', { invoiceId: bill.id, sku: 'N045', qty: 1, damaged: true,
+      category: 'Damage', reason: 'Broken seal' })
+    await store.dispatch('visit', { customerId, arrival: collect.createdAt, outcome: 'closed', remark: 'Follow up',
+      latitude: 7, longitude: 80, accuracy: 5, sequenceReason: 'Route order' })
+  }
+  expect(latest().queue).toHaveLength(1001)
+  expect(latest().state.products[0].stock).toBe(50)
+  await store.sync()
+  expect(push).not.toHaveBeenCalled()
+  const queued = performance.now()
+  const expected = new Map(latest().state.events.map((e,i) => [e.id, i]))
+  const posted = new Set<string>()
+  const interrupted = new Set<string>()
+  const ordering: string[] = []
+  vi.mocked(push).mockImplementation(async (_, e) => {
+    const i = expected.get(e.id)!
+    const prerequisite = e.type === 'payment' ? e.payload.allocations[0].invoiceId
+      : e.type === 'return' ? e.payload.invoiceId : null
+    if (prerequisite && !posted.has(prerequisite)) ordering.push(e.id)
+    if (i % 131 === 1 && !interrupted.has(e.id)) {
+      interrupted.add(e.id)
+      throw new ApiError(503, 'Transient')
+    }
+    const retry = posted.has(e.id)
+    posted.add(e.id)
+    if (!retry && i % 107 === 0) throw new TypeError('lost acknowledgement')
+    return { reference: 'posted-' + i }
+  })
+  const clock = vi.spyOn(Date, 'now')
+  let time = Date.now()
+  Object.assign(navigator, { onLine: true })
+  let current = store
+  let restarts = 0
+  for (; restarts < 32 && current.hasPendingUploads(); restarts++) {
+    current.stop()
+    clock.mockReturnValue(time += 20000)
+    current = start()
+    await current.initialize()
+    await current.sync()
+  }
+  expect(ordering).toEqual([])
+  expect(interrupted.size).toBe(8)
+  expect(posted.size).toBe(expected.size)
+  expect(vi.mocked(push).mock.calls.length).toBe(1019)
+  expect(latest().queue.every((row, i) => row.status === 'Synced' && row.reference === 'posted-' + i)).toBe(true)
+  expect(latest().state.products[0].stock).toBe(50)
+  console.info('Synthetic outbox timings (ms)', { enqueue: Math.round(queued - started), drain: Math.round(performance.now() - queued), restarts })
+}, 60000)
+
+it('turns a raw HTTP conflict on a backed-up row into an actual supervisor review, then recovers a late receipt', async () => {
+  const { store, latest, sale } = await route()
+  let late = false
+  const requests: string[] = []
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register') return { status: 'Active', recovery: true }
+    if ((body as { conflict: boolean }).conflict) {
+      requests.push('review')
+      return { state: 'Recorded' }
+    }
+    return { state: 'Saved' }
+  })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'shift' }).mockImplementation(async (_, event) => {
+    expect(event.id).toBe(sale.id)
+    if (!late) throw Object.assign(new ApiError(409, 'Review'), { needsReview: true })
+    return { reference: 'original' }
+  })
+  await store.sync()
+  expect(latest().queue[1].status).toBe('Conflict')
+  late = true
+  await store.sync()
+  expect(requests).toEqual(['review'])
+  expect(latest().queue[1]).toMatchObject({ status: 'Synced', reference: 'original' })
+})
+
+it('limits repeated upstream faults and resumes the tail without an aggressive server loop', async () => {
+  const { store, latest, sale } = await route()
+  for (let n = 1; n <= 9; n++)
+    await store.dispatch('sale', { ...sale.payload, customerId: 'training-' + (n % 4), cash: 45000, reference: '' })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'shift' }).mockRejectedValue(new ApiError(503, 'busy'))
+  await store.sync()
+  expect(push).toHaveBeenCalledTimes(4)
+  expect(latest().syncHealth?.retryAt).toBeGreaterThan(Date.now())
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await store.sync(true)
+  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+})
+
+it('never resets the ledger or downloads over a nonempty orphan queue', async () => {
+  const { store, start, latest } = await route()
+  store.stop()
+  const disk = { ...latest(), state: null }
+  vi.mocked(loadBrowser).mockResolvedValueOnce(disk)
+  vi.mocked(saveBrowser).mockClear()
+  vi.mocked(download).mockClear()
+  await expect(start().initialize()).rejects.toThrow(/saved|support/i)
+  expect(saveBrowser).not.toHaveBeenCalled()
+  expect(download).not.toHaveBeenCalled()
+})
+
+it('refuses cross-account restore and restore status corruption without replacing the ledger', async () => {
+  const { store, start, latest, sale } = await route()
+  store.stop()
+  const snapshot = structuredClone(latest())
+  snapshot.state.events.pop()
+  snapshot.queue.pop()
+  snapshot.queue[0] = { id: snapshot.queue[0].id, reference: 'shift', status: 'Synced' }
+  const disk = { ...snapshot, state: JSON.stringify(snapshot.state) }
+  vi.mocked(loadBrowser).mockResolvedValue(disk)
+  for (const bad of [{ state: 'Saved', event: { ...sale, deviceId: 'other' } }, { state: 'unexpected', event: sale }]) {
+    const next = start()
+    await next.initialize()
+    vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', recovery: true, pendingIds: [sale.id] })
+      .mockResolvedValueOnce(bad)
+    await expect(next.sync()).rejects.toThrow(/recovery/i)
+    expect(latest().queue).toHaveLength(1)
+    expect(push).not.toHaveBeenCalled()
+    next.stop()
+  }
+})
+
+it('holds a damaged sale receipt, retains evidence and still drains an independent stop', async () => {
+  const { store, sale, latest, start } = await route()
+  const next = await store.dispatch('sale', { ...sale.payload, reference: "", customerId: 'training-1' })
+  const disk = structuredClone(latest())
+  Object.assign(disk.queue[0], { status: 'Synced', reference: 'SHIFT' })
+  Object.assign(disk.queue[1], { status: 'Synced', reference: 'null' })
+  vi.mocked(loadBrowser).mockResolvedValue({ ...disk, state: JSON.stringify(disk.state) })
+  vi.mocked(push).mockResolvedValue({ reference: 'ERP-2' })
+  const restarted = start()
+  await restarted.initialize()
+  await restarted.sync(true)
+  expect(vi.mocked(push).mock.calls.map(([,e]) => e.id)).toEqual([next.id])
+  expect(latest().queue[1]).toMatchObject({ id: sale.id, status: 'Failed', issue: 'damaged' })
+  expect(restarted.hasPendingUploads()).toBe(true)
+  expect(latest().state.events[1]).toEqual(sale)
+})
+
+it('fails closed on a broken snapshot without publishing or replacing it', async () => {
+  const { latest, start } = await route()
+  const disk = structuredClone(latest())
+  vi.mocked(loadBrowser).mockResolvedValue({ ...disk, state: JSON.stringify({ ...disk.state, events: null }) })
+  vi.mocked(saveBrowser).mockClear()
+  await expect(start().initialize()).rejects.toThrow(/Keep.*contact support/i)
+  expect(saveBrowser).not.toHaveBeenCalled()
+  expect(latest()).toEqual(disk)
+})
+
+it('holds a dependency cycle and lets an unrelated customer post', async () => {
+  const { latest, start, store, sale } = await route()
+  const other = await store.dispatch('sale', { ...sale.payload, reference: "", customerId: 'training-1' })
+  const valid = await store.dispatch('sale', { ...sale.payload, reference: "", customerId: 'training-2' })
+  const disk = structuredClone(latest())
+  Object.assign(disk.state.events[1].payload, { creditApproval: other.id })
+  Object.assign(disk.state.events[2].payload, { creditApproval: sale.id })
+  vi.mocked(loadBrowser).mockResolvedValue({ ...disk, state: JSON.stringify(disk.state) })
+  vi.mocked(push).mockImplementation(async (_,e) => ({ reference: 'ERP-' + e.id }))
+  const restored = start()
+  await restored.initialize()
+  await restored.sync()
+  expect(vi.mocked(push).mock.calls.map(([,e]) => e.id)).toEqual([disk.queue[0].id, valid.id])
+  expect(latest().queue.slice(1,3).map(q => q.issue)).toEqual(['dependency','dependency'])
+})
+
+it('refuses to reprint a cancelled local sale as a valid invoice', async () => {
+  const { latest, sale } = await route()
+  const cancelled = structuredClone(latest())
+  cancelled.state.cancelledSales = [sale.id]
+  expect(() => receipt(cancelled, sale.id, true)).toThrow(/cancelled/i)
+})
+
+it('delivers a forward visit anchor before its dependent without changing either transaction', async () => {
+  const { start, store, sale, latest } = await route()
+  const dependent = await store.dispatch('sale', { ...sale.payload, reference: '' })
+  expect(dependent.stopId).toBe(sale.id)
+  const disk = structuredClone(latest())
+  disk.queue = [disk.queue[0], disk.queue[2], disk.queue[1]]
+  vi.mocked(loadBrowser).mockResolvedValue({ ...disk, state: JSON.stringify(disk.state) })
+  vi.mocked(push).mockImplementation(async (_,e) => ({ reference: 'ERP-' + e.id }))
+  const restored = start()
+  await restored.initialize()
+  await restored.sync()
+  await restored.sync()
+  expect(vi.mocked(push).mock.calls.map(([,e]) => e.id)).toEqual([disk.queue[0].id, sale.id, dependent.id])
+  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+})
+
+it('isolates a malformed allocation while protecting the buyer and other linked work', async () => {
+  const { start, store, sale, latest } = await route()
+  const p = await store.dispatch('payment', { customerId: sale.payload.customerId, method: 'Cash',
+    allocations: [{ invoiceId: sale.id, amount: 500 }], amount: 500 })
+  const independent = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '' })
+  await store.dispatch('sale', { ...sale.payload, reference: '' })
+  const disk = structuredClone(latest())
+  Object.assign(disk.state.events[2].payload, { allocations: [null, ...p.payload.allocations] })
+  vi.mocked(loadBrowser).mockResolvedValue({ ...disk, state: JSON.stringify(disk.state) })
+  vi.mocked(push).mockImplementation(async (_,e) => ({ reference: 'ERP-' + e.id }))
+  const restored = start()
+  await restored.initialize()
+  await restored.sync()
+  expect(vi.mocked(push).mock.calls.map(([,e]) => e.id)).toEqual([disk.queue[0].id, sale.id, independent.id])
+  expect(latest().queue[2].issue).toBe('damaged')
+  expect(latest().queue[4].issue).toBe('dependency')
+})
+
+it.each([new ApiError(408, 'Request timeout'), new TypeError('DNS or TLS failure'), new DOMException('slow', 'TimeoutError')])(
+  'preserves the pending receipt through an interrupted request and retry after restart (%#)', async error => {
+    const { latest, start, store, sale } = await route()
+    vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockRejectedValueOnce(error)
+    await store.sync()
+    const row = latest().queue[1]
+    expect(row).toMatchObject({ status: 'Pending', issue: 'temporary' })
+    expect(row.retryAt).toBeGreaterThan(Date.now())
+    expect(row.error).not.toContain(error.message)
+    const resumed = start()
+    await resumed.initialize()
+    await resumed.sync()
+    expect(push).toHaveBeenCalledTimes(2)
+    vi.spyOn(Date,'now').mockReturnValue(row.retryAt! + 1)
+    vi.mocked(push).mockResolvedValueOnce({ reference: 'INV' })
+    await resumed.sync()
+    expect(vi.mocked(push).mock.calls[2][1]).toEqual(sale)
+    expect(latest().queue[1]).toMatchObject({ id: sale.id, status: 'Synced', reference: 'INV' })
+  },
+)

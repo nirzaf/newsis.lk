@@ -177,3 +177,35 @@ it('persists Android cancellations without touching a draft, queue or stock afte
   expect(saved.draft).toEqual(state.draft)
   expect(Native.bootstrap).not.toHaveBeenCalled()
 })
+
+it('freezes the Android pending shift on read-only registration and resumes that same queue on reauthorisation', async () => {
+  const { FieldStore } = await import('../packages/store')
+  const state = setup(sample(), 'emulator')
+  state.policy!.version = 1
+  const checkin = newEvent(state, 'checkin', {
+    photo: 'data:image/jpeg;base64,YQ==', stock: { N045: 18, N066: 12, N061: 24 },
+    latitude: 7, longitude: 80, accuracy: 4,
+  })
+  const disk = { state: JSON.stringify(apply(state, checkin)), version: 1, queue: [{ id: checkin.id, status: 'Pending' as const }] }
+  vi.mocked(Native.load).mockImplementation(async () => structuredClone(disk))
+  vi.mocked(Native.commit).mockImplementation(async (next) => {
+    expect(next.events).toEqual([])
+    disk.state = next.state
+    return { version: ++disk.version }
+  })
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active', readOnly: false })
+  const store = new FieldStore({ deviceId: 'emulator', user: 'training', roles: [], expiresAt: Date.now()+60000 }, () => {})
+  await store.initialize()
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active', readOnly: true })
+  await store.sync(true)
+  expect(JSON.parse(disk.state).readOnly).toBe(true)
+  expect(Native.sync).not.toHaveBeenCalled()
+  await expect(store.dispatch('checkout', { stock: {}, cash: 0, remark: '', photo: 'photo', latitude: 7,
+    longitude: 80, accuracy: 4 })).rejects.toThrow(/Posting disabled/)
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active', readOnly: false })
+  await store.sync()
+  expect(Native.sync).toHaveBeenCalledOnce()
+  expect(JSON.parse(disk.state).readOnly).toBe(false)
+  expect(JSON.parse(disk.state).events).toEqual([checkin])
+  expect(store.hasPendingUploads()).toBe(true)
+})

@@ -1,5 +1,5 @@
 import { production } from './environment'
-// Browser pilot only. Android data and its outbox always use the native encrypted database.
+// Browser workspaces and local practice. Signed-in Android data and its outbox always use the native encrypted database.
 import type { NativeSnapshot } from '../plugins/native'
 interface Encrypted {
   key: CryptoKey
@@ -20,13 +20,18 @@ export async function loadBrowser(owner: string): Promise<NativeSnapshot> {
     r.onsuccess = () => resolve(r.result)
     r.onerror = () => reject(r.error)
   })
-  if (!row) return { version: 0, state: null, queue: [] }
+  if (row === undefined) return { version: 0, state: null, queue: [] }
+  const damaged = 'Saved work cannot be read. Keep this browser profile and contact support.'
+  if (!row || !Number.isSafeInteger(row.version) || row.version < 1) throw Error(damaged)
   const data = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: row.iv, additionalData: new TextEncoder().encode(owner) },
     row.key,
     row.bytes,
-  )
-  return JSON.parse(new TextDecoder().decode(data))
+  ).catch(() => { throw Error(damaged) })
+  const snapshot = JSON.parse(new TextDecoder().decode(data))
+  if (snapshot?.version !== row.version || typeof snapshot.state !== 'string' || !Array.isArray(snapshot.queue))
+    throw Error(damaged)
+  return snapshot
 }
 export async function saveBrowser(owner: string, snapshot: NativeSnapshot) {
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
@@ -43,7 +48,7 @@ export async function saveBrowser(owner: string, snapshot: NativeSnapshot) {
     const store = tx.objectStore('snapshots')
     const r = store.get(owner)
     r.onsuccess = () => {
-      if ((r.result?.version ?? 0) !== snapshot.version) {
+      if ((r.result === undefined ? 0 : r.result?.version) !== snapshot.version) {
         tx.abort()
         return
       }

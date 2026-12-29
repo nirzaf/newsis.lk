@@ -1,10 +1,10 @@
 import { reconcileCancellations } from './invoice-cancellations'
-import { InvoiceHolds } from './invoice-holds'
-import { canRefreshRoute } from './confirmation'
+import { backoff, drainBrowser, pauseFor } from './web-outbox'
+import { canRefreshRoute, confirmedReference } from './confirmation'
 import { bankDirectorySchema } from './policy'
 import { signal } from './observability'
-import { Native, isAndroid } from '../plugins/native'
-import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
+import { Native, isAndroid, type NativeSnapshot } from '../plugins/native'
+import type { State, FieldEvent, Kind, Payloads, QueueRow, SyncHealth } from './contracts'
 import { apply, newEvent, setup, requireRule } from './engine'
 import {
   expireEvidence,
@@ -15,8 +15,8 @@ import {
   type RecoveryState,
 } from './recovery'
 import { currentFix } from './location'
-import { ApiError, download, push, rpc, sample, type Session } from './client'
-export type Snapshot = { state: RecoveryState; version: number; queue: QueueRow[]; lastSync?: number }
+import { ApiError, download, rpc, sample, type Session } from './client'
+export type Snapshot = { state: RecoveryState; version: number; queue: QueueRow[]; lastSync?: number; syncHealth?: SyncHealth }
 // Keep cancellation history with the local events, independent of the open shift's stock delta.
 function withHistory(fresh: State, previous: State) {
   const cancelled = new Set([
@@ -45,11 +45,6 @@ function withBanks(state: RecoveryState, raw: unknown): RecoveryState {
   return { ...state, policy: { ...policy, ...directory } }
 }
 
-// Authentication, throttling and connectivity failures affect the whole pass.
-function invoiceRejection(code: number) {
-  return code >= 400 && ![401, 403, 408, 429].includes(code)
-}
-
 export class FieldStore {
   private data!: Snapshot
   private owner: string
@@ -59,6 +54,7 @@ export class FieldStore {
   private lastDownload = 0
   private browser: boolean
   private chain = Promise.resolve()
+  private running?: Promise<void>
   constructor(
     private session: Session,
     private update: (s: Snapshot) => void,
@@ -83,7 +79,29 @@ export class FieldStore {
     )
     return task
   }
+  private decode(saved: NativeSnapshot): RecoveryState {
+    const damaged = 'Saved work is incomplete. Keep this device and contact support.'
+    let state: RecoveryState
+    try {
+      state = JSON.parse(saved.state ?? 'null')
+    } catch {
+      throw Error(damaged)
+    }
+    requireRule(state && Array.isArray(state.events) && Array.isArray(state.products) &&
+      Array.isArray(state.customers) && Array.isArray(state.invoices) && Array.isArray(saved.queue) &&
+      state.events.every(e => e?.id && e.payload && typeof e.payload === 'object') &&
+      new Set(state.events.map(e => e.id)).size === state.events.length &&
+      saved.queue.every(q => q?.id && ['Pending','Syncing','Failed','Synced','Conflict'].includes(q.status)) &&
+      new Set(saved.queue.map(q => q.id)).size === saved.queue.length, damaged)
+    requireRule(state.user === this.session.user && state.deviceId === this.session.deviceId, 'Wrong local account')
+    return state
+  }
   private publish(snapshot: Snapshot) {
+    if (snapshot.queue.some(q => q.status === 'Synced' && !confirmedReference(q))) {
+      snapshot = { ...snapshot, queue: snapshot.queue.map(q => q.status === 'Synced' && !confirmedReference(q)
+        ? { ...q, status: 'Failed', issue: 'damaged',
+          error: 'Receipt missing. Keep the original record and contact support before retrying.' } : q) }
+    }
     this.data = snapshot
     if (this.active) this.update(snapshot)
   }
@@ -116,7 +134,7 @@ export class FieldStore {
     try {
       await this.checkCancellations(access)
     } catch (error) {
-      if ((error instanceof ApiError && [401, 403].includes(error.code)) ||
+      if ((error instanceof ApiError && ([401, 403, 429].includes(error.code) || error.retryAt)) ||
           (error as { code?: string }).code === 'AUTH_REQUIRED') throw error
       // A failed read must not stop uploads. Retry on the next foreground poll.
       signal('sync', true)
@@ -129,6 +147,11 @@ export class FieldStore {
     }
   }
   private remember(access: Registration) {
+    if (!access || typeof access.status !== 'string' ||
+        [access.approvedIds, access.pendingIds].some(ids => ids !== undefined &&
+          (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)) ||
+        [access.recovery, access.readOnly].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+      throw new ApiError(502, 'Device check incomplete. Please retry later.')
     if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
     this.access = access
     if (access.offlinePermit && !access.readOnly) {
@@ -157,7 +180,9 @@ export class FieldStore {
     this.active = true
     return this.serial(async () => {
       const saved = await this.read()
-      const state: RecoveryState | null = saved.state ? JSON.parse(saved.state) : null
+      requireRule(saved.state || (saved.version === 0 && !saved.queue.length),
+        'Saved work could not be opened. Keep the app data and contact support.')
+      const state: RecoveryState | null = saved.state ? this.decode(saved) : null
       if (this.session.registration) this.remember(this.session.registration)
       if (!this.browser && navigator.onLine && (!state || state.policy?.version !== undefined)) {
         try {
@@ -168,10 +193,6 @@ export class FieldStore {
         }
       }
       if (state) {
-        requireRule(
-          state.user === this.session.user && state.deviceId === this.session.deviceId,
-          'Wrong local account',
-        )
         // Saved demo routes never download updates. Only backfill the built-in shops.
         if (this.session.demo) {
           state.policy = sample().policy
@@ -211,7 +232,7 @@ export class FieldStore {
           await this.write({ ...saved, state })
           return
         }
-        if (this.session.readOnly && !state.readOnly) {
+        if ((this.session.readOnly || this.access?.readOnly) && !state.readOnly) {
           await this.write({ ...saved, state: { ...state, readOnly: true } })
           return
         }
@@ -239,7 +260,7 @@ export class FieldStore {
         access.openSession &&
         !this.data.state.sessionId &&
         !this.data.state.draft &&
-        this.data.queue.every((q) => q.status === 'Synced')
+        this.data.queue.every(confirmedReference)
       ) {
         await this.write({ ...this.data, state: { ...this.data.state, sessionId: access.openSession } })
       }
@@ -250,7 +271,7 @@ export class FieldStore {
     requireRule(
       access.recovery &&
         !this.data.state.draft &&
-        this.data.queue.every((q) => q.status === 'Synced' || ids.includes(q.id)),
+        this.data.queue.every((q) => confirmedReference(q) || ids.includes(q.id)),
       'Pending recovery needs an approved device with no separate draft or unsynced work.',
     )
     for (const id of missing) {
@@ -258,7 +279,7 @@ export class FieldStore {
         await Native.restorePending({ version: this.data.version, eventId: id })
         const saved = await Native.load()
         requireRule(saved.state, 'Pending recovery failed. Reconnect and sync.')
-        this.publish({ ...saved, state: JSON.parse(saved.state) })
+        this.publish({ ...saved, state: this.decode(saved) })
         continue
       }
       const result = await rpc<{ event: FieldEvent; state: string }>('restore_pending', this.session, {
@@ -268,19 +289,22 @@ export class FieldStore {
       const event = result.event
       const current = this.data.state
       requireRule(
-        event.id === id && event.deviceId === current.deviceId && !current.events.some((e) => e.id === id),
+        ['Saved', 'Approved', 'Pending', 'Rejected'].includes(result.state) &&
+          event?.id === id && event.deviceId === current.deviceId && !!event.sessionId &&
+          !!event.payload && typeof event.payload === 'object' && !current.events.some((e) => e.id === id),
         'Unexpected recovery record. Ask your supervisor.',
       )
       const conflict = ['Pending', 'Rejected'].includes(result.state)
       await this.write({
         ...this.data,
         state: { ...current, events: [...current.events, event], pendingRecovery: true },
-        queue: [...this.data.queue, { id, status: conflict ? 'Conflict' : 'Pending' }],
+        queue: [...this.data.queue, { id, status: conflict ? 'Conflict' : 'Pending', backedUp: true,
+          issue: result.state === 'Rejected' ? 'rejected' : conflict ? 'review' : undefined }],
       })
     }
   }
   private async finishRecovery() {
-    if (!this.data.state.pendingRecovery || this.data.queue.some((q) => q.status !== 'Synced')) return false
+    if (!this.data.state.pendingRecovery || this.data.queue.some(q => !confirmedReference(q))) return false
     const access = await this.registration()
     if (access.pendingIds?.length || access.readOnly) return true
     const fresh = setup(await download(this.session), this.session.deviceId)
@@ -305,7 +329,9 @@ export class FieldStore {
       !state.pendingRecovery && !this.access?.pendingIds?.length,
       'Sync the recovered queue before recording new work.',
     )
-    let online = navigator.onLine
+    requireRule(!state.readOnly && !this.access?.readOnly, 'Posting disabled. Sync first.')
+    const pause = this.data.syncHealth
+    let online = navigator.onLine && !(pause?.serverLimit && pause.retryAt > Date.now())
     if (!this.session.demo) {
       if (online && state.policy?.version !== undefined && checkNetwork) {
         try {
@@ -365,7 +391,7 @@ export class FieldStore {
       )
       if (name === state.route) return
       requireRule(
-        !state.draft && queue.every((q) => q.status === 'Synced'),
+        !state.draft && queue.every(confirmedReference),
         'Finish your draft and sync all work before changing routes.',
       )
       requireRule(navigator.onLine, 'Connect to load another route.')
@@ -439,38 +465,62 @@ export class FieldStore {
       await this.write({ ...this.data, state: { ...state, draft, recovery: undefined } })
       return draft
     })
+  private async holdReadOnly(access: Registration, shouldDownload: boolean) {
+    if (access.readOnly || this.data.state.readOnly) {
+      // Never replace an open shift, draft or outbox with a financial-data-free catalogue.
+      const held = await this.serial(async () => {
+        const { state, queue } = this.data
+        const busy = !!state.sessionId || !!state.draft || queue.some((q) => !confirmedReference(q))
+        if ((access.readOnly && !state.readOnly) || (busy && state.readOnly && access.readOnly === false))
+          await this.write({ ...this.data, state: { ...state, readOnly: access.readOnly } })
+        return busy
+      })
+      if (!held) {
+        if (!access.readOnly || shouldDownload) await this.updateRoute(false)
+        return true
+      }
+      if (this.data.state.readOnly) return true
+    }
+    return false
+  }
   async refreshBanks() {
+    if (this.data?.syncHealth?.serverLimit && this.data.syncHealth.retryAt > Date.now()) return
     const access = await this.registration()
+    if (await this.holdReadOnly(access, false)) return
     await this.pollCancellations(access)
     await this.serial(() => this.saveBanks(access))
   }
   async refresh() {
-    if (this.browser) return
+    if (this.browser || !this.data) return
     return this.serial(async () => {
       const latest = await Native.load()
       if (latest.version === this.data.version)
-        this.publish({ ...this.data, queue: latest.queue, lastSync: latest.lastSync })
+        this.publish({ ...this.data, queue: latest.queue, lastSync: latest.lastSync, syncHealth: latest.syncHealth })
       else if (latest.version > this.data.version && latest.state) {
-        const state: RecoveryState = JSON.parse(latest.state)
-        requireRule(
-          state.user === this.session.user && state.deviceId === this.session.deviceId,
-          'Wrong local account',
-        )
+        const state = this.decode(latest)
         this.publish({ ...latest, state })
       }
       const updated = withBanks(this.data.state, latest.bankDirectory)
       if (updated !== this.data.state) await this.write({ ...this.data, state: updated })
     })
   }
+  lastConfirmedSync() {
+    return this.data?.lastSync
+  }
   hasPendingUploads() {
-    return this.data.queue.some((q) => q.status !== 'Synced')
+    return !!this.data?.queue.some(q => !confirmedReference(q))
   }
   canPollTransfers() {
     return !!this.data?.state.sessionId && !this.data.state.draft && !this.data.state.pendingRecovery &&
       canRefreshRoute(this.data.state, this.data.queue)
   }
-  async sync(manual = false) {
-    if (this.session.demo) return
+  sync(manual = false): Promise<void> {
+    if (!this.data || this.session.demo) return Promise.resolve()
+    if (!this.running) this.running = this.syncOnce(manual).finally(() => { this.running = undefined })
+    return this.running
+  }
+  private async syncOnce(manual: boolean) {
+    this.check()
     // Never rebase work that was pending when this pass started.
     const settled = !this.hasPendingUploads()
     const shift = this.canPollTransfers() ? this.data.state.sessionId : null
@@ -484,7 +534,10 @@ export class FieldStore {
       if (shouldDownload || changed) await this.updateRoute(!!shift && (manual || !!changed))
     }
     if (!this.browser) {
+      const pause = this.data.syncHealth
+      if (pause?.serverLimit && pause.retryAt > Date.now()) return
       const access = this.data.state.policy?.version !== undefined ? await this.registration() : undefined
+      if (access && await this.holdReadOnly(access, shouldDownload)) return
       if (access) await this.pollCancellations(access)
       if (access && !access.readOnly) await this.serial(async () => {
         await this.saveBanks(access)
@@ -498,126 +551,59 @@ export class FieldStore {
       return
     }
     if (!navigator.onLine) return
-    return navigator.locks.request('newsis-sales:' + this.owner, { ifAvailable: true }, async (lock) => {
-      if (!lock) return
-      const access = await this.registration()
-      await this.pollCancellations(access)
-      if (access.readOnly || this.data.state.readOnly) {
-        // Never replace an open shift, draft or outbox with a financial-data-free catalogue.
-        const held = await this.serial(async () => {
-          const { state, queue } = this.data
-          const busy = !!state.sessionId || !!state.draft || queue.some((q) => q.status !== 'Synced')
-          if ((access.readOnly && !state.readOnly) || (busy && state.readOnly && access.readOnly === false))
-            await this.write({ ...this.data, state: { ...state, readOnly: access.readOnly } })
-          return busy
-        })
-        if (!held) {
-          if (!access.readOnly || shouldDownload) await this.updateRoute(false)
-          return
-        }
-        if (this.data.state.readOnly) return
-      }
+    // A second tab can win the retry timer. Wait for its commit and read
+    // its receipt on this pass. Never steal a lock during another upload.
+    const waiting = AbortSignal.timeout(5000)
+    return navigator.locks.request('newsis-sales:' + this.owner, { signal: waiting }, async () => {
+      // Another tab may have committed or received an acknowledgement while
+      // holding the lock. Never replay its stale pre-approval snapshot.
       await this.serial(async () => {
-        await this.saveBanks(access)
-        await this.restore(access)
-        const { state, queue } = this.data
-        const retained = expireEvidence(state, queue)
-        if (retained !== state || (this.window && this.window.at - (state.workWindow?.at ?? 0) >= 60_000))
-          await this.write({ ...this.data, state: retained })
+        const saved = await this.read()
+        if (saved.version <= this.data.version) return
+        const state = this.decode(saved)
+        this.publish({ ...saved, state })
       })
-      // Checkpoint the entire unsent tail before posting the head, even when that
-      // head is blocked by a review. Each backup is immutable and independently durable.
-      const batch = this.data.queue
-      const holds = new InvoiceHolds()
-      const blockedBackups = new Set<string>()
-      for (const row of batch) {
-        if (row.status === 'Synced' || (row as QueueRow & { backedUp?: boolean }).backedUp) continue
-        if (!access.recovery && row.status !== 'Conflict') continue
-        const event = this.data.state.events.find((e) => e.id === row.id)
-        requireRule(event, 'Transaction payload unavailable. Contact support.')
-        let result: { state: string }
-        try {
-          result = await rpc<{ state: string }>('backup_pending', this.session, {
-            event,
-            conflict: row.status === 'Conflict',
-          })
-        } catch (e) {
-          // A rejected invoice checkpoint must never be posted without its backup.
-          if (event.type !== 'sale' || !(e instanceof ApiError) || e.code >= 500 || !invoiceRejection(e.code)) throw e
-          blockedBackups.add(row.id)
-          await this.serial(() => this.write({
-            ...this.data,
-            queue: this.data.queue.map((q) => q.id === row.id && q.status !== 'Conflict'
-              ? { ...q, status: 'Failed', error: 'Invoice backup rejected. Review the original with your supervisor.' } : q),
-          }))
-          continue
-        }
-        if (result.state !== 'Disabled')
-          await this.serial(() =>
-            this.write({
-              ...this.data,
-              queue: this.data.queue.map((q) => (q.id === row.id ? { ...q, backedUp: true } : q)),
-            }),
-          )
+      const pause = this.data.syncHealth
+      if (pause && pause.retryAt > Date.now() && (pause.serverLimit || (!manual && pause.lastAttempt <= Date.now()))) return
+      try {
+        await this.browserPass(manual, shouldDownload, refresh)
+      } catch (err) {
+        const attempts = (pause?.attempts ?? 0) + 1
+        const retry = pauseFor(err, attempts) ??
+          ((err instanceof ApiError && (err.code >= 500 || err.code === 408)) ||
+            err instanceof TypeError || (err instanceof DOMException && err.name === 'TimeoutError')
+            ? { lastAttempt: Date.now(), attempts, retryAt: backoff(attempts), serverLimit: false } : undefined)
+        if (retry) await this.serial(() => this.write({ ...this.data, syncHealth: retry }))
+        throw err
       }
-      for (const entry of batch) {
-        const row = entry as QueueRow & { retryAt?: number; attempts?: number }
-        if (row.status === 'Synced') continue
-        const event = this.data.state.events.find((e) => e.id === row.id)
-        requireRule(event, 'Transaction payload unavailable. Contact support.')
-        const action = holds.next(event)
-        if (action === 'stop') break
-        if (action === 'wait') continue
-        const legacy =
-          event.type === 'order' && event.payload.special === true && event.payload.review == null
-        const conflict = row.status === 'Conflict'
-        const approved = conflict && access.approvedIds?.includes(row.id)
-        const review = (conflict && !approved) || (row.status === 'Failed' && !manual)
-        if (legacy && review) continue
-        if (blockedBackups.has(row.id) || review || (!manual && !approved && (row.retryAt ?? 0) > Date.now())) {
-          if (event.type !== 'sale') break
-          holds.hold(event)
-          continue
-        }
-        const change = (patch: Partial<typeof row>) =>
-          this.serial(() =>
-            this.write({
-              ...this.data,
-              lastSync: patch.status === 'Synced' ? Date.now() : this.data.lastSync,
-              queue: this.data.queue.map((x) => (x.id === row.id ? { ...x, ...patch } : x)),
-            }),
-          )
-        await change({ status: 'Syncing' })
-        const operation = event.type === 'sale' ? 'invoice' : event.type
-        try {
-          const response = await push(this.session, event)
-          requireRule(response?.reference, 'ERPNext did not confirm a reference.')
-          await change({ status: 'Synced', reference: response.reference, error: undefined })
-          if (['invoice', 'payment', 'return'].includes(operation)) signal(operation)
-        } catch (e) {
-          if (['invoice', 'payment', 'return'].includes(operation)) signal(operation, true)
-          const denied = e instanceof ApiError && [401, 403].includes(e.code)
-          const permanent =
-            e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code) && !denied
-          const attempts = (row.attempts ?? 0) + 1
-          await change({
-            status: e instanceof ApiError && e.code === 409 ? 'Conflict' : permanent ? 'Failed' : 'Pending',
-            error: e instanceof ApiError ? e.message : 'Network unavailable. Retry scheduled.',
-            attempts,
-            retryAt: Date.now() + Math.min(900000, 2000 * 2 ** Math.min(attempts, 9)) + Math.random() * 1500,
-          })
-          if (denied) throw e
-          if (legacy && permanent) continue
-          if (event.type === 'sale' && e instanceof ApiError && invoiceRejection(e.code)) {
-            holds.hold(event)
-            continue
-          }
-          return
-        }
-      }
-      if (await this.finishRecovery()) return
-      await refresh(access)
+    }).catch(error => {
+      // Another tab still owns the drain. The next foreground poll can resume.
+      if (waiting.aborted && error === waiting.reason) return
+      throw error
     })
+  }
+  private async browserPass(manual: boolean, shouldDownload: boolean, refresh: (access?: Registration) => Promise<void>) {
+    const access = await this.registration()
+    if (this.data.syncHealth) await this.serial(() => this.write({ ...this.data, syncHealth: undefined }))
+    await this.pollCancellations(access)
+    if (await this.holdReadOnly(access, shouldDownload)) return
+    await this.serial(async () => {
+      await this.saveBanks(access)
+      await this.restore(access)
+      const { state, queue } = this.data
+      const retained = expireEvidence(state, queue)
+      if (retained !== state || (this.window && this.window.at - (state.workWindow?.at ?? 0) >= 60_000))
+        await this.write({ ...this.data, state: retained })
+    })
+    await drainBrowser(this.session, access, this.data.queue, this.data.state.events, manual,
+      (id, patch, pause) => this.serial(() => this.write({
+        ...this.data,
+        syncHealth: pause ?? this.data.syncHealth,
+        lastSync: patch.status === 'Synced' ? Date.now() : this.data.lastSync,
+        queue: this.data.queue.map(q => q.id === id ? { ...q, ...patch } : q),
+      })), () => this.check())
+    if (this.data.syncHealth || await this.finishRecovery()) return
+    await refresh(access)
   }
   private async updateRoute(refreshShift: boolean) {
     const snapshot = this.data
