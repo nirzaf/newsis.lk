@@ -8,7 +8,7 @@ python3 -B -m unittest discover -s deploy/ci -v
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_pack_units.py
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_stock_approval.py
 node --check newsis_sidebar/newsis_sidebar/public/js/stock-approval.js
-node --test newsis_sidebar/tests/customer-sms.test.mjs
+node --test newsis_sidebar/tests/customer-sms.test.mjs newsis_sidebar/tests/raw-material.test.mjs
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_order_sms.py
 python3 -B -m unittest discover -s qts-sync -p "test_retail*.py"
 node --test qts-sync/test_retail_finance.cjs

@@ -81,3 +81,9 @@ stale revision. Existing handles and SKU identities stay fixed.
 Only website templates with a handle and Size variants participate. Continue
 to manage stock, purchasing, specialised metadata, variant-specific photos,
 retirement and bulk imports in ERPNext. Native direct writes remain blocked.
+
+### Raw material IDs
+
+For new ERPNext Items, select **Raw Material** in the full form. Quick Entry and imports can use `RM-AUTO` as the required Item Code. ERPNext assigns the next code from `RM-0001` through `RM-9999` at insert. Leave Item Name blank or use `RM-AUTO` for the generic name, such as **Raw Material 0001**. A separately supplied item name or description stays visible. Keep confidential ingredient names out of those fields. Use the assigned ID for later transactions. Existing items keep their IDs.
+
+Run `tests/raw_material_integration.py` from the bench sites directory on a fresh mail-muted pilot. It rolls back all fixtures.
