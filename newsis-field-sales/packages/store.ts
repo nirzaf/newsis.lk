@@ -1,3 +1,4 @@
+import { InvoiceHolds } from './invoice-holds'
 import { canRefreshRoute } from './confirmation'
 import { bankDirectorySchema } from './policy'
 import { signal } from './observability'
@@ -41,6 +42,11 @@ function withBanks(state: RecoveryState, raw: unknown): RecoveryState {
     JSON.stringify(policy.checkoutMethods) === JSON.stringify(directory.checkoutMethods)
   ) return state
   return { ...state, policy: { ...policy, ...directory } }
+}
+
+// Authentication, throttling and connectivity failures affect the whole pass.
+function invoiceRejection(code: number) {
+  return code >= 400 && ![401, 403, 408, 429].includes(code)
 }
 
 export class FieldStore {
@@ -425,6 +431,9 @@ export class FieldStore {
       if (updated !== this.data.state) await this.write({ ...this.data, state: updated })
     })
   }
+  hasPendingUploads() {
+    return this.data.queue.some((q) => q.status !== 'Synced')
+  }
   canPollTransfers() {
     return !!this.data?.state.sessionId && !this.data.state.draft && !this.data.state.pendingRecovery &&
       canRefreshRoute(this.data.state, this.data.queue)
@@ -432,7 +441,7 @@ export class FieldStore {
   async sync(manual = false) {
     if (this.session.demo) return
     // Never rebase work that was pending when this pass started.
-    const settled = this.data.queue.every((q) => q.status === 'Synced')
+    const settled = !this.hasPendingUploads()
     const shift = this.canPollTransfers() ? this.data.state.sessionId : null
     const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
     // A matching registration hint can trigger a download but never supplies a stock count.
@@ -486,15 +495,30 @@ export class FieldStore {
       // Checkpoint the entire unsent tail before posting the head, even when that
       // head is blocked by a review. Each backup is immutable and independently durable.
       const batch = this.data.queue
+      const holds = new InvoiceHolds()
+      const blockedBackups = new Set<string>()
       for (const row of batch) {
         if (row.status === 'Synced' || (row as QueueRow & { backedUp?: boolean }).backedUp) continue
         if (!access.recovery && row.status !== 'Conflict') continue
         const event = this.data.state.events.find((e) => e.id === row.id)
         requireRule(event, 'Transaction payload unavailable. Contact support.')
-        const result = await rpc<{ state: string }>('backup_pending', this.session, {
-          event,
-          conflict: row.status === 'Conflict',
-        })
+        let result: { state: string }
+        try {
+          result = await rpc<{ state: string }>('backup_pending', this.session, {
+            event,
+            conflict: row.status === 'Conflict',
+          })
+        } catch (e) {
+          // A rejected invoice checkpoint must never be posted without its backup.
+          if (event.type !== 'sale' || !(e instanceof ApiError) || e.code >= 500 || !invoiceRejection(e.code)) throw e
+          blockedBackups.add(row.id)
+          await this.serial(() => this.write({
+            ...this.data,
+            queue: this.data.queue.map((q) => q.id === row.id && q.status !== 'Conflict'
+              ? { ...q, status: 'Failed', error: 'Invoice backup rejected. Review the original with your supervisor.' } : q),
+          }))
+          continue
+        }
         if (result.state !== 'Disabled')
           await this.serial(() =>
             this.write({
@@ -508,16 +532,20 @@ export class FieldStore {
         if (row.status === 'Synced') continue
         const event = this.data.state.events.find((e) => e.id === row.id)
         requireRule(event, 'Transaction payload unavailable. Contact support.')
-        // Replay the original UUID for a lost receipt. Only a rejected legacy order
-        // can be left for review while the remaining FIFO continues.
+        const action = holds.next(event)
+        if (action === 'stop') break
+        if (action === 'wait') continue
         const legacy =
           event.type === 'order' && event.payload.special === true && event.payload.review == null
-        const review = row.status === 'Conflict' || row.status === 'Failed'
-        if ((row.status === 'Conflict' && !access.approvedIds?.includes(row.id)) || (!manual && review)) {
-          if (legacy) continue
-          break
+        const conflict = row.status === 'Conflict'
+        const approved = conflict && access.approvedIds?.includes(row.id)
+        const review = (conflict && !approved) || (row.status === 'Failed' && !manual)
+        if (legacy && review) continue
+        if (blockedBackups.has(row.id) || review || (!manual && !approved && (row.retryAt ?? 0) > Date.now())) {
+          if (event.type !== 'sale') break
+          holds.hold(event)
+          continue
         }
-        if (!manual && (row.retryAt ?? 0) > Date.now()) break
         const change = (patch: Partial<typeof row>) =>
           this.serial(() =>
             this.write({
@@ -537,7 +565,7 @@ export class FieldStore {
           if (['invoice', 'payment', 'return'].includes(operation)) signal(operation, true)
           const denied = e instanceof ApiError && [401, 403].includes(e.code)
           const permanent =
-            e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code) && !(legacy && denied)
+            e instanceof ApiError && e.code < 500 && ![408, 429].includes(e.code) && !denied
           const attempts = (row.attempts ?? 0) + 1
           await change({
             status: e instanceof ApiError && e.code === 409 ? 'Conflict' : permanent ? 'Failed' : 'Pending',
@@ -547,6 +575,10 @@ export class FieldStore {
           })
           if (denied) throw e
           if (legacy && permanent) continue
+          if (event.type === 'sale' && e instanceof ApiError && invoiceRejection(e.code)) {
+            holds.hold(event)
+            continue
+          }
           return
         }
       }

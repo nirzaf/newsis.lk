@@ -56,7 +56,7 @@ class ConflictMessageTest {
     @Test fun savedConflictsRespectTheDecisionAndKeepTheOriginal() {
         val row = JSONObject().put("reason","Pricing changed or requires review Review the sale from private")
         val pending = ConflictMessage.receipt(row)
-        assertTrue(pending.contains("Pricing changed") && pending.contains("Sync & retry"))
+        assertTrue(pending.contains("Pricing changed") && pending.contains("automatically") && pending.contains("manager approval"))
         assertFalse(pending.contains("private"))
         val rejected = ConflictMessage.receipt(row.put("state","Rejected"))
         assertTrue(rejected.contains("Retry rejected") && rejected.contains("Do not re-enter"))

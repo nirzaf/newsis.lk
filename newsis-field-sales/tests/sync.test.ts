@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { FieldStore, type Snapshot } from '../packages/store'
+import { InvoiceHolds } from '../packages/invoice-holds'
 import { sample, download, push, rpc, ApiError } from '../packages/client'
 import * as location from '../packages/location'
 import { expireEvidence, requireWindow } from '../packages/recovery'
@@ -962,4 +963,143 @@ it('refreshes bank choices without rebasing a draft, retrying a conflict or adva
   expect(latest().queue).toEqual(queue)
   expect(push).toHaveBeenCalledTimes(2)
   expect(download).toHaveBeenCalledTimes(1)
+})
+
+it('posts independent sales past a conflict, then automatically retries only the approved UUID and its dependants', async () => {
+  const { store, latest, start, sale } = await route()
+  const customerId = sale.payload.customerId
+  const payment = await store.dispatch('payment', {
+    customerId, method: 'Cash', amount: 1000, allocations: [{ invoiceId: sale.id, amount: 1000 }],
+  })
+  const goods = await store.dispatch('return', {
+    invoiceId: sale.id, sku: 'N045', qty: 1, damaged: true, category: 'Damage', reason: 'Broken seal',
+  })
+  const independent = await store.dispatch('sale', { ...sale.payload, reference: '', customerId: 'training-1', cash: 45000 })
+  const close = await store.dispatch('checkout', {
+    photo: 'data:image/jpeg;base64,YQ==', latitude: 7, longitude: 80, accuracy: 5, stock: {}, cash: 61000, remark: '',
+  })
+  const original = structuredClone(sale)
+  const shift = latest().state.events[0]
+  let approvedIds: string[] = []
+  vi.mocked(rpc).mockImplementation(async () => ({ status: 'Active', approvedIds }))
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockRejectedValueOnce(new ApiError(409, 'Replenish stock'))
+    .mockImplementation(async (_, e) => ({ reference: 'ERP-' + e.id }))
+  const attempts = () => vi.mocked(push).mock.calls.map(([, event]) => event)
+  await store.sync()
+  expect(attempts()).toEqual([shift, original, independent])
+  expect(latest().queue.map((q) => q.status)).toEqual(['Synced', 'Conflict', 'Pending', 'Pending', 'Synced', 'Pending'])
+  expect(download).toHaveBeenCalledTimes(1)
+  store.stop()
+  const restarted = start()
+  await restarted.initialize()
+  approvedIds = [independent.id]
+  await restarted.sync(true)
+  expect(attempts()).toEqual([shift, original, independent])
+  approvedIds = [original.id]
+  await restarted.sync()
+  await restarted.sync()
+  expect(attempts()).toEqual([shift, original, independent, original, payment, goods, close])
+  expect(latest().queue.every((q) => q.status === 'Synced')).toBe(true)
+  expect(latest().queue[1].reference).toBe('ERP-' + original.id)
+})
+
+it.each([417, 503])('isolates HTTP %i for an invoice while preserving its retry policy', async (code) => {
+  const { store, sale, latest } = await route()
+  const independent = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '', cash: 45000 })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockRejectedValueOnce(new ApiError(code, 'Rejected'))
+    .mockResolvedValue({ reference: 'OTHER' })
+  await store.sync()
+  await store.sync()
+  expect(vi.mocked(push).mock.calls.slice(1).map(([, e]) => e)).toEqual([sale, independent])
+  expect(latest().queue.map((q) => q.status)).toEqual(['Synced', code === 417 ? 'Failed' : 'Pending', 'Synced'])
+  await store.sync(true)
+  expect(vi.mocked(push).mock.calls[3][1]).toEqual(sale)
+})
+
+it('never sends an invoice whose backup was rejected, but checkpoints and posts other stops', async () => {
+  const { store, sale, latest } = await route()
+  const independent = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '', cash: 45000 })
+  vi.mocked(rpc).mockImplementation(async (name, _, body) => {
+    if (name === 'register') return { status: 'Active', recovery: true }
+    if ((body as { event: { id: string } }).event.id === sale.id) throw new ApiError(413, 'Too large')
+    return { state: 'Saved' }
+  })
+  vi.mocked(push).mockResolvedValue({ reference: 'OK' })
+  await store.sync(true)
+  expect(vi.mocked(push).mock.calls.map(([, e]) => e.id)).toEqual([latest().queue[0].id, independent.id])
+  expect(latest().queue.map((q) => q.status)).toEqual(['Synced', 'Failed', 'Synced'])
+})
+
+it('holds a renewed conflict until a new approval and never bypasses read-only access', async () => {
+  const { store, sale, latest } = await route()
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockRejectedValue(new ApiError(409, 'Missing cost'))
+  await store.sync()
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active', approvedIds: [sale.id], readOnly: true })
+  await store.sync()
+  expect(push).toHaveBeenCalledTimes(2)
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', approvedIds: [sale.id], readOnly: false })
+    .mockResolvedValue({ status: 'Active', approvedIds: [], readOnly: false })
+  await store.sync()
+  await store.sync()
+  expect(push).toHaveBeenCalledTimes(3)
+  expect(latest().queue[1].status).toBe('Conflict')
+})
+
+it('applies a prior shift cancellation exactly once on the next automatic check and protects the new cash total', async () => {
+  const { store, latest, sale } = await route()
+  vi.mocked(push).mockResolvedValue({ reference: 'POSTED' })
+  await store.sync()
+  const snapshot = sample()
+  const sessionId = latest().state.sessionId!
+  const old = crypto.randomUUID()
+  snapshot.policy!.returnStock = {
+    sessionId, changes: [{ sku: 'N045', qty: 1 }], cancelledSales: [old], transferRevision: 'reversal',
+  }
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active', openSession: sessionId, transferRevision: 'reversal' })
+  vi.mocked(download).mockResolvedValue(snapshot)
+  expect(latest().state.products[0].stock).toBe(17)
+  await store.sync()
+  expect(latest().state.products[0].stock).toBe(18)
+  expect(latest().state.cancelledSales).toEqual([old])
+  expect(sessionTotals(latest().state).cash).toBe(sale.payload.cash)
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(2)
+  expect(push).toHaveBeenCalledTimes(2)
+  snapshot.products[0].stock++
+  await expect(store.sync(true)).rejects.toThrow('Vehicle stock changed')
+  expect(latest().state.products[0].stock).toBe(18)
+})
+
+it.each([401, 403, 429])('pauses the entire pass for HTTP %i even if the current record is a sale', async (code) => {
+  const { store, sale, latest } = await route()
+  await store.dispatch('sale', { ...sale.payload, reference: '', customerId: 'training-1', cash: 45000 })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockRejectedValueOnce(new ApiError(code, 'Access'))
+  if (code === 429) await store.sync()
+  else await expect(store.sync()).rejects.toMatchObject({ code })
+  expect(push).toHaveBeenCalledTimes(2)
+  expect(latest().queue.map((q) => q.status)).toEqual(['Synced', 'Pending', 'Pending'])
+})
+
+it('holds same-stop work, cancellation requests, split allocations and later shifts without freezing other stops', async () => {
+  const { sale } = await route()
+  const holds = new InvoiceHolds()
+  holds.hold({ ...sale, stopId: 'stop' })
+  expect(holds.next({ ...sale, stopId: 'stop', id: 'same-stop' })).toBe('wait')
+  expect(holds.next({
+    ...sale, type: 'order', id: 'cancel', stopId: undefined,
+    payload: { ...sale.payload, review: 'cancel_invoice', targetId: sale.id, reason: 'Duplicate', delivery: '', special: false },
+  })).toBe('wait')
+  expect(holds.next({
+    ...sale, type: 'payment', id: 'collection', stopId: 'another-stop',
+    payload: { customerId: sale.payload.customerId, amount: 200, method: 'Cash',
+      allocations: [{ invoiceId: 'older', amount: 100 }, { invoiceId: sale.id, amount: 100 }] },
+  })).toBe('wait')
+  expect(holds.next({
+    ...sale, type: 'return', id: 'return', stopId: undefined,
+    payload: { invoiceId: 'older', sku: 'N045', qty: 1, damaged: true, reason: 'Leak' },
+  })).toBe('wait')
+  expect(holds.next({ ...sale, stopId: 'another-stop', id: 'linked' })).toBe('wait')
+  expect(holds.next({ ...sale, stopId: 'separate', id: 'separate' })).toBe('ready')
+  expect(holds.next({ ...sale, stopId: 'new', id: 'new', sessionId: 'tomorrow' })).toBe('stop')
 })
