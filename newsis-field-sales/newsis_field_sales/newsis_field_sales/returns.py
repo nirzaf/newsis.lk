@@ -279,7 +279,8 @@ def vehicle_movements(ctx):
             or type(part["qty"]) is not int
             or part["qty"] <= 0
             or part["qty"] != note.actual_qty
-            or (data["condition"] == "Good") != (note.warehouse == ctx.warehouse)
+            or (data["condition"] == "Good" and not data.get("inspectionOnly"))
+            != (note.warehouse == ctx.warehouse)
         ):
             continue
         if note.warehouse == ctx.warehouse:

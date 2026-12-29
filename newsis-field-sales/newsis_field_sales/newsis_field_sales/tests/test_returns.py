@@ -484,6 +484,19 @@ class TestFieldReturns(IntegrationTestCase):
         credit = dict(note=note, amount=self.rate)
         self.rejected(self.event("sale", dict(self.sale(1), cash=0, returnCredit=credit)))
 
+    def test_inspection_only_replacement_reconciles_during_shift(self):
+        sale, _ = self.send("sale", self.sale(1))
+        _, ref = self.send("return", dict(
+            self.payload, invoiceId=sale, resolution="replacement",
+            category="Incorrect item", condition="Good", warehouse=self.ctx.settings.damaged,
+        ))
+        inspect_return(ref)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku] - 2)
+        self.assertEqual(catalog.inventory(self.ctx.settings.damaged)[self.sku], 1)
+        # Only the replacement leaves the vehicle. Refreshing must not count it twice.
+        self.assert_return_stock(-1)
+        self.assert_return_stock(-1)
+
     def test_replacement_invoices_offset(self):
         sale, _ = self.send("sale", self.sale(1))
         _, ref = self.send("return", dict(self.payload, invoiceId=sale, resolution="replacement"))
