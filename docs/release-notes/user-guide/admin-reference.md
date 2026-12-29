@@ -198,18 +198,18 @@ Solid Nivaran → Filter by NEWSIS-037 → 5 ml variant · [Open walkthrough](ht
 
 ### Add products
 
-1. Open **Admin → Products → Create**. Choose the administrator or staff sign-in and click **Connect to ERPNext**. Sign in if prompted and keep that window open.
+1. Open **Admin → Products → Create**. The authorised Storefront administrator can work entirely in Medusa. Staff using their own ERPNext permissions still select **Connect to ERPNext** and keep that window open.
 2. Enter the product name, a unique lowercase handle, item group, description and public photo. Use **Add size** for each additional pack. Each size needs a unique SKU and a positive RETAIL price in LKR per piece.
-3. Select **Save to ERPNext and sync** once. Eligible sizes publish after catalogue sync. If the result is unclear, check the item in ERPNext before retrying. Record stock separately in ERPNext.
+3. Select **Save product** once. When **Syncing in the background** appears you can leave the page. Refreshing it checks the same request. ERPNext confirms the save first, then eligible sizes publish automatically. If the result is unclear, check the item in ERPNext before retrying. Record stock separately in ERPNext.
 4. You can also create website templates with a handle and Size variants directly in ERPNext. Use ERPNext for bulk imports.
 
 Item template → Add Size · 5 ml → Check unique SKU · [Open walkthrough](https://admin.newsis.lk/app/guides?task=add-products)
 
 ### Edit product information
 
-1. Open **Admin → Products**, choose the linked product and select **Edit**. Connect to ERPNext to load the current details.
+1. Open **Admin → Products**, choose the linked product and select **Edit**. The authorised administrator sees the current ERPNext details automatically.
 2. Update the title, image, group, description or prices. Manage benefits, ingredients, usage and individual variant photos in ERPNext.
-3. If someone changed the item, reload and review the latest values before reapplying your edits. Verify the storefront after sync.
+3. Select **Save product**. If someone changed the item, copy your edits before choosing **Reload product details**, then review the latest values and reapply your edits. Verify the storefront after sync.
 
 Item template → Update usage details → Verify storefront copy · [Open walkthrough](https://admin.newsis.lk/app/guides?task=edit-product-information)
 

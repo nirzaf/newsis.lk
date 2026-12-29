@@ -1,4 +1,5 @@
-"""Medusa editor. Each request runs as the signed-in ERPNext user in one transaction."""
+"""Medusa editor. Web and private worker saves use the same ERPNext transaction."""
+import base64
 import hashlib
 import io
 import json
@@ -110,7 +111,7 @@ def upload(photo, code):
     from PIL import Image
 
     frappe.has_permission("File", "create", throw=True)
-    content = photo.stream.read(10 * 1024 * 1024 + 1)
+    content = photo.read(10 * 1024 * 1024 + 1)
     require(len(content) <= 10 * 1024 * 1024, "Choose an image under 10 MB.")
     with Image.open(io.BytesIO(content)) as source:
         require(source.format in ("JPEG", "PNG", "WEBP") and source.width * source.height <= 25000000,
@@ -128,7 +129,10 @@ def upload(photo, code):
 @frappe.whitelist(methods=["POST"])
 def save_product(payload: str):
     authorize()
-    data = json.loads(payload)
+    return apply_product(json.loads(payload), frappe.request.files.get("photo").stream if "photo" in frappe.request.files else None)
+
+
+def apply_product(data, photo):
     handle = text(data.get("handle"), 110)
     require(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", handle), "Use a lowercase hyphenated handle.")
     title = text(data.get("title"), 120)
@@ -144,7 +148,7 @@ def save_product(payload: str):
     if code:
         before, parent, existing = snapshot(text(code), True)
         require(before["revision"] == data.get("revision") and before["handle"] == handle,
-                "The ERPNext product changed. Reconnect and review the latest details.")
+                "The ERPNext product changed. Reload and review the latest details.")
     else:
         code = "NEWSIS-" + handle.upper()
         require(not frappe.db.exists("Item", code) and not frappe.db.exists("Item", {"custom_qts_handle": handle}),
@@ -153,7 +157,6 @@ def save_product(payload: str):
         parent = frappe.get_doc(doctype="Item", item_code=code, has_variants=1,
             custom_qts_handle=handle, attributes=[dict(attribute="Size")], **common)
     variants = validate_rows(data.get("variants"), options, existing)
-    photo = frappe.request.files.get("photo")
     require(photo or existing, "Choose a public product photo.")
     previous = parent.image
     old_title = parent.item_name
@@ -190,3 +193,30 @@ def save_product(payload: str):
             frappe.get_doc(doctype="Item Price", item_code=sku, price_list="RETAIL",
                 uom=item.stock_uom, valid_from=today(), price_list_rate=float(amount)).insert()
     return dict(code=code, handle=handle)
+
+
+def process_job(job_id, task):
+    """Private worker only. The receipt and Item changes commit together."""
+    from newsis_sidebar.commerce import lookup, record
+
+    authorize()
+    product = task.get("product")
+    code = task.get("code")
+    if not product:
+        return load_product(code or "")
+    require(re.fullmatch(r"[a-f0-9]{64}", job_id), "Invalid catalogue request.")
+    require(product.get("code") == code, "Check the linked website template.")
+    key = "catalogue-" + job_id
+    # Also serializes an old consumer completing after a lease expires.
+    document("Item Attribute", "Size", True)
+    receipt = lookup(key)
+    if receipt:
+        details = json.loads(receipt.details)
+        require(details["fingerprint"] == task["fingerprint"] and details["actor"] == task["actor"],
+                "This request has already been used.")
+        return details["result"]
+    photo = io.BytesIO(base64.b64decode(task["photo"], validate=True)) if task.get("photo") else None
+    result = apply_product(product, photo)
+    record(key, "Catalogue", task["requestId"], "Saved", target=document("Item", result["code"], False),
+           details=dict(actor=task["actor"], result=result, fingerprint=task["fingerprint"]))
+    return result

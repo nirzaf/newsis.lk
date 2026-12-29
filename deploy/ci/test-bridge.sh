@@ -39,6 +39,15 @@ docker exec "$net-app" node --input-type=module -e '
     await new Promise(r=>setTimeout(r,500))
   }
   if(!(await fetch(url+"/health")).ok) throw Error("Startup projection failed")
+  for (const path of ["catalogue-changed", "catalogue-changed", "catalogue-saved"]) {
+    if ((await fetch(url+"/"+path,{method:"POST"})).status!==202) throw Error("Catalogue wake failed")
+  }
+' || { docker logs "$net-app"; exit 1; }
+test "$(docker exec "$net-redis" redis-cli exists qts:projection)" = 1
+test "$(docker exec "$net-redis" redis-cli llen qts:catalogue-wake)" = 1
+test "$(docker exec "$net-redis" redis-cli llen qts:wake)" = 0
+docker exec "$net-app" node --input-type=module -e '
+  const url = "http://127.0.0.1:3100"
   for(let i=0;i<2;i++){
     if((await fetch(url+"/orders-changed",{method:"POST"})).status!==202) throw Error("Wake failed")
   }

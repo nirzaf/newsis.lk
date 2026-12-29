@@ -14,6 +14,7 @@ Run the following from a second shell with the same fixture path. The tests save
 
 ```sh
 node tests/centre-http.cjs "$NEWSIS_TEST_FIXTURE"
+python3 tests/catalogue-http.py "$NEWSIS_TEST_FIXTURE"
 node tests/image-http.cjs "$NEWSIS_TEST_FIXTURE"
 NODE_PATH="$PWD/../../newsis-field-sales/node_modules" node tests/image-browser.cjs "$NEWSIS_TEST_FIXTURE"
 node tests/centre-deals-http.cjs "$NEWSIS_TEST_FIXTURE"
