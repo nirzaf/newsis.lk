@@ -188,6 +188,65 @@ class FieldSalesTest {
         }
     }
 
+    @Test fun invoiceConflictPassesIndependentStopsAndRetriesOnBackgroundApproval() {
+        fun record(id: String, type: String, payload: JSONObject = JSONObject()) = JSONObject()
+            .put("id",id).put("deviceId",user.device).put("sessionId","shift")
+            .put("type",type).put("payload",payload)
+        val invoice = record("invoice","sale",JSONObject().put("cash",45000)).put("stopId","invoice")
+        val rows = listOf(
+            invoice,
+            record("cancel","order",JSONObject().put("review","cancel_invoice").put("targetId","invoice")),
+            record("collection","payment",JSONObject().put("allocations",JSONArray()
+                .put(JSONObject().put("invoiceId","invoice")).put(JSONObject().put("invoiceId","older")))),
+            record("return","return",JSONObject().put("invoiceId","older")),
+            record("visit","visit").put("stopId","invoice"),
+            record("other","sale").put("stopId","other"),
+            record("close","checkout"),
+        )
+        val server = object : Delivery {
+            val attempts = mutableListOf<String>()
+            var approved = false
+            var readOnly = false
+            override fun confirmDevice(s: Session) {}
+            override fun registration(s: Session) = JSONObject().put("readOnly",readOnly)
+                .put("approvedIds",JSONArray().put(if (approved) "invoice" else "other"))
+            override fun push(s: Session, payload: String): String {
+                val id = JSONObject(payload).getString("id")
+                attempts.add(id)
+                if (id == "invoice") {
+                    assertEquals(invoice.toString(),payload)
+                    if (!approved) throw ApiFailure(409)
+                }
+                return "ERP-$id"
+            }
+        }
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0,JSONObject(state(2)).put("events",JSONArray()).toString(),JSONArray())
+            rows.forEachIndexed { index, body ->
+                db.restore(user,index + 1L,body.getString("id"),JSONObject().put("event",body).put("state","Saved"))
+            }
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertEquals(listOf("invoice","other"),server.attempts)
+            assertEquals("Conflict",db.load().getJSONArray("queue").getJSONObject(0).getString("status"))
+        }
+        Ledger(sandbox).use { db ->
+            assertFalse(OutboxWorker.drain(db,true,server))
+            server.approved = true
+            server.readOnly = true
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertEquals(listOf("invoice","other"),server.attempts)
+            server.readOnly = false
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertEquals(listOf("invoice","other","invoice","cancel","collection","return","visit","close"),server.attempts)
+            val synced = db.load().getJSONArray("queue")
+            rows.forEachIndexed { index, body ->
+                assertEquals("ERP-" + body.getString("id"),synced.getJSONObject(index).getString("reference"))
+            }
+        }
+    }
+
     @Test fun legacyConflictDoesNotReleaseAFailedFinancialDependencyOrLoseItsReceipt() {
         fun order(id: String, special: Boolean) = event(id).apply {
             val body = JSONObject(getString("payload")).put("type","order")

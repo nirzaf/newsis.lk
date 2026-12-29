@@ -139,6 +139,34 @@ class TestFieldReturns(IntegrationTestCase):
         self.assert_return_stock(3)
         self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku])
 
+    def test_previous_shift_cancellation_restores_one_unit_only_in_the_reversal_shift(self):
+        event, bill = self.send("sale", dict(self.sale(1), cash=0))
+        self.send("checkout", dict(cash=0, **route.evidence()))
+
+        def open_next():
+            self.session_id = route.key()
+            self.send("checkin", dict(stock=catalog.inventory(pilot.WAREHOUSE, physical=True), **route.evidence()))
+            self.assert_return_stock(0)
+            self.assertEqual(v1.register(self.device)["transferRevision"], "")
+
+        open_next()
+        frappe.set_user("Administrator")
+        frappe.get_doc("Sales Invoice", bill).cancel()
+        frappe.set_user(pilot.REP_USER)
+        revision = v1.register(self.device)["transferRevision"]
+        self.assertTrue(revision)
+        for _ in range(2):
+            data = v1.bootstrap(self.device, "2")
+            self.assertEqual(data["policy"]["returnStock"], dict(
+                sessionId=self.session_id, changes=[dict(sku=self.sku, qty=1)],
+                cancelledSales=[event], transferRevision=revision,
+            ))
+            self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == self.sku), self.stock[self.sku])
+        self.assertEqual(returns.reversed_sales(self.ctx, self.session_id), [])
+        _, settlement = self.send("checkout", dict(cash=0, **route.evidence()))
+        self.assertEqual(frappe.db.get_value("Field Sales Settlement", settlement, "expected"), 0)
+        open_next()
+
     def test_vehicle_stock_counts_both_sides_of_exchanges(self):
         sale, _ = self.send("sale", dict(self.sale(3), cash=3 * self.rate))
         p = dict(self.payload, invoiceId=sale, resolution="replacement")

@@ -330,11 +330,16 @@ internal class Ledger(context: Context) : AutoCloseable {
 
     data class Claim(val id: String, val body: String, val attempt: Int)
 
-    fun retry(s: Session, approved: Set<String> = emptySet()) = transaction {
+    fun retry(s: Session, approved: Set<String> = emptySet(), manual: Boolean = true,
+              blockedBackups: Set<String> = emptySet()) = transaction {
         if (session().sid != s.sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
-        db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND status IN ('Pending','Failed')",
+        if (manual) db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND status IN ('Pending','Failed')",
             arrayOf(s.user,s.device))
-        for (id in approved)
+        for (id in blockedBackups)
+            db.execSQL("""UPDATE outbox SET status='Failed',error='Invoice backup rejected. Review the original with your supervisor.'
+                WHERE user=? AND device=? AND id=? AND backed_up=0 AND status IN ('Pending','Failed')""",
+                arrayOf(s.user,s.device,id))
+        for (id in approved - blockedBackups)
             db.execSQL("UPDATE outbox SET next_run=0,status='Pending',error=NULL WHERE user=? AND device=? AND id=? AND status='Conflict'",
                 arrayOf(s.user,s.device,id))
     }
@@ -433,21 +438,40 @@ internal class Ledger(context: Context) : AutoCloseable {
 
     private data class Head(val id: String, val nextRun: Long, val tries: Int)
 
-    // Only a legacy special order held for review can be passed. Keep every other
-    // dependency, live lease and network backoff in the original FIFO sequence.
+    // Only reviewed or delayed invoices and retired special orders can be
+    // passed. Never jump a live delivery lease or a shift boundary.
     private fun head(s: Session): Head? {
+        val holds = InvoiceHolds()
+        var delayed: Head? = null
+        val now = System.currentTimeMillis()
         db.rawQuery("""SELECT id,status,next_run,tries FROM outbox
             WHERE user=? AND device=? AND status!='Synced' ORDER BY rowid""",
             arrayOf(s.user,s.device)).use {
             while (it.moveToNext()) {
-                val id = it.getString(0)
-                if (it.getString(1) in setOf("Failed", "Conflict")) {
-                    if (legacySpecial(pendingBody(s,id))) continue
-                    return null
+                val row = Head(it.getString(0),it.getLong(2),it.getInt(3))
+                val status = it.getString(1)
+                if (status == "Syncing" && row.nextRun > now) return row
+                val review = status == "Failed" || status == "Conflict"
+                val waiting = status == "Pending" && row.nextRun > now
+                if (!holds.active && !review && !waiting) return row
+                val body = pendingBody(s,row.id)
+                val event = JSONObject(body)
+                when (holds.next(event)) {
+                    InvoiceHolds.Action.STOP -> return delayed
+                    InvoiceHolds.Action.WAIT -> continue
+                    InvoiceHolds.Action.READY -> Unit
                 }
-                return Head(id,it.getLong(2),it.getInt(3))
+                if (review && legacySpecial(body)) continue
+                if ((review || waiting) && event.optString("type") == "sale") {
+                    holds.hold(event)
+                    if (waiting && delayed == null) delayed = row
+                    continue
+                }
+                return if (review) delayed else row
             }
-            return null
+            // Keep WorkManager scheduled for a transient failure, never for a
+            // supervisor hold alone. Registration is also checked periodically.
+            return delayed
         }
     }
 

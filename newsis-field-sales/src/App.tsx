@@ -260,7 +260,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     const poll = () => {
       if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers())) {
         void store.refresh().then(() => {
-          if (navigator.onLine) void sync(false, true)
+          if (navigator.onLine) void sync(false, !store.hasPendingUploads())
         }).catch(() => exit('Sign in to resume.'))
       } else if (navigator.onLine) void sync(false)
     }
@@ -277,9 +277,10 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
       window.removeEventListener('offline', onlineNow)
     }
   }, [store, sync, exit, session.demo])
-  const pending = snapshot?.queue.at(-1)
+  const tail = snapshot?.queue.at(-1)
+  const pending = tail?.status === 'Pending' ? tail.id : undefined
   useEffect(() => {
-    if (online && pending?.status === 'Pending') void sync(false)
+    if (online && pending) void sync(false)
   }, [pending, online, sync])
   return (
     <>

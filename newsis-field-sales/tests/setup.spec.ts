@@ -681,3 +681,66 @@ test('an open cheque picker receives approved banks without replacing the route'
   await expect(page.getByText(banks[1], { exact: true })).toBeVisible()
   expect(downloads).toBe(1)
 })
+
+test('mobile sync passes a blocked invoice and retries its original event on approval without a tap', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with synthetic ERP responses')
+  await page.setViewportSize({ width: 360, height: 760 })
+  const ids = [crypto.randomUUID(), crypto.randomUUID()]
+  const pending = new Set<string>(ids)
+  const attempts: { id: string }[] = []
+  let approved = false
+  await page.route('**/api/**', async (route) => {
+    const req = route.request()
+    const action = new URL(req.url()).pathname.split('.').pop()
+    const body = req.postData() ? req.postDataJSON() : {}
+    let message: unknown = {}
+    if (action === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'test' }
+    if (action === 'register') message = {
+      status: 'Active', openSession: 'shift', recovery: true, pendingIds: [...pending],
+      approvedIds: approved && pending.has(ids[0]) ? [ids[0]] : [],
+    }
+    if (action === 'bootstrap') message = {
+      user: 'seller', salesperson: 'Seller', route: 'Kandy', warehouse: 'Van', invoices: [],
+      products: [{ sku: '1', name: 'Shampoo', unit: 'pack', group: 'Hair', price: 100, stock: 10 }],
+      customers: ids.map((id, i) => ({
+        id, name: 'Outlet ' + i, phone: '', address: '', area: 'Kandy', creditLimit: 0, outstanding: 0,
+      })),
+    }
+    if (action === 'restore_pending') message = {
+      state: 'Saved',
+      event: {
+        id: body.eventId, deviceId: body.deviceId, sessionId: 'shift', stopId: body.eventId,
+        type: 'sale', createdAt: new Date().toISOString(),
+        payload: { customerId: body.eventId, cash: 100, total: 100, reference: '',
+          lines: [{ sku: '1', qty: 1, price: 100, discountBps: 0, taxBps: 0 }] },
+      },
+    }
+    if (action === 'backup_pending') message = { state: 'Saved' }
+    if (action === 'push') {
+      const { event } = body
+      attempts.push(event)
+      if (event.id === ids[0] && !approved) message = { conflict: 'review', state: 'Pending', reason: 'Stock changed.' }
+      else {
+        pending.delete(event.id)
+        message = { reference: 'INV-' + ids.indexOf(event.id) }
+      }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('test')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: /Online · 1 failed/ }).click()
+  await expect(page.getByText('Sales Invoice · Conflict')).toBeVisible()
+  await expect(page.getByText('Sales Invoice · Synced')).toBeVisible()
+  await expect(page.getByText(/Stock changed.*automatically/)).toBeVisible()
+  expect(attempts.map((e) => e.id)).toEqual(ids)
+  approved = true
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByRole('button', { name: /Online · 0 pending/ })).toBeVisible()
+  await expect(page.getByText('Sales Invoice · Synced')).toHaveCount(2)
+  await expect(page.getByText('Sync review needed')).toHaveCount(0)
+  expect(attempts).toHaveLength(3)
+  expect(attempts[2]).toEqual(attempts[0])
+})

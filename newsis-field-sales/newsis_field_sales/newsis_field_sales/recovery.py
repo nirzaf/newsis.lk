@@ -56,7 +56,7 @@ def registered(doc, settings):
         fields=["name", "state", "source_device"],
         order_by="creation asc, name asc",
     )
-    from .stock import shift_transfers, transfer_revision
+    from .stock import shift_reversals, shift_transfers, transfer_revision
 
     day = frappe.db.get_value(
         "Field Sales Session",
@@ -67,7 +67,8 @@ def registered(doc, settings):
     hint = {}
     if day and day.warehouse and day.active_vehicle == day.warehouse:
         transfers = shift_transfers(settings.company, day.warehouse, day.creation)
-        hint["transferRevision"] = transfer_revision(transfers)
+        reversals = shift_reversals(settings.company, day.warehouse, doc.agent, day.creation)
+        hint["transferRevision"] = transfer_revision(transfers, reversals)
     return {
         **hint,
         "recovery": _enabled(doc.name),

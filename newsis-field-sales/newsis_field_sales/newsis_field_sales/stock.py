@@ -54,9 +54,38 @@ def shift_transfers(company, warehouse, since):
     return [row for row in rows if row.actual_qty == int(row.actual_qty)]
 
 
-def transfer_revision(rows):
+def shift_reversals(company, warehouse, agent, since):
+    """Candidate reversal legs created during this shift, even for older sales.
+
+    ERPNext backdates the reversal's posting time to the invoice. Only the
+    positive ledger entry's creation time tells us when stock came back.
+    """
+    sle = frappe.qb.DocType("Stock Ledger Entry")
+    tx = frappe.qb.DocType("Mobile Sync Transaction")
+    return (
+        frappe.qb.from_(sle)
+        .join(tx)
+        .on((tx.reference == sle.voucher_no) & (tx.warehouse == sle.warehouse))
+        .where(
+            (sle.company == company)
+            & (sle.warehouse == warehouse)
+            & (sle.voucher_type == "Sales Invoice")
+            & (sle.creation >= since)
+            & (sle.is_cancelled == 1)
+            & (sle.actual_qty > 0)
+            & (tx.agent == agent)
+            & (tx.kind == "sale")
+            & (tx.state == "Synced")
+        )
+        .select(sle.name, sle.voucher_detail_no)
+        .orderby(sle.creation, sle.name)
+    ).run(as_dict=True)
+
+
+def transfer_revision(rows, reversals=()):
     # An opaque hint for the device poll. Only bootstrap can authorise a delta.
-    return hashlib.sha256(json.dumps([row.name for row in rows]).encode()).hexdigest() if rows else ""
+    keys = [row.name for row in rows] + ["cancel:" + row.name for row in reversals]
+    return hashlib.sha256(json.dumps(keys).encode()).hexdigest() if keys else ""
 
 
 def idle(settings, vehicle):

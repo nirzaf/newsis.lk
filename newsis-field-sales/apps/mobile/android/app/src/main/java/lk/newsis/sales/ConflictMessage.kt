@@ -116,7 +116,7 @@ internal object ConflictMessage {
         return if (data.optString("state") == "Rejected") {
             "Retry rejected. $why Contact your manager. Do not re-enter the record."
         } else {
-            "$why After manager approval, tap Sync & retry. Do not re-enter the record."
+            "$why Sync retries automatically when online after manager approval. Do not re-enter the record."
         }
     }
 }

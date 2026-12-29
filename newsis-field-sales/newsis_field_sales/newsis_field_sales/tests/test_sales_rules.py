@@ -53,6 +53,30 @@ class TestApprovedSales(IntegrationTestCase):
         finally:
             frappe.set_user(pilot.REP_USER)
 
+    def test_later_sale_and_approved_replay_each_post_once(self):
+        held = self.event("sale", dict(self.sale(1), cash=self.rate))
+        later = self.event("sale", dict(self.sale(2), cash=self.rate * 2))
+        review = recovery.backup_pending(held, conflict=True)["review"]
+        recovery.backup_pending(later)
+        self.assertEqual(v1.push(held)["state"], "Pending")
+        receipt = v1.push(later)
+        self.assertEqual(v1.push(later), receipt)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 48)
+        self.assertEqual(v1.register(self.device)["approvedIds"], [])
+        frappe.set_user(pilot.MANAGER_USER)
+        approvals.decide_request(review, "Approved")
+        frappe.set_user(pilot.REP_USER)
+        self.assertEqual(v1.register(self.device)["approvedIds"], [held["id"]])
+        released = v1.push(held)
+        self.assertNotEqual(receipt["reference"], released["reference"])
+        self.assertEqual(v1.push(held), released)
+        self.assertEqual(v1.register(self.device)["approvedIds"], [])
+        self.assertEqual(frappe.db.count("Sales Invoice"), 2)
+        self.assertEqual(frappe.db.count("Payment Entry"), 2)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 47)
+        _, settlement = self.send("checkout", dict(cash=self.rate * 3, **route.evidence()))
+        self.assertEqual(frappe.db.get_value("Field Sales Settlement", settlement, "difference"), 0)
+
     def test_signed_stock_and_replay(self):
         frappe.set_user("Administrator")
         product = frappe.get_doc("Item", self.sku)
@@ -648,6 +672,7 @@ class TestApprovedSales(IntegrationTestCase):
             self.assertEqual(data["policy"]["returnStock"], dict(
                 sessionId=self.session_id, changes=[dict(sku=self.sku, qty=2)],
                 cancelledSales=[event["id"]],
+                transferRevision=v1.register(self.device)["transferRevision"],
             ))
             self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == self.sku), 50)
         self.assertEqual(v1.push(event)["reference"], invoice)

@@ -346,8 +346,9 @@ function Sync() {
 					<div className="nf-card nf-stack" role="alert">
 						<strong>Sync review needed</strong>
 						<p>
-							Keep this record on the device. Ask a supervisor to approve the
-							conflict before retrying. Retired orders stay separate and do not block other uploads.
+							Keep the original record here. Sync retries automatically when online
+							after supervisor approval. Other stops can sync while an invoice is under
+							review. Linked records and shift closing wait for the invoice.
 						</p>
 					</div>
 				)}
@@ -385,7 +386,7 @@ function Sync() {
 										{customer && `${customer.name} · `}
 										{e && `${when(e.createdAt)} · `}
 										{shortRef(q.reference || q.id)}
-										{q.error && <span role="alert">{q.error}</span>}
+										{q.error && <span role="alert" style={{ display: "block", marginTop: 4 }}>{q.error}</span>}
 									</>
 								}
 							/>

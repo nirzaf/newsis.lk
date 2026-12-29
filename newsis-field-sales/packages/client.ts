@@ -187,7 +187,7 @@ export async function push(s: Session, event: FieldEvent) {
       409,
       result.state === 'Rejected'
         ? 'Supervisor rejected this record. Contact support with the original transaction.'
-        : [result.reason, 'Supervisor approval required. Sync again after approval.']
+        : [result.reason, 'Sync retries automatically when online after supervisor approval. Do not re-enter the record.']
             .filter(Boolean)
             .join(' '),
     )
