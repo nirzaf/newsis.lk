@@ -169,16 +169,33 @@ def _stock_postings(bill, company, since):
 
 
 def reversed_sales(ctx, session_id, reversals=()):
-    """Match a cancelled shift invoice to both sides of its native stock reversal."""
+    """Match a cancelled invoice or older credit note to both native ledger legs."""
     tx = frappe.qb.DocType("Mobile Sync Transaction")
     bill = frappe.qb.DocType("Sales Invoice")
     item = frappe.qb.DocType("Sales Invoice Item")
     entry = frappe.qb.DocType("Stock Ledger Entry")
     # Cash settlement remains scoped to sales from this session. Only the
     # vehicle refresh adds older lines restored after the opening count.
-    eligible = tx.session_id == session_id
+    eligible = (tx.session_id == session_id) & (tx.kind == "sale") & (bill.is_return == 0)
     if reversals:
-        eligible = eligible | item.name.isin([row.voucher_detail_no for row in reversals])
+        sales = [row.voucher_detail_no for row in reversals if row.kind == "sale"]
+        credits = [row.voucher_detail_no for row in reversals if row.kind == "return"]
+        if sales:
+            eligible = eligible | ((tx.kind == "sale") & (bill.is_return == 0) & item.name.isin(sales))
+        if credits:
+            approval = frappe.qb.DocType("Field Approval")
+            approved = (
+                frappe.qb.from_(approval).select(approval.name)
+                .where(
+                    (approval.name == approval.subject) & (approval.result == bill.name)
+                    & approval.kind.isin(KINDS) & (approval.state == "Approved")
+                    & (approval.requester == ctx.user) & (approval.reviewer != "")
+                    & (approval.reviewer != approval.requester)
+                )
+            )
+            eligible = eligible | (
+                (tx.kind == "return") & (bill.is_return == 1) & item.name.isin(credits) & tx.name.isin(approved)
+            )
     rows = (
         frappe.qb.from_(tx)
         .join(bill)
@@ -198,14 +215,16 @@ def reversed_sales(ctx, session_id, reversals=()):
             eligible
             & (tx.agent == ctx.user)
             & (tx.warehouse == ctx.warehouse)
-            & (tx.kind == "sale")
             & (tx.state == "Synced")
             & (bill.company == ctx.settings.company)
             & (bill.currency == "LKR")
             & (bill.docstatus == 2)
-            & (bill.is_return == 0)
             & (bill.update_stock == 1)
             & (item.warehouse == ctx.warehouse)
+            & (
+                ((bill.is_return == 0) & (item.stock_qty > 0))
+                | ((bill.is_return == 1) & (item.stock_qty < 0))
+            )
             & (entry.is_cancelled == 1)
         )
         .select(tx.name, item.name.as_("line"), item.item_code, item.stock_qty, entry.actual_qty)
@@ -216,7 +235,7 @@ def reversed_sales(ctx, session_id, reversals=()):
     return [
         (event, sku, int(qty))
         for (event, _, sku, qty), movements in pairs.items()
-        if qty > 0 and qty == int(qty) and sorted(movements) == [-qty, qty]
+        if qty == int(qty) and sorted(movements) == [-abs(qty), abs(qty)]
     ]
 
 
@@ -316,16 +335,21 @@ def vehicle_movements(ctx):
     cancelled = set()
     reversals = stock.shift_reversals(company, ctx.warehouse, ctx.user, day.creation)
     for event, sku, qty in reversed_sales(ctx, day.name, reversals):
-        cancelled.add(event)
+        if qty > 0:
+            cancelled.add(event)
         totals[sku] = totals.get(sku, 0) + qty
     # ERPNext can load or unload the van without a Field Sales loading sheet.
-    # A cancelled transfer disappears from these totals, reversing it once.
+    # Include only the portion of the transfer lifecycle after check-in.
     transfers = stock.shift_transfers(company, ctx.warehouse, day.creation)
     latest = {}
     for row in transfers:
         sku = row.item_code
         qty = int(row.actual_qty)
         totals[sku] = totals.get(sku, 0) + qty
+        if row.is_cancelled:
+            # A backdated reversal's qty_after_transaction is not the live balance.
+            latest.pop(sku, None)
+            continue
         balance = int(row.qty_after_transaction)
         latest[sku] = dict(
             sku=sku,
@@ -336,7 +360,7 @@ def vehicle_movements(ctx):
     result = dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
     if transfers or reversals:
         result["transferRevision"] = stock.transfer_revision(transfers, reversals)
-    if transfers:
+    if latest:
         result["transfers"] = sorted(latest.values(), key=lambda item: item["at"], reverse=True)
     if cancelled:
         result["cancelledSales"] = sorted(cancelled)
@@ -978,6 +1002,16 @@ def decide(row, approved, reason):
     qty = data["qty"]
     require(len(items) == 1 or (original and data["resolution"] == "credit"))
     resolution = data["resolution"]
+    if resolution == "replacement":
+        # A damaged or inspection-only item does not replenish the van.
+        # Lock the physical count before either voucher, even for items
+        # for which ERPNext would otherwise allow negative stock.
+        physical = catalog.inventory(tx.warehouse, True, physical=True)
+        incoming = qty if warehouse == tx.warehouse else 0
+        consistent(
+            physical.get(data["sku"], 0) + incoming >= qty,
+            "Replenish vehicle stock before retrying.",
+        )
     original_due = cents(original.outstanding_amount) if original else 0
     if resolution == "refund":
         require(
@@ -1055,6 +1089,7 @@ def decide(row, approved, reason):
             replacement.docstatus == 1
             and replacement.update_stock
             and len(replacement.items) == 1
+            and replacement.items[0].item_code == data["sku"]
             and replacement.items[0].stock_qty == qty
             and replacement.items[0].warehouse == tx.warehouse
             and cents(replacement.grand_total) == amount,

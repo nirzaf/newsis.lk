@@ -194,6 +194,34 @@ class TestFieldReturns(IntegrationTestCase):
         self.assert_return_stock(0)
         self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku])
 
+    def test_cancelling_previous_shift_credit_note_removes_only_the_returned_units(self):
+        _, request = self.send("return", dict(self.payload, invoiceId="", customerId=self.customer))
+        note = inspect_return(request)
+        self.assert_return_stock(1)
+        self.send("checkout", dict(cash=0, **route.evidence()))
+        self.session_id = route.key()
+        opening = catalog.inventory(pilot.WAREHOUSE, physical=True)
+        self.send("checkin", dict(stock=opening, **route.evidence()))
+        self.assert_return_stock(0)
+        frappe.set_user("Administrator")
+        frappe.get_doc("Sales Invoice", note).cancel()
+        frappe.set_user(pilot.REP_USER)
+        legs = frappe.get_all("Stock Ledger Entry", filters=dict(voucher_no=note), pluck="actual_qty")
+        self.assertEqual(sorted(legs), [-1, 1])
+        self.assertFalse(frappe.db.count("GL Entry", dict(voucher_no=note, is_cancelled=0)))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], opening[self.sku] - 1)
+        revision = v1.register(self.device)["transferRevision"]
+        self.assertTrue(revision)
+        for _ in range(2):
+            self.assertEqual(v1.bootstrap(self.device, "2")["policy"]["returnStock"], dict(
+                sessionId=self.session_id, changes=[dict(sku=self.sku, qty=-1)], transferRevision=revision,
+            ))
+        self.assertEqual(returns.reversed_sales(self.ctx, self.session_id), [])
+        self.send("checkout", dict(cash=0, **route.evidence()))
+        self.session_id = route.key()
+        self.send("checkin", dict(stock=self.stock, **route.evidence()))
+        self.assert_return_stock(0)
+
     def test_vehicle_stock_is_bound_to_active_device_and_vehicle(self):
         for change in (
             dict(user=pilot.MANAGER_USER),

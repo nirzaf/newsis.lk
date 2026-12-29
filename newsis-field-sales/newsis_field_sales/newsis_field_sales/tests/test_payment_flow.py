@@ -516,3 +516,47 @@ class TestPaymentFlow(IntegrationTestCase):
             prior=request,
             reason="Unrelated rejection",
         )
+
+    def test_bank_hold_cannot_consume_other_debt_after_external_settlement(self):
+        from newsis_field_sales import finance
+
+        self.send("checkin", dict(stock=self.stock, **test_route.evidence()))
+        _, bill = self.send("sale", dict(self.sale(1), cash=0))
+        self.send("sale", dict(self.sale(1), cash=0))
+        self.send("payment", dict(
+            customerId=self.customer, method="Bank", amount=self.rate, bank="Training",
+            allocations=[dict(invoiceId=bill, amount=self.rate)], photo=test_route.evidence()["photo"],
+        ))
+        frappe.set_user("Administrator")
+        settings = frappe.get_single("Field Sales Settings")
+        for paid in (self.rate - 1, 1):
+            finance.receive(settings, self.customer, paid, {bill: paid}, "Cash")
+            frappe.set_user(pilot.REP_USER)
+            data = v1.bootstrap(self.device, "2")
+            shop = next(c for c in data["customers"] if c["id"] == self.customer)
+            invoice = next(i for i in data["invoices"] if i["id"] == bill)
+            self.assertEqual(shop.get("pendingBank", 0), invoice["outstanding"])
+            self.assertEqual(invoice.get("pendingBank", 0), invoice["outstanding"])
+            self.assertEqual(shop["outstanding"] - shop.get("pendingBank", 0), self.rate)
+            frappe.set_user("Administrator")
+        self.assertEqual(frappe.db.count("Cheque Register", {"state": "Received"}), 1)
+
+    def test_clearance_retry_rechecks_external_cancellation(self):
+        from newsis_field_sales.access import insert
+
+        self.send("checkin", dict(stock=self.stock, **test_route.evidence()))
+        frappe.set_user("Administrator")
+        bank = insert("Bank", bank_name="Synthetic bank")
+        frappe.set_user(pilot.REP_USER)
+        key, _ = self.send("payment", dict(customerId=self.customer, amount=self.rate,
+            method="Bank", bankId=bank.name, referenceNo="SYNTH-1",
+            allocations=[], photo=test_route.evidence()["photo"]))
+        frappe.set_user(pilot.MANAGER_USER)
+        cleared = v1.verify_collection(key, "Cleared")
+        self.assertEqual(v1.verify_collection(key, "Cleared"), cleared)
+        frappe.set_user("Administrator")
+        frappe.get_doc("Payment Entry", cleared["reference"]).cancel()
+        frappe.set_user(pilot.MANAGER_USER)
+        self.assertRaises(frappe.ValidationError, v1.verify_collection, key, "Cleared")
+        self.assertEqual(frappe.db.count("Payment Entry"), 1)
+        self.assertFalse(frappe.db.count("Payment Entry", {"docstatus": 1}))
