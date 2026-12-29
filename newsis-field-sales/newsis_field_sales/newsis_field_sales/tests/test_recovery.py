@@ -24,7 +24,7 @@ class TestRecovery(IntegrationTestCase):
         frappe.db.savepoint("recovery_test")
         self.device = key()
         frappe.set_user(pilot.REP_USER)
-        v1.register(self.device)
+        self.assertNotIn("bankDirectory", v1.register(self.device))
         frappe.set_user(pilot.MANAGER_USER)
         v1.device_status(self.device, "Active")
         frappe.set_user(pilot.REP_USER)
@@ -44,6 +44,17 @@ class TestRecovery(IntegrationTestCase):
             "offline": True,
             "offlinePermit": self.grant["offlinePermit"],
         }
+
+    def test_directory_matches_bootstrap_and_requires_active_device(self):
+        directory = self.grant["bankDirectory"]
+        options = v1.bootstrap(self.device, pricingVersion="2")["policy"]
+        self.assertEqual(directory["bankRevision"], options["version"])
+        for key in ("banks", "chequeBanks", "checkoutMethods"):
+            self.assertEqual(directory[key], options[key])
+        frappe.set_user(pilot.MANAGER_USER)
+        v1.device_status(self.device, "Revoked")
+        frappe.set_user(pilot.REP_USER)
+        self.assertNotIn("bankDirectory", v1.register(self.device))
 
     def tearDown(self):
         frappe.set_user("Administrator")

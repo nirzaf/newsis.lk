@@ -77,13 +77,24 @@ def approved_cheque_banks(settings, banks):
     return [bank for bank in banks if bank in approved]
 
 
+def bank_options(settings):
+    banks = frappe.get_all("Bank", pluck="name", order_by="name")
+    cheque_banks = approved_cheque_banks(settings, banks)
+    return dict(
+        banks=banks,
+        chequeBanks=cheque_banks,
+        checkoutMethods=[
+            m for m in settings["checkoutMethods"]
+            if (m == "Bank" and banks) or (m == "Cheque" and cheque_banks)
+        ],
+    )
+
+
 def options(ctx):
     settings = config()
     route = route_info(ctx)
     targets = settings.get("targets", {})
     target = targets.get(ctx.salesperson) if isinstance(targets, dict) else None
-    banks = frappe.get_all("Bank", pluck="name", order_by="name")
-    cheque_banks = approved_cheque_banks(settings, banks)
     from .tour import route_permissions
     from .approvals import notices
 
@@ -96,12 +107,7 @@ def options(ctx):
         towns=choices("towns"),
         categories=choices("categories"),
         channels=choices("channels"),
-        banks=banks,
-        chequeBanks=cheque_banks,
-        checkoutMethods=[
-            m for m in choices("checkoutMethods")
-            if (m == "Bank" and banks) or (m == "Cheque" and cheque_banks)
-        ],
+        **bank_options(settings),
         splitPayments=settings.get("splitPayments") is True,
         cardEnabled=False,
         outcomes=[

@@ -25,6 +25,23 @@ class FieldSalesTest {
     private fun event(id: String, evidence: String = ""): JSONObject = JSONObject().put("id",id)
         .put("payload", JSONObject().put("deviceId",user.device).put("id",id).put("testPhoto",evidence).toString())
 
+    @Test fun backgroundBanksSurviveReopenWithoutChangingTheQueueOrLedgerVersion() {
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0, state(2), JSONArray().put(event("pending")))
+            db.cacheBanks(user, JSONObject().put("bankRevision", 2).put("banks", JSONArray().put("Bank A")))
+            db.cacheBanks(user, JSONObject().put("bankRevision", 1))
+        }
+        Ledger(sandbox).use { db ->
+            val saved = db.load()
+            assertEquals("Bank A", saved.getJSONObject("bankDirectory").getJSONArray("banks").getString(0))
+            assertEquals(1, saved.getInt("version"))
+            assertEquals("pending", saved.getJSONArray("queue").getJSONObject(0).getString("id"))
+            db.activate(user.copy(user = "other@example.invalid"))
+            assertFalse(db.load().has("bankDirectory"))
+        }
+    }
+
     @Test fun dataSurvivesCloseLogoutAndAccountSwitch() {
         val payload = "a".repeat(2_200_000)
         val sale = event("one",payload)

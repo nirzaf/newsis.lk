@@ -632,3 +632,52 @@ test('login resolves the signed Live download on every click', async ({ page }) 
   }
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
 })
+
+test('an open cheque picker receives approved banks without replacing the route', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Production UI with simulated ERPNext')
+  await page.setViewportSize({ width: 375, height: 760 })
+  let changed = false
+  let downloads = 0
+  const old = { banks: ['Bank A'], chequeBanks: ['Bank A'], checkoutMethods: ['Cheque'] }
+  const banks = ['Bank A', 'Hatton National Bank PLC (HNB)', ...Array.from({ length: 28 }, (_, i) => 'Bank ' + i)]
+  await page.route('**/api/**', async (req) => {
+    const action = new URL(req.request().url()).pathname.split('.').pop()
+    let message: unknown = {}
+    if (action === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'test' }
+    if (action === 'register') message = {
+      status: 'Active', openSession: 'shift',
+      bankDirectory: changed ? { bankRevision: 2, banks, chequeBanks: banks, checkoutMethods: ['Cheque'] } : undefined,
+    }
+    if (action === 'bootstrap') {
+      downloads++
+      message = {
+        user: 'seller', salesperson: 'Seller', route: 'Kandy', warehouse: 'Van', invoices: [],
+        products: [{ sku: '1', name: 'Shampoo', unit: 'pack', group: 'Hair', price: 100, stock: 1 }],
+        customers: [{ id: '1', name: 'Sample Salon', phone: '', address: '', area: 'Kandy', creditLimit: 0, outstanding: 0 }],
+        policy: {
+          ...old, version: 1, orders: true, towns: [], categories: [], channels: [], outcomes: [],
+          surveys: [], displays: [], competitor: false, driver: '', helper: '', qr: false,
+          target: 0, share: false, recovery: false, advances: true,
+        },
+      }
+    }
+    expect.soft(action).not.toBe('push')
+    await req.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('test')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Collections', exact: true }).click()
+  await page.getByText('Sample Salon', { exact: true }).first().click()
+  await page.getByRole('button', { name: 'Cheque', exact: true }).click()
+  const picker = page.getByRole('combobox', { name: 'Bank', exact: true })
+  await expect(picker.locator('option')).toHaveCount(2)
+  changed = true
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(picker.locator('option')).toHaveCount(31)
+  await page.getByLabel('Search banks').fill('hnb')
+  await picker.selectOption({ label: banks[1] })
+  await expect(page.getByText(banks[1], { exact: true })).toBeVisible()
+  expect(downloads).toBe(1)
+})
