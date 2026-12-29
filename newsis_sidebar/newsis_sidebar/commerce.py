@@ -233,9 +233,17 @@ def payment_events(o):
                     key = kind.lower() + "-" + event["id"]
                     value = money(event["amount"])
                     old = lookup(key)
-                    if old and (old.order_id != o["id"] or money(old.amount) != value):
-                        raise ValueError("Conflicting settlement")
-                    if not old:
+                    if old:
+                        details = json.loads(old.details)
+                        if (
+                            old.kind != kind or old.source_id != event["id"]
+                            or old.order_id != o["id"] or money(old.amount) != value
+                            or details.get("payment") != p["id"]
+                            or details.get("provider") != p.get("provider_id")
+                            or (details.get("confirmed_by") and details["confirmed_by"] != event.get("created_by"))
+                        ):
+                            raise ValueError("Conflicting settlement")
+                    else:
                         record(
                             key,
                             kind,
@@ -375,6 +383,8 @@ def sync_order(o, returns):
             if field in previous:
                 metadata[field] = previous[field]
     if o["status"] == "canceled":
+        if so and so.docstatus not in (1, 2):
+            raise ValueError("Order state conflict")
         if so and so.docstatus == 1:
             for f in o["fulfillments"]:
                 link = lookup("delivery-" + f["id"])
@@ -383,6 +393,8 @@ def sync_order(o, returns):
                     if dn.docstatus == 1:
                         dn.cancel()
                     record(link.name, "Delivery", f["id"], "Canceled", oid, dn)
+            # Cancelling a Delivery Note updates its Sales Order in this transaction.
+            so.reload()
             so.cancel()
         record("order-" + oid, "Order", oid, "Canceled", oid, so, details=metadata)
         record("cancel-" + oid, "Cancellation", oid, "Applied", oid, so)
@@ -444,6 +456,42 @@ def linked_delivery(link, oid, so):
     return dn
 
 
+def _prior_movements(oid, so, deliveries):
+    """Validate the order's posted stock documents against the complete snapshot."""
+    links = frappe.get_all(
+        LOG,
+        filters={"order_id": oid, "kind": ["in", ["Delivery", "Return receipt"]]},
+        fields=["name", "kind", "state", "source_id", "target_type", "target", "details"],
+    )
+    active = {dn.name for dn in deliveries}
+    received = {}
+    seen = set()
+    for receipt in links:
+        if receipt.kind == "Delivery":
+            if receipt.state == "Applied" and receipt.target not in active:
+                raise ValueError("Applied delivery missing")
+            continue
+        if receipt.target_type != "Delivery Note" or not receipt.target:
+            raise ValueError("Invalid return receipt")
+        ret = frappe.get_doc("Delivery Note", receipt.target)
+        if (
+            ret.docstatus != 1 or not ret.is_return or ret.return_against not in active
+            or ret.customer != so.customer or not ret.items
+            or receipt.name != "receipt-" + receipt.source_id + "-" + ret.return_against
+        ):
+            raise ValueError("Return receipt requires review")
+        actual = Counter()
+        for i in ret.items:
+            if i.against_sales_order != so.name or i.warehouse != WAREHOUSE:
+                raise ValueError("Return receipt mismatch")
+            actual[i.so_detail] += qty(-i.qty)
+        if dict(actual) != json.loads(receipt.details):
+            raise ValueError("Return receipt mismatch")
+        received.setdefault(receipt.source_id, Counter()).update(actual)
+        seen.add(receipt.name)
+    return received, seen
+
+
 def movements(so, o, returns, mapping):
     oid = o["id"]
     deliveries = []
@@ -459,17 +507,22 @@ def movements(so, o, returns, mapping):
                     dn.cancel()
                 record(key, "Delivery", f["id"], "Canceled", oid, dn)
             continue
+        counts = Counter()
+        for i in f["items"]:
+            counts[mapping[i["line_item_id"]]] += qty(i["quantity"])
+        if not counts or not all(counts.values()):
+            raise ValueError("Delivery mismatch")
         if prior:
             dn = linked_delivery(prior, oid, so)
-            if dn.docstatus != 1:
+            actual = Counter()
+            for i in dn.items:
+                actual[i.so_detail] += qty(i.qty)
+            if dn.docstatus != 1 or counts != actual:
                 raise ValueError("Delivery conflict")
         else:
-            counts = Counter()
-            for i in f["items"]:
-                counts[mapping[i["line_item_id"]]] += qty(i["quantity"])
             dn = make_delivery_note(so.name)
             dn.set("items", [i for i in dn.items if counts[i.so_detail]])
-            if not counts or set(counts) != {i.so_detail for i in dn.items}:
+            if set(counts) != {i.so_detail for i in dn.items}:
                 raise ValueError("Delivery mismatch")
             for i in dn.items:
                 if counts[i.so_detail] > i.qty:
@@ -479,6 +532,11 @@ def movements(so, o, returns, mapping):
             dn.submit()
             record(key, "Delivery", f["id"], "Applied", oid, dn)
         deliveries.append(dn)
+    # A later delivery can sort before the one that already received a return.
+    # Subtract all verified receipts before allocating any newly received units.
+    received, seen = _prior_movements(oid, so, deliveries)
+    if received.keys() - {r["id"] for r in returns}:
+        raise ValueError("Received return missing")
     for r in sorted(returns, key=lambda x: x["id"]):
         if r["order_id"] != oid:
             raise ValueError("Return order mismatch")
@@ -489,6 +547,12 @@ def movements(so, o, returns, mapping):
             n = qty(item.get("received_quantity") or 0)
             if n:
                 remaining[mapping[item["item_id"]]] += n
+        if remaining and (r["status"] == "canceled" or r.get("canceled_at")):
+            raise ValueError("Canceled return has received stock")
+        original = dict(remaining)
+        remaining.subtract(received.get(r["id"], {}))
+        if any(n < 0 for n in remaining.values()):
+            raise ValueError("Return quantities conflict")
         record(
             "return-" + r["id"],
             "Return",
@@ -497,7 +561,7 @@ def movements(so, o, returns, mapping):
             oid,
             so,
             details={
-                "received": dict(remaining),
+                "received": original,
                 "requested": {x["item_id"]: x["quantity"] for x in r["items"]},
             },
         )
@@ -505,13 +569,7 @@ def movements(so, o, returns, mapping):
             if not any(remaining.values()):
                 break
             key = "receipt-" + r["id"] + "-" + dn.name
-            previous = lookup(key)
-            if previous:
-                for line, n in json.loads(previous.details).items():
-                    remaining[line] -= n
-            if not any(remaining.values()):
-                continue
-            if previous and any(remaining[i.so_detail] > 0 for i in dn.items):
+            if key in seen and any(remaining[i.so_detail] > 0 for i in dn.items):
                 raise ValueError("Incremental receipt needs review")
             if not any(remaining[i.so_detail] > 0 for i in dn.items):
                 continue
@@ -613,6 +671,9 @@ def _invoice(so, advances):
 
 def reconcile_finance(order, placed, settlements, enabled):
     """One transaction per order. Never infer cash from authorization or paid status."""
+    # Cancelled and draft orders also need a confirmed projection before their
+    # previous finance state can be retired.
+    _check(placed and settlements, "Missing order or settlement projection")
     oid = order["id"]
     key = "finance-" + oid
     captures = {}
@@ -646,7 +707,6 @@ def reconcile_finance(order, placed, settlements, enabled):
                 details={"manual_only": True},
             )
         return
-    _check(placed and settlements, "Missing order or settlement projection")
     _check(not order.get("is_draft_order"), "Captured draft order")
     link = lookup("order-" + oid)
     _check(
