@@ -1,5 +1,6 @@
 """Vehicle allocation changes between shifts. No writes to bins or ledgers."""
 
+import hashlib
 import json
 import frappe
 
@@ -14,6 +15,48 @@ from .access import (
     text,
 )
 from .catalog import inventory, catalogue
+
+
+def shift_transfers(company, warehouse, since):
+    """Posted vehicle legs, including drafts submitted after the shift opened."""
+    sle = frappe.qb.DocType("Stock Ledger Entry")
+    entry = frappe.qb.DocType("Stock Entry")
+    line = frappe.qb.DocType("Stock Entry Detail")
+    rows = (
+        frappe.qb.from_(sle)
+        .join(entry)
+        .on((sle.voucher_type == "Stock Entry") & (sle.voucher_no == entry.name))
+        .join(line)
+        .on(
+            (line.parent == entry.name)
+            & (line.parenttype == "Stock Entry")
+            & (sle.voucher_detail_no == line.name)
+            & (sle.item_code == line.item_code)
+        )
+        .where(
+            (sle.company == company)
+            & (entry.company == company)
+            & (sle.warehouse == warehouse)
+            & (sle.creation >= since)
+            & (sle.is_cancelled == 0)
+            & (sle.docstatus == 1)
+            & (entry.docstatus == 1)
+            & (entry.purpose == "Material Transfer")
+            & (line.transfer_qty > 0)
+            & (
+                ((line.t_warehouse == warehouse) & (sle.actual_qty == line.transfer_qty))
+                | ((line.s_warehouse == warehouse) & (sle.actual_qty + line.transfer_qty == 0))
+            )
+        )
+        .select(sle.name, sle.item_code, sle.actual_qty, sle.qty_after_transaction, sle.creation)
+        .orderby(sle.creation, sle.name)
+    ).run(as_dict=True)
+    return [row for row in rows if row.actual_qty == int(row.actual_qty)]
+
+
+def transfer_revision(rows):
+    # An opaque hint for the device poll. Only bootstrap can authorise a delta.
+    return hashlib.sha256(json.dumps([row.name for row in rows]).encode()).hexdigest() if rows else ""
 
 
 def idle(settings, vehicle):

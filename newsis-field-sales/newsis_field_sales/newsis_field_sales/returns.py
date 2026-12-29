@@ -2,11 +2,12 @@
 
 import json
 from uuid import UUID, uuid5
+from zoneinfo import ZoneInfo
 
 import frappe
-from frappe.utils import today
+from frappe.utils import get_system_timezone, today
 
-from . import approvals, catalog
+from . import approvals, catalog, stock
 from .access import (
     authorized,
     cents,
@@ -285,7 +286,25 @@ def vehicle_movements(ctx):
     for event, sku, qty in reversed_sales(ctx, day.name):
         cancelled.add(event)
         totals[sku] = totals.get(sku, 0) + qty
+    # ERPNext can load or unload the van without a Field Sales loading sheet.
+    # A cancelled transfer disappears from these totals, reversing it once.
+    transfers = stock.shift_transfers(company, ctx.warehouse, day.creation)
+    latest = {}
+    for row in transfers:
+        sku = row.item_code
+        qty = int(row.actual_qty)
+        totals[sku] = totals.get(sku, 0) + qty
+        balance = int(row.qty_after_transaction)
+        latest[sku] = dict(
+            sku=sku,
+            before=balance - qty,
+            after=balance,
+            at=row.creation.replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat(timespec="seconds"),
+        )
     result = dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
+    if transfers:
+        result["transferRevision"] = stock.transfer_revision(transfers)
+        result["transfers"] = sorted(latest.values(), key=lambda item: item["at"], reverse=True)
     if cancelled:
         result["cancelledSales"] = sorted(cancelled)
     return result

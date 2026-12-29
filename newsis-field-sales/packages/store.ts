@@ -391,24 +391,32 @@ export class FieldStore {
       }
     })
   }
+  canPollTransfers() {
+    return !!this.data?.state.sessionId && !this.data.state.draft && !this.data.state.pendingRecovery &&
+      canRefreshRoute(this.data.state, this.data.queue)
+  }
   async sync(manual = false) {
     if (this.session.demo) return
-    // During a shift, a manual refresh is safe only after every posting has
-    // already been acknowledged. Never rebase a draft or a pending invoice.
+    // Never rebase work that was pending when this pass started.
     const settled = this.data.queue.every((q) => q.status === 'Synced')
-    const refreshShift = manual && canRefreshRoute(this.data.state, this.data.queue)
-    // Keep the lightweight device check frequent. Full invoice histories can
-    // be large so only download on request, first contact, closing or expiry.
+    const shift = this.canPollTransfers() ? this.data.state.sessionId : null
     const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
+    // A matching registration hint can trigger a download but never supplies a stock count.
+    const refresh = async (access?: Registration) => {
+      const previous = this.data.state.policy?.returnStock
+      const revision = previous?.sessionId === shift ? previous?.transferRevision : undefined
+      const changed = shift && shift === this.data.state.sessionId && access?.openSession === shift &&
+        !access.readOnly && access.transferRevision !== undefined && access.transferRevision !== (revision ?? '')
+      if (shouldDownload || changed) await this.updateRoute(!!shift && (manual || !!changed))
+    }
     if (!this.browser) {
-      if (this.data.state.policy?.version !== undefined) {
-        const access = await this.registration()
-        if (!access.readOnly) await this.serial(() => this.restore(access))
-      }
-      await Native.sync({ retry: manual })
+      const access = this.data.state.policy?.version !== undefined ? await this.registration() : undefined
+      if (access && !access.readOnly) await this.serial(() => this.restore(access))
+      // A settled foreground poll needs no second device check in OutboxWorker.
+      if (manual || !settled || !shift || !access || access.pendingIds?.length) await Native.sync({ retry: manual })
       await this.refresh()
       if (await this.finishRecovery()) return
-      if (shouldDownload) await this.updateRoute(refreshShift)
+      await refresh(access)
       return
     }
     if (!navigator.onLine) return
@@ -505,7 +513,7 @@ export class FieldStore {
         }
       }
       if (await this.finishRecovery()) return
-      if (shouldDownload) await this.updateRoute(refreshShift)
+      await refresh(access)
     })
   }
   private async updateRoute(refreshShift: boolean) {
@@ -530,7 +538,7 @@ export class FieldStore {
         'Assignment changed. Contact your manager before continuing.',
       )
       const vehicle = new Map(current.products.map((item) => [item.sku, item.stock]))
-      // ERP reports cumulative inspected returns, replacements and cancelled sales.
+      // ERP reports cumulative transfers, inspected returns, replacements and cancelled sales.
       // Apply only the difference from the last accepted snapshot.
       const before = current.policy?.returnStock
       const after = updated.policy?.returnStock
@@ -549,7 +557,7 @@ export class FieldStore {
       for (const product of updated.products) {
         requireRule(
           product.stock === (vehicle.get(product.sku) ?? 0),
-          `Vehicle stock changed for ${product.sku}. Expected ${vehicle.get(product.sku) ?? 0}, ERPNext has ${product.stock}. Review the count before refreshing.`,
+          `Vehicle stock changed for ${product.sku} (${product.name}). Expected ${vehicle.get(product.sku) ?? 0}, ERPNext has ${product.stock}. Review the count before refreshing.`,
         )
         vehicle.delete(product.sku)
       }

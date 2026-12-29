@@ -6,7 +6,7 @@ import { sample } from '../packages/client'
 import { setup, newEvent, apply } from '../packages/engine'
 vi.mock('../plugins/native', () => ({
   isAndroid: true,
-  Native: { resume: vi.fn(), load: vi.fn(), sync: vi.fn(), logout: vi.fn() },
+  Native: { registration: vi.fn(), bootstrap: vi.fn(), commit: vi.fn(), resume: vi.fn(), load: vi.fn(), sync: vi.fn(), logout: vi.fn() },
 }))
 afterEach(() => {
   cleanup()
@@ -55,4 +55,37 @@ it('resumes offline, drains on reconnect and hides the route after a device reje
   await screen.findByText('Welcome back')
   expect(screen.queryByText('Kandy North')).toBeNull()
   expect(Native.logout).toHaveBeenCalledOnce()
+})
+
+it('applies an open-shift transfer through Android bootstrap and a state-only ledger commit', async () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const data = sample()
+  data.policy!.version = 1
+  data.products[1].stock = 0
+  const state = setup(data, 'emulator')
+  state.sessionId = 'shift'
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [] })
+  vi.mocked(Native.registration).mockResolvedValue({
+    status: 'Active', openSession: 'shift', transferRevision: 'loaded',
+  })
+  data.products[1].stock = 12
+  data.policy!.returnStock = {
+    sessionId: 'shift', changes: [{ sku: 'N066', qty: 12 }], transferRevision: 'loaded',
+    transfers: [{ sku: 'N066', before: 0, after: 12, at: '2026-12-29T01:35:25+05:30' }],
+  }
+  vi.mocked(Native.bootstrap).mockResolvedValue({ data: JSON.stringify(data) })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  const [commit] = vi.mocked(Native.commit).mock.calls[0]
+  expect(commit).toMatchObject({ version: 3, events: [] })
+  expect(JSON.parse(commit.state).products[1].stock).toBe(12)
+  fireEvent.click(screen.getByText(/0 pending/))
+  fireEvent.click(await screen.findByText(/Vehicle transfers/))
+  expect(screen.getByText('0 → 12')).toBeTruthy()
+  expect(screen.getByText(/N066 · 29 Dec/)).toBeTruthy()
 })

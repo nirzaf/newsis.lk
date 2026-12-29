@@ -244,7 +244,8 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     window.addEventListener('online', onlineNow)
     window.addEventListener('offline', onlineNow)
     const timer = setInterval(() => {
-      if (isAndroid && !session.demo) void store.refresh().catch(() => exit('Sign in to resume.'))
+      if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers()))
+        void store.refresh().catch(() => exit('Sign in to resume.'))
       else if (navigator.onLine) void sync(false)
     }, 15000)
     return () => {
