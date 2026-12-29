@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from newsis_field_sales import approvals, catalog, pilot, returns
+from newsis_field_sales import approvals, catalog, pilot, recovery, returns
 from newsis_field_sales.access import cents, insert, scope
 from newsis_field_sales.api import v1
 from newsis_field_sales.install import ACCOUNTS, MANAGER, STOCK
@@ -81,7 +81,10 @@ class TestFieldReturns(IntegrationTestCase):
             self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == sku), balance)
             stock = data["policy"]["returnStock"]
             self.assertEqual(stock["changes"], [dict(sku=sku, qty=balance)] if balance else [])
-            hint = v1.register(self.device)["transferRevision"]
+            grant = v1.register(self.device)
+            self.assertEqual(grant["pendingIds"], [pending["id"]])
+            self.assertEqual(grant["approvedIds"], [pending["id"]])
+            hint = grant["transferRevision"]
             self.assertEqual(hint, stock.get("transferRevision", ""))
             if before is None:
                 self.assertEqual(hint, "")
@@ -90,6 +93,21 @@ class TestFieldReturns(IntegrationTestCase):
                 last, = stock["transfers"]
                 self.assertEqual((last["sku"], last["before"], last["after"]), (sku, before, balance))
             return hint
+
+        # A replacement phone must still receive the exact approved recovery ID,
+        # whether or not the active shift also has a material transfer.
+        pending = self.event("sale", self.sale(1))
+        review = recovery.backup_pending(pending, conflict=True)["review"]
+        replacement = route.key()
+        self.assertEqual(v1.register(replacement)["status"], "Pending")
+        frappe.set_user(pilot.MANAGER_USER)
+        approvals.decide_request(review, "Approved")
+        request = frappe.db.get_value(
+            "Field Approval", dict(kind="device_replacement", subject=replacement), "name"
+        )
+        approvals.decide_request(request, "Approved")
+        frappe.set_user(pilot.REP_USER)
+        self.device = replacement
 
         post(move(None, depot, 12))
         load = move(depot, van, 12)

@@ -50,7 +50,7 @@ def registered(doc, settings):
     permit = encrypt(
         json.dumps([doc.agent, doc.name, issued, issued + 3600 * _hours()])
     )
-    rows = frappe.get_all(
+    uploads = frappe.get_all(
         UPLOAD,
         filters={"agent": doc.agent, "device": doc.name},
         fields=["name", "state", "source_device"],
@@ -66,15 +66,15 @@ def registered(doc, settings):
     )
     hint = {}
     if day and day.warehouse and day.active_vehicle == day.warehouse:
-        rows = shift_transfers(settings.company, day.warehouse, day.creation)
-        hint["transferRevision"] = transfer_revision(rows)
+        transfers = shift_transfers(settings.company, day.warehouse, day.creation)
+        hint["transferRevision"] = transfer_revision(transfers)
     return {
         **hint,
         "recovery": _enabled(doc.name),
         "offlinePermit": permit,
         "offlineHours": _hours(),
-        "pendingIds": [r.name for r in rows if r.source_device != doc.name],
-        "approvedIds": [r.name for r in rows if r.state == "Approved"],
+        "pendingIds": [r.name for r in uploads if r.source_device != doc.name],
+        "approvedIds": [r.name for r in uploads if r.state == "Approved"],
         "openSession": day.name if day else None,
     }
 
