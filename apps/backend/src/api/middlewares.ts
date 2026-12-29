@@ -53,6 +53,7 @@ export default defineMiddlewares({
         },
       ],
     })),
+    { matcher: "/admin/storefront/catalogue", methods: ["POST"], bodyParser: { sizeLimit: "15mb" } },
     { matcher: "/admin/storefront", method: "POST", middlewares: [validateAndTransformBody(changeSchema)] },
     { matcher: "/admin/storefront/preview", method: "POST", middlewares: [validateAndTransformBody(previewSchema)] },
     { matcher: "/admin/storefront/access", method: "POST", middlewares: [validateAndTransformBody(grantSchema)] },

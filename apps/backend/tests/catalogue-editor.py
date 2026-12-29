@@ -22,6 +22,8 @@ with sync_playwright() as pw:
 
     def respond(route):
         req = route.request
+        if req.url.startswith(root + "/admin/storefront/catalogue"):
+            return route.fulfill(status=403, json={"message":"Staff account"})
         if req.url.startswith(root + "/"):
             return route.continue_()
         if req.url == "https://erp.newsis.lk/catalogue_editor":
@@ -52,7 +54,7 @@ with sync_playwright() as pw:
     page.get_by_label("Retail price").fill("35.50")
     page.get_by_text("+ Add size").click()
     page.get_by_text("Remove", exact=True).last.click()
-    save = page.get_by_text("Save to ERPNext and sync")
+    save = page.get_by_text("Save product")
     save.click()
     page.get_by_text("Check ERPNext access", exact=False).wait_for()
     save.click()

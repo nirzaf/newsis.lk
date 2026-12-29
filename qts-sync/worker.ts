@@ -73,6 +73,15 @@ api.removeAllContentTypeParsers()
 api.addContentTypeParser('*',{parseAs:'buffer'},(_,body,done)=>done(null,body))
 const hook=secret('hook')
 // Private wake-up only. No payload or request parameter can select a document.
+// Hints only. The ERP process fetches the actual task from authenticated Medusa.
+api.post('/catalogue-changed', async (_,reply)=>{
+ await redis.multi().lpush('qts:catalogue-wake','1').ltrim('qts:catalogue-wake',0,0).exec()
+ return reply.code(202).send()
+})
+api.post('/catalogue-saved', async (_,reply)=>{
+ await schedule('webhook')
+ return reply.code(202).send()
+})
 api.post('/orders-changed',async(_,reply)=>{
  const span=begin(String(_.headers.traceparent||''))
  if(span)reply.raw.once('finish',()=>emit('sync-bridge','subscriber',reply.statusCode,0,span))

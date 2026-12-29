@@ -60,8 +60,14 @@ long as it remains installed. Do not switch directly to a stock ERPNext image.
 ### Product editing from Medusa
 
 Use **Products → Create** or the product's **Edit** action in Medusa Admin.
-Connect with the correct ERPNext sign-in host and keep that window open.
-System Manager, Item Manager or Stock Manager is required alongside ERPNext
+For the original operator-provisioned Storefront administrator, Medusa loads
+the current ERPNext details and queues **Save product** automatically. Once
+the editor shows the background sync message, it is safe to leave. Refreshing
+the editor with its request ID checks the same save. An ERPNext confirmation
+is separate from completion of the public storefront update.
+
+Other staff can still connect with their own ERPNext account and keep that window open.
+For this connected path, System Manager, Item Manager or Stock Manager is required alongside ERPNext
 document permissions. Only the NEWSIS Admin origin can communicate with
 the connected window. ERPNext keeps its own session and CSRF token.
 

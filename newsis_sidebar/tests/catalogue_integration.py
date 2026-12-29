@@ -1,4 +1,5 @@
 """Disposable catalogue.localhost only. Run from bench/sites with newsis_sidebar on PYTHONPATH."""
+import base64
 import io
 import json
 from werkzeug.test import EnvironBuilder
@@ -7,7 +8,8 @@ import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from PIL import Image
 from werkzeug.datastructures import FileStorage
-from newsis_sidebar.catalogue import load_product, save_product
+from newsis_sidebar.catalogue import load_product, process_job, save_product
+from newsis_sidebar.commerce import install, lookup
 
 
 def rejected(fn, exception=frappe.ValidationError):
@@ -22,6 +24,8 @@ frappe.init(site="catalogue.localhost")
 frappe.connect()
 try:
     assert frappe.local.site == "catalogue.localhost" and not frappe.db.count("Item")
+    if not frappe.db.exists("DocType", "QTS Sync Record"):
+        install()
     create_custom_fields({"Item": [dict(fieldname="custom_qts_handle", fieldtype="Data",
         label="Online Product Handle", insert_after="description", no_copy=1)]})
     frappe.clear_cache(doctype="Item")
@@ -46,6 +50,7 @@ try:
     picture = io.BytesIO()
     Image.new("RGB", (32, 32), "green").save(picture, "PNG")
     picture.seek(0)
+    photo = base64.b64encode(picture.getvalue()).decode()
     frappe.local.request = EnvironBuilder(method="POST", data={"photo": FileStorage(stream=picture, filename="test.png")}).get_request()
     row = dict(sku="N999", size=size, price="12.50")
     data = dict(title="Fixture", group=group, handle="fixture", description="Sample", variants=[row])
@@ -73,6 +78,24 @@ try:
     assert load_product(code)["product"]["title"] == "From ERP"
     assert frappe.db.count("Item Price") == 1 and not frappe.db.count("Stock Ledger Entry")
     print("ERPNext creation, edit, ERP refresh, permissions, duplicate and stale protection passed")
+    job = dict(actor="user_fixture", requestId="demo", fingerprint="1" * 64,
+               product=dict(data, title="Background", handle="background", variants=[dict(row, sku="T998")]),
+               photo=photo)
+    created = process_job("a" * 64, job)
+    assert created == process_job("a" * 64, job)
+    rejected(lambda: process_job("a" * 64, dict(job, actor="other")))
+    rejected(lambda: process_job("a" * 64, dict(job, fingerprint="2" * 64)))
+    assert json.loads(lookup("catalogue-" + "a" * 64).details)["actor"] == job["actor"]
+    state = process_job("b" * 64, dict(code=created["code"]))["product"]
+    state["variants"][0]["price"] = "16.75"
+    edit = dict(actor="user_fixture", requestId="edit", fingerprint="3" * 64, code=state["code"], product=state)
+    assert process_job("c" * 64, edit) == process_job("c" * 64, edit)
+    rejected(lambda: process_job("d" * 64, edit))
+    assert not lookup("catalogue-" + "d" * 64)
+    assert float(load_product(state["code"])["product"]["variants"][0]["price"]) == 16.75
+    assert frappe.db.count("Item") == 4 and frappe.db.count("Item Price") == 2
+    assert not frappe.db.count("Stock Ledger Entry")
+    print("Background create, edit, receipt replay and stale revision passed")
 finally:
     frappe.db.rollback()
     frappe.destroy()

@@ -251,6 +251,75 @@ def reconcile(session, queue=None):
     )
 
 
+CATALOGUE_WAKE = "qts:catalogue-wake"
+
+
+def catalogue_job(session):
+    """Claim one command with the existing private Medusa API key."""
+    def post(data):
+        response = session.post(API + "catalogue-worker", json=data, allow_redirects=False, timeout=12)
+        response.raise_for_status()
+        return response.json()
+
+    job = post({"action": "claim"})["job"]
+    if not job:
+        return False
+    result = None
+    try:
+        from newsis_sidebar.catalogue import process_job
+
+        frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+        if frappe.conf.maintenance_mode:
+            return False  # Lease will expire. Never write during a migration.
+        frappe.connect()
+        try:
+            result = process_job(job["jobId"], job["task"])
+            frappe.db.commit()  # nosemgrep: frappe-manual-commit -- standalone worker before acknowledgement
+        except (frappe.ValidationError, frappe.PermissionError, frappe.DoesNotExistError,
+                frappe.DuplicateEntryError, frappe.TimestampMismatchError, ValueError) as exc:
+            frappe.db.rollback()
+            # Never forward Frappe tracebacks, document internals or database errors.
+            import traceback
+            source = traceback.extract_tb(exc.__traceback__)
+            message = "Check the product, image and RETAIL price in ERPNext before retrying."
+            if any(frame.filename.endswith("/catalogue.py") and frame.name == "require" for frame in source):
+                message = str(exc)[:300]
+            result = {"error": message}
+        except Exception as exc:
+            frappe.db.rollback()
+            print("Catalogue retry", type(exc).__name__, flush=True)
+            result = None
+    finally:
+        frappe.destroy()
+    post(dict(jobId=job["jobId"], lease=job["lease"], result=result))
+    if result and result.get("code"):
+        # Reconcile early. The existing five-minute schedule remains the fallback.
+        requests.post("http://bridge:3100/catalogue-saved", timeout=2, allow_redirects=False).raise_for_status()
+    return True
+
+
+def wait_for_orders(queue, session, delay):
+    """Use order-worker idle time only. An order wake always takes priority."""
+    deadline = time.monotonic() + delay
+    while time.monotonic() < deadline:
+        if queue.lpop(WAKE):
+            return True
+        try:
+            if catalogue_job(session):
+                continue
+        except Exception as exc:
+            print("Catalogue unavailable", type(exc).__name__, flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        wake = queue.blpop([WAKE, CATALOGUE_WAKE], timeout=max(1, int(remaining)))
+        if not wake:
+            break
+        if wake[0] == WAKE.encode():
+            return True
+    return False
+
+
 def run():
     queue = redis.Redis(host="queue", socket_timeout=135)
     session = requests.Session()
@@ -292,7 +361,7 @@ def run():
             delay = min(120, 5 * 2 ** min(failures, 5))
         finally:
             frappe.destroy()
-        if queue.blpop(WAKE, timeout=delay):
+        if wait_for_orders(queue, session, delay):
             time.sleep(2)
 
 

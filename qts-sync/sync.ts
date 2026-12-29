@@ -5,7 +5,11 @@ import {warehouse,rate,available,image,lines,checkSku} from './policy.ts'
 const aliases=JSON.parse(secret('images.json'))
 const photo=path=>aliases[path]||image(path)
 const fields='id,handle,title,status,description,metadata,thumbnail,*categories,*images,*variants,*variants.options,*variants.prices,*variants.inventory_items,*variants.images,*options,*options.values'
-const delta=(existing,desired)=>Object.fromEntries(Object.entries(desired).filter(([k,v])=>!equal(existing[k],v)))
+// Medusa omits blank metadata strings on read. Compare their stored shape,
+// while still sending the original empty value to clear a populated field.
+const storedMetadata=value=>Object.fromEntries(Object.entries(value??{}).filter(([,v])=>v!==''))
+const delta=(existing,desired)=>Object.fromEntries(Object.entries(desired).filter(([k,v])=>
+ k==='metadata' ? !equal(storedMetadata(existing[k]),storedMetadata(v)) : !equal(existing[k],v)))
 const one=(xs,what)=>{if(xs.length!==1)throw Error('Expected one '+what+', got '+xs.length);return xs[0]}
 const unique=(rows,key)=>{const ids=new Set(rows.map(r=>r[key]));if(ids.size!==rows.length)throw Error('Duplicate '+key)}
 const slug=x=>x.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')

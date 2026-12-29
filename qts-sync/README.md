@@ -10,6 +10,31 @@ ERPNext owns the catalog. The running service in /opt/qts-sync reads ERPNext via
 4. Enter verified physical counts through approved ERPNext Stock Reconciliation or stock receipts in FINISHED GOODS STORES - NCH. No opening quantities were assumed. Finished Goods - NCH, lorries, transit, work in progress and raw materials are excluded.
 5. Check the health and audit below. The public QTS proxy blocks writes to products, variants, options, categories, inventory items and stock locations. Use the [Medusa product editor](../newsis_sidebar/README.md#product-editing-from-medusa) for ERPNext-backed creation and edits, or work in ERPNext directly.
 
+## Background product editing
+
+Medusa Admin checks the original operator-provisioned Storefront administrator
+and the current admin role at submission and again when work is claimed.
+Other accounts keep their existing ERPNext sign-in and document permissions.
+The browser only submits website product fields, a public image and RETAIL
+prices. Existing template links come from Medusa product metadata. Inventory,
+cost, wholesale prices, disabling and deletion are outside this editor.
+
+The private orders process leases one request during idle time using its
+existing Medusa sync key. Order wake-ups take priority. Catalogue wake-ups
+contain no product data and leave the order projection intact. A missed hint
+is recovered on the next worker cycle. Medusa Redis holds the requests.
+Transient failures retry with backoff. A crashed lease expires after 90 seconds.
+The worker discards requests older than 24 hours and checks the current ERP
+revision before editing. Each committed save records its Medusa actor,
+fingerprint, result and request ID in QTS Sync Record in the same transaction.
+Replays return that receipt. The worker then requests early publication through
+the normal bridge, with five-minute reconciliation as a fallback.
+
+For a delayed result, check the private worker and bridge health. Look up the
+request ID from the editor URL in QTS Sync Record before resubmitting. A
+confirmed ERP save can still be waiting for an eligible price, stock or a
+successful bridge run. Never log job payloads, image data or credentials.
+
 ## Product codes
 
 Use `N` and three digits for a NEWSIS SKU and `T` and three digits for a Trade SKU. Keep the original workbook number, including leading zeroes. The NEWSIS workbook reserves N001–N060. The 19 other existing variants use N061–N079 in order of their previous SKU. The Trade workbook reserves T001–T072. Held and duplicate rows keep their numbers unused. Parent template IDs and public handles stay unchanged.
