@@ -484,6 +484,19 @@ class TestFieldReturns(IntegrationTestCase):
         credit = dict(note=note, amount=self.rate)
         self.rejected(self.event("sale", dict(self.sale(1), cash=0, returnCredit=credit)))
 
+    def test_inspection_only_replacement_reconciles_during_shift(self):
+        sale, _ = self.send("sale", self.sale(1))
+        _, ref = self.send("return", dict(
+            self.payload, invoiceId=sale, resolution="replacement",
+            category="Incorrect item", condition="Good", warehouse=self.ctx.settings.damaged,
+        ))
+        inspect_return(ref)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku] - 2)
+        self.assertEqual(catalog.inventory(self.ctx.settings.damaged)[self.sku], 1)
+        # Only the replacement leaves the vehicle. Refreshing must not count it twice.
+        self.assert_return_stock(-1)
+        self.assert_return_stock(-1)
+
     def test_replacement_invoices_offset(self):
         sale, _ = self.send("sale", self.sale(1))
         _, ref = self.send("return", dict(self.payload, invoiceId=sale, resolution="replacement"))
@@ -544,3 +557,44 @@ class TestFieldReturns(IntegrationTestCase):
         reviewed = approvals.decide_request(linked, "Approved")
         self.assertEqual(returns._due(reviewed["result"]), -self.rate)
         self.assertEqual(frappe.db.get_value("Field Approval", missing, "state"), "Pending")
+
+    def test_market_return_7_to_9_atomic_linked_inspection(self):
+        other = next(p for p in self.data["products"]
+                     if p["sku"] != self.sku and p["stock"] > 0 and p["price"] > 0)
+        order = self.sale(2)
+        order["lines"].append(dict(sku=other["sku"], qty=1, price=other["price"], taxBps=0, discountBps=0))
+        order["total"] += other["price"]
+        sale, original = self.send("sale", order)
+        warehouse = self.balances()["returnWarehouses"]["Expired"]
+        extra = dict(sku=other["sku"], qty=1)
+        request = dict(self.payload, invoiceId=sale, customerId=self.customer, category="Expiry",
+                       reason="Expired", condition="Expired", damaged=True, warehouse=warehouse,
+                       additionalItems=[extra])
+        for change in (
+            dict(warehouse=pilot.WAREHOUSE), dict(category="Other", reason="  "),
+            dict(category="Other", reason="Other"), dict(category=""), dict(category="Unsold stock"),
+            dict(additionalItems=[dict(extra, qty=2)]), dict(additionalItems=[extra, extra]),
+            dict(customerId=self.data["customers"][1]["id"]),
+        ):
+            self.rejected(self.event("return", request | change))
+        self.assertFalse(self.balances()["pendingReturns"])
+        _, ref = self.send("return", request)
+        self.assertEqual(len(self.balances()["pendingReturns"]), 2)
+        self.assertEqual(self.balances()["returnHistory"][0]["status"], "Pending")
+        self.assertFalse(returns.snapshot(self.ctx, [self.data["customers"][1]["id"]])["returnHistory"])
+        self.rejected(self.event("return", request))
+        self.assertRaises(frappe.PermissionError, approvals.decide_request, ref, "Approved")
+        self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+        inspect_return(ref, "Rejected")
+        self.assertEqual(self.balances()["returnHistory"][0]["status"], "Rejected")
+        self.assertFalse(self.balances()["pendingReturns"])
+        _, ref = self.send("return", request)
+        note = frappe.get_doc("Sales Invoice", inspect_return(ref))
+        self.assertEqual(note.return_against, original)
+        self.assertEqual(cents(note.grand_total), -self.rate - other["price"])
+        self.assertEqual(len(note.items), 2)
+        self.assertTrue(all(i.warehouse == warehouse and i.stock_qty == -1 for i in note.items))
+        self.assertEqual(frappe.db.count("Sales Return Inspection", {"credit_note": note.name}), 2)
+        self.assertEqual(self.balances()["returnHistory"][0]["note"], note.name)
+        self.assert_return_stock(0)
+        self.rejected(self.event("return", request))

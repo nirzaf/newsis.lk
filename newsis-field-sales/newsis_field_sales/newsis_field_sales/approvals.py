@@ -15,6 +15,7 @@ ROLES = {
     "shared_customer": [MANAGER],
     "out_of_route": [MANAGER],
     "route_change": [MANAGER],
+    "vehicle_load": [STOCK],
     "stock_transfer": [MANAGER],
     "stock_discrepancy": [MANAGER],
     "cash_handover": [ACCOUNTS],
@@ -126,13 +127,14 @@ def notices(user):
             id=r.name,
             kind=r.kind,
             state=r.state,
+            **({"result": r.result or ""} if r.kind == "vehicle_load" else {}),
             reason=r.resolution or "",
             at=str(r.modified),
         )
         for r in (
             _field_approvals()
             .where(approval.requester == user)
-            .select("name", "kind", "state", "resolution", "modified")
+            .select("name", "kind", "state", "resolution", "result", "modified")
             .orderby(approval.modified, order=frappe.qb.desc)
             .limit(40)
             .run(as_dict=True)
@@ -210,6 +212,9 @@ def approval_inbox(status: str = "Pending", start: int = 0):
 def _summary(row):
     # Never expose the full request. It can contain confidential evidence or device metadata.
     data = json.loads(row.data)
+    if row.kind == "vehicle_load":
+        lines = ", ".join(f"{i['sku']} × {i['qty']}" for i in data["lines"])
+        return f"{data['source']} → {data['destination']} · {lines}"
     if row.kind == "stock_transfer":
         return (
             f"{data['source']} → {data['destination']} · {data['sku']} × {data['qty']}"
@@ -271,7 +276,7 @@ def _execute(row, approved, reason):
         "cancel_order",
     ):
         from .sales_approval import decide
-    elif row.kind in ("stock_transfer", "stock_discrepancy", "cash_handover"):
+    elif row.kind in ("vehicle_load", "stock_transfer", "stock_discrepancy", "cash_handover"):
         from .stock import decide
     else:
         from .field_requests import decide

@@ -2,6 +2,14 @@ import { z } from 'zod'
 import type { Payloads, Customer, Invoice } from './contracts'
 import type { Policy } from './policy'
 
+export function paymentBanks(policy: Policy | undefined, method: Method) {
+  if (!policy) return []
+  if (method !== 'Cheque') return policy.banks
+  // Snapshots predating cheque approval cannot authorize additional institutions.
+  const approved = policy.chequeBanks ?? ['Bank of Ceylon']
+  return policy.banks.filter((name) => approved.includes(name))
+}
+
 const amount = z.number().int().positive().max(1_000_000_000)
 const name = z.string().trim().min(1).max(140)
 const photo = z
@@ -118,7 +126,8 @@ function validateLines(
     }
     if (sale && !policy?.checkoutMethods?.includes(line.method))
       throw new Error('Payment method not approved for checkout')
-    if (!policy?.banks.includes(line.bankId)) throw new Error('Choose a bank from the master list')
+    if (!policy || !paymentBanks(policy, line.method).includes(line.bankId))
+      throw new Error('Choose a bank from the master list')
     if (line.method === 'Cheque' && line.chequeDate > lastChequeDate(collected, policy.chequeDays))
       throw new Error('Cheque date exceeds the permitted period')
   }

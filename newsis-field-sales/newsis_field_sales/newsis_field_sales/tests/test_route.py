@@ -20,6 +20,18 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
+def approve_training_bank():
+    from newsis_field_sales import settings
+    from newsis_field_sales.access import insert
+
+    frappe.set_user("Administrator")
+    bank = insert("Bank", bank_name="Training Bank")
+    frappe.set_user(pilot.MANAGER_USER)
+    version = settings.business_settings()["version"]
+    settings.save_business_settings(version, {"chequeBanks": [bank.name]}, "Test cheque approval")
+    frappe.set_user(pilot.REP_USER)
+
+
 def evidence():
     buf = io.BytesIO()
     Image.new("RGB", (32, 32), color="#99bb55").save(buf, "JPEG")
@@ -582,7 +594,11 @@ class TestRoute(IntegrationTestCase):
         for field in ("phone", "mobile", "address", "contactName", "email"):
             self.assertEqual(saved[field], p[field])
         self.customer = new
-        self.rejected(self.event("sale", self.sale()))
+        # Online sales no longer require an individual limit. Exercise the
+        # cash-only policy explicitly before settling the single cash sale.
+        from unittest.mock import patch
+        with patch.dict(frappe.conf, field_sales_mobile=dict(creditSales=False)):
+            self.rejected(self.event("sale", self.sale()))
         sale_id, number = self.send("sale", self.sale(1))
         self.assertEqual(frappe.db.get_value("Sales Invoice", number, "customer"), shop)
         self.rejected(
@@ -609,6 +625,7 @@ class TestRoute(IntegrationTestCase):
         self.assertEqual(day["difference"], -self.rate)
 
     def test_cheque_and_bank(self):
+        approve_training_bank()
         self.send("checkin", dict(stock=self.stock, **evidence()))
         sale_id, number = self.send("sale", self.sale(4))
         front = evidence()["photo"]

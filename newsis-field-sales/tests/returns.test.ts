@@ -85,3 +85,27 @@ it.each(['Damage', 'Expiry', 'Incorrect item', 'Excess supply', 'Manufacturing d
     expect(result.products).toEqual(state.products)
   },
 )
+
+it('7–9 reserves all invoice lines atomically and rejects unsafe market returns', () => {
+  const { state, request } = start()
+  const invoice = state.invoices[0]
+  if (!state.policy) throw new Error('Missing policy')
+  state.policy.returnWarehouses = { Good: 'Van', Damaged: 'Inspection', Expired: 'Expired' }
+  const free = { sku: 'N045', freeIssue: true, qty: 1 }
+  const p = { ...request, invoiceId: invoice.id, customerId: invoice.customerId,
+    warehouse: 'Expired', additionalItems: [free] }
+  for (const patch of [
+    { warehouse: 'Van' }, { category: 'Other' as const, reason: '   ' },
+    { category: 'Other' as const, reason: 'Other' }, { category: undefined },
+    { category: 'Unsold stock' as const }, { additionalItems: [free, free] },
+    { additionalItems: [{ ...free, qty: 2 }] }, { resolution: 'replacement' as const },
+  ]) expect(() => apply(state, newEvent(state, 'return', { ...p, ...patch }))).toThrow()
+  expect(state.policy.pendingReturns).toBeUndefined()
+  const event = newEvent(state, 'return', p)
+  const pending = apply(state, event)
+  expect(pending.policy?.pendingReturns?.map(i => i.id)).toEqual([event.id, event.id])
+  expect(apply(pending, event)).toBe(pending)
+  expect(() => apply(pending, newEvent(pending, 'return', p))).toThrow('eligible')
+  expect(pending.products).toEqual(state.products)
+  expect(pending.invoices).toEqual(state.invoices)
+})

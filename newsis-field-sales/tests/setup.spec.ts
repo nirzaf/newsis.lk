@@ -281,6 +281,9 @@ test('manager publishes a version and independently reviews a request', async ({
     if (method === 'business_settings')
       message = {
         version,
+        bankMaster: version ? ['Bank of Ceylon', 'Sampath Bank PLC'] : ['Bank of Ceylon'],
+        suggestedBanks: version ? [] : ['Sampath Bank PLC'],
+        canCreateBank: true,
         history: version
           ? [
               {
@@ -298,13 +301,15 @@ test('manager publishes a version and independently reviews a request', async ({
           channels: [],
           towns: [],
           creditDays: version ? 32 : 30,
+          chequeBanks: version ? ['Bank of Ceylon', 'Sampath Bank PLC'] : ['Bank of Ceylon'],
           approvalRoles: {},
           checkoutMethods: ['Bank', 'Cheque'],
         },
       }
     if (method === 'save_business_settings') {
       expect(route.request().postDataJSON()).toEqual({
-        changes: { creditDays: 32 },
+        createBanks: ['Sampath Bank PLC'],
+        changes: { creditDays: 32, chequeBanks: ['Bank of Ceylon', 'Sampath Bank PLC'] },
         version: 0,
         reason: 'Pilot terms',
       })
@@ -365,21 +370,25 @@ test('manager publishes a version and independently reviews a request', async ({
   await page.getByLabel('Reason for changing policy').fill('Pilot terms')
   await orders.press('ArrowRight')
   await expect(page.getByLabel('Credit period (days)')).toBeHidden()
-  await expect(page.getByRole('checkbox', { name: 'Cheque' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Cheque', exact: true })).toBeChecked()
+  await expect(page.getByLabel('Bank of Ceylon')).toBeChecked()
+  await expect(page.getByLabel('Sampath Bank PLC')).not.toBeChecked()
+  await page.getByLabel('Sampath Bank PLC').check()
   await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 375)
   await page.setViewportSize({ width: 1440, height: 900 })
   await orders.click()
   await expect(page.getByLabel('Credit period (days)')).toHaveValue('32')
   await expect(page.getByLabel('Reason for changing policy')).toHaveValue('Pilot terms')
   await page.setViewportSize({ width: 375, height: 798 })
-  await page.getByRole('button', { name: 'Review 1 change' }).click()
+  await page.getByRole('button', { name: 'Review 2 changes' }).click()
   const review = page.getByRole('dialog', { name: 'Review changes' })
   await expect(review.getByText('30')).toBeVisible()
   await expect(review.getByText('32')).toBeVisible()
+  await expect(review.getByRole('alert')).toContainText('create ERPNext Bank records for Sampath Bank PLC')
   await review.getByRole('button', { name: 'Back to editing' }).click()
   expect(version).toBe(0)
-  await page.getByRole('button', { name: 'Review 1 change' }).click()
-  await review.getByRole('button', { name: /Publish 1/ }).click()
+  await page.getByRole('button', { name: 'Review 2 changes' }).click()
+  await review.getByRole('button', { name: /Publish 2/ }).click()
   await expect(page.getByText('Version 1', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Credit period (days)')).toHaveValue('32')
   await expect(page.getByLabel('Reason for changing policy')).toHaveValue('')

@@ -323,3 +323,64 @@ export function Location({
 		</div>
 	);
 }
+
+export function VehicleLoad() {
+	const { state, queue, dispatch, run, busy, done } = useDesk();
+	const [counts, setCounts] = useState<Record<string, string>>({});
+	const [search, setSearch] = useState("");
+	const [open, setOpen] = useState(false);
+	const depot = state.policy?.depot;
+	if (!state.sessionId || state.readOnly || !depot) return null;
+	const lines = Object.entries(counts).filter(([, value]) => value !== "")
+		.map(([sku, value]) => ({ sku, qty: Number(value) }));
+	const invalid = lines.some(({ sku, qty }) => !Number.isInteger(qty) || qty < 1 ||
+		qty > Math.min(100000, depot.available[sku] ?? 0));
+	const loads = state.events.filter(e => e.type === "load" && e.sessionId === state.sessionId).reverse();
+	return <section className="nf-card nf-stack">
+		<details open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+			<summary>Load vehicle</summary>
+			{open && <form className="nf-stack" onSubmit={e => {
+				e.preventDefault();
+				if (invalid || !lines.length || lines.length > 200 || busy) return;
+				run(async () => {
+					const event = await dispatch("load", { source: depot.source, destination: state.warehouse, lines });
+					setOpen(false);
+					setCounts({});
+					setSearch("");
+					done("Pending Sync · " + event.id, "Stock");
+				});
+			}}>
+				<label>Source warehouse<select disabled><option>{depot.source}</option></select></label>
+				<label>Assigned vehicle<select disabled><option>{state.warehouse}</option></select></label>
+				<small>{depot.immediate ? "Posts after ERPNext validation." : "Warehouse approval required during this shift."} Only posted loads increase vehicle stock.</small>
+				<label>Find depot items<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+				{state.products.filter(p => Object.hasOwn(depot.available, p.sku) &&
+					(counts[p.sku] || (p.sku + " " + p.name).toLowerCase().includes(search.trim().toLowerCase())))
+					.map(p => <label key={p.sku}>
+						{p.name} · {p.sku} · {depot.available[p.sku]} available
+						<input type="number" inputMode="numeric" min={1} max={Math.min(100000, depot.available[p.sku])}
+							disabled={!depot.available[p.sku] && !counts[p.sku]} placeholder="Quantity"
+							value={counts[p.sku] ?? ""} onChange={e => setCounts({ ...counts, [p.sku]: e.target.value })} />
+					</label>)}
+				{invalid && <span role="alert">Insufficient depot stock or invalid quantity. Enter whole units within the available stock.</span>}
+				{lines.length > 200 && <span role="alert">Select up to 200 items.</span>}
+				<button type="submit" className="nf-primary" disabled={busy || invalid || !lines.length || lines.length > 200}>
+					Submit load · {lines.length} items · {lines.reduce((sum, l) => sum + l.qty, 0)} units
+				</button>
+			</form>}
+		</details>
+		{loads.map(e => {
+			if (e.type !== "load") return null;
+			const row = queue.find(q => q.id === e.id);
+			const notice = state.policy?.notices?.find(n => n.kind === "vehicle_load" && n.id === e.id);
+			const posted = notice?.result || (row?.status === "Synced" && row.reference !== e.id && row.reference);
+			const status = posted ? "Posted · " + posted : notice?.state === "Rejected" ? "Rejected · " + notice.reason :
+				row?.status === "Synced" ? "Awaiting warehouse approval" : row?.error || "Pending Sync";
+			return <div key={e.id} style={{ overflowWrap: "anywhere" }} role="status">
+				<strong>{status}</strong>
+				<div>{e.payload.lines.map(l => l.sku + " × " + l.qty).join(", ")}</div>
+				<small>Load reference · {e.id}</small>
+			</div>;
+		})}
+	</section>;
+}

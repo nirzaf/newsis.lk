@@ -1,3 +1,4 @@
+import { visits as visitRows } from './visits'
 import { z } from 'zod'
 import type { Payloads, QueueRow, State } from './contracts'
 import { paymentTotals } from './payments'
@@ -203,7 +204,13 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
     pending = 0,
     gross = 0,
     discounted = 0
-  for (const e of state.events) {
+  const stops = visitRows(state.events)
+  for (const stop of stops) {
+    const rows = stop.links.map(link => status.get(link.id))
+    const row = rows.find(r => r?.status !== 'Synced') ?? rows[0]
+    if (row) status.set(stop.id, row)
+  }
+  for (const e of [...state.events.filter(e => e.type !== 'visit'), ...stops]) {
     if (e.deviceId !== state.deviceId || seen.has(e.id)) continue
     seen.add(e.id)
     // Only legacy records inherit the check-in route. A shift may cover several routes.
@@ -254,7 +261,12 @@ export function deviceTotals(state: State, queue: QueueRow[], period: Period) {
       skus.push(line.sku)
       units.set(line.sku, (units.get(line.sku) ?? 0) + line.qty)
     }
-    candidates.push({ key, time: Date.parse(e.createdAt), skus })
+    if (e.stopId) {
+      const id = 'visit-' + e.stopId
+      const items = calls.get(id) ?? new Set<string>()
+      for (const sku of skus) items.add(sku)
+      calls.set(id, items)
+    } else candidates.push({ key, time: Date.parse(e.createdAt), skus })
   }
   for (const sale of candidates) {
     const list = matches.get(sale.key)

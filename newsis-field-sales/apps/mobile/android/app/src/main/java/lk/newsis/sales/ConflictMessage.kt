@@ -8,6 +8,9 @@ internal object ConflictMessage {
     // Only display public FieldConflict text. Exception strings can also contain
     // document names, SQL, credentials or a traceback.
     private val reasons = setOf(
+        "Insufficient unreserved depot stock. Ask the warehouse to replenish stock.",
+        "Depot or assigned vehicle changed. Contact the warehouse.",
+        "Load contains an unavailable or unsupported item.",
         "Transaction ID conflict",
         "Attendance requires a selfie",
         "Missing transaction GPS. Preserve the original and contact your supervisor.",

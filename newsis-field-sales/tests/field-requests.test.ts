@@ -138,11 +138,13 @@ describe('Visit permissions and evidence', () => {
       apply(s, newEvent(s, 'visit', { ...changed, sequenceReason: 'Earlier closing time' })).events,
     ).toHaveLength(2)
   })
-  it('Q87–91 requires a remark for each unsuccessful outcome and permits a photo-free visit', () => {
+  it('Q87–91 allows optional notes and evidence on V4 outcomes, retaining legacy reason checks', () => {
     const s = active()
     for (const code of Object.keys(unsuccessful) as (keyof typeof unsuccessful)[]) {
       const data = { ...entry, customerId: s.customers[0].id, ...visitCode(code) }
-      expect(() => apply(s, newEvent(s, 'visit', { ...data, remark: ' ' }))).toThrow(/outcome/)
+      const blank = newEvent(s, 'visit', { ...data, remark: ' ' })
+      if (code === 'debt' || code === 'no_demand') expect(() => apply(s, blank)).toThrow(/outcome/)
+      else expect(apply(s, blank).events.at(-1)).toEqual(blank)
       expect(apply(s, newEvent(s, 'visit', data)).events.at(-1)?.payload).toEqual(data)
     }
   })

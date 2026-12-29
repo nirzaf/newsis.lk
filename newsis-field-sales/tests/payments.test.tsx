@@ -399,3 +399,31 @@ it('requires full payment when credit is disabled and still accepts verified inp
   fireEvent.click(button(/Confirm sale/))
   expect(dispatch).toHaveBeenCalledWith('sale', { ...sale, cash: 17500, payments: [{ ...bank, amount: 27500 }] })
 })
+
+it('10 searches approved cheque banks by initials without offering transfer-only banks', () => {
+  page(true, true, (s) => {
+    if (!s.policy) throw Error('Missing policy')
+    s.policy.banks = ['Bank of Ceylon', 'Hatton National Bank PLC', 'Other']
+    s.policy.chequeBanks = s.policy.banks.slice(0, 2)
+  })
+  fireEvent.click(button(/^Cheque$/))
+  const picker = screen.getByRole('combobox', { name: 'Bank' })
+  expect(within(picker).queryByText('Other')).toBeNull()
+  expect(within(picker).getByText('Bank of Ceylon')).toBeTruthy()
+  field(/Search banks/, 'hnb')
+  expect(within(picker).queryByText('Bank of Ceylon')).toBeNull()
+  expect(within(picker).getByText('Hatton National Bank PLC')).toBeTruthy()
+})
+
+it('11 retains offline cheque details once and rejects new collections after approval is removed', () => {
+  const s = shift()
+  const state = { ...apply(s, newEvent(s, 'sale', sale)), online: false }
+  const payload = { ...cheque, customerId: sale.customerId, allocations: [{ invoiceId: state.invoices[0].id, amount: cheque.amount }] }
+  const event = newEvent(state, 'payment', payload)
+  const restored = JSON.parse(JSON.stringify(apply(state, event)))
+  expect(restored.events.at(-1).payload).toMatchObject(payload)
+  expect(apply(restored, event)).toBe(restored)
+  if (!state.policy) throw Error('Missing policy')
+  state.policy.chequeBanks = []
+  expect(() => apply(state, newEvent(state, 'payment', payload))).toThrow('bank')
+})

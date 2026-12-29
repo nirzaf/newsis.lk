@@ -2,6 +2,7 @@ import { navigation, pages, Workspace, type Page } from './Workspace'
 import { BusinessSettings, ApprovalCentre, VehicleTransfer } from './Business'
 import { CollectionsDesk } from './CollectionsDesk'
 import { SalesExposure } from './SalesExposure'
+import { SupervisorReports } from './SupervisorReports'
 import { ManagementReports } from './ManagementReports'
 import { SalesSetup } from './SalesSetup'
 import { spreadsheet } from './report'
@@ -123,7 +124,9 @@ export default function Dashboard({ session, logout }: { session: Session; logou
     retry: 1,
   })
   const locked = production && data?.postingEnabled !== true
-  const [key, tab] = useState<Page>(groups[0].items[0]),
+  const directReports = manager && typeof window !== 'undefined' && window.location.hash === '#supervisor-reports'
+  const [supervisor, showSupervisor] = useState(directReports)
+  const [key, tab] = useState<Page>(directReports ? 'reports' : groups[0].items[0]),
     [q, filter] = useState(''),
     [requestedPage, go] = useState(0),
     [sort, order] = useState(''),
@@ -321,7 +324,15 @@ export default function Dashboard({ session, logout }: { session: Session; logou
       {manager && production && <SalesSetup session={session} active={key === 'setup'} />}
       {manager && <BusinessSettings session={session} active={key === 'business'} />}
       <ApprovalCentre session={session} active={key === 'approvals'} />
-      {manager && key === 'reports' && <ManagementReports session={session} />}
+      {manager && key === 'reports' && (
+        <>
+          <div className="tools">
+            <button type="button" aria-pressed={!supervisor} onClick={() => showSupervisor(false)}>Targets and KPIs</button>
+            <button type="button" aria-pressed={supervisor} onClick={() => showSupervisor(true)}>Supervisor reports</button>
+          </div>
+          {supervisor ? <SupervisorReports session={session} /> : <ManagementReports session={session} />}
+        </>
+      )}
       {manager && key === 'exposure' && <SalesExposure session={session} />}
       {(accounts || manager) && key === 'collections' && (
         <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />

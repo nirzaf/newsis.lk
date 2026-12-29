@@ -1,3 +1,4 @@
+import { visits } from "../../../packages/visits";
 import { operatingBalance } from "../../../packages/payments";
 import type { Invoice } from "../../../packages/contracts";
 import { paymentTotals } from "../../../packages/payments";
@@ -120,8 +121,13 @@ export function sessionTotals(state: State) {
 			totals.cash += amounts.cash;
 			totals.other += amounts.other;
 		}
-		if (e.type === "return") totals.returns += e.payload.qty;
-		if (e.type === "visit")
+		if (e.type === "return") {
+			totals.returns += e.payload.qty;
+			for (const item of e.payload.additionalItems ?? []) totals.returns += item.qty;
+		}
+	}
+	for (const e of visits(state.events)) {
+		if (state.sessionId && e.sessionId === state.sessionId)
 			totals.visited.set(e.payload.customerId, e.payload.outcome);
 	}
 	return totals;

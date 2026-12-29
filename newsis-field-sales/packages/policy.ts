@@ -12,6 +12,7 @@ export const policySchema = z.object({
   categories: list,
   channels: list,
   banks: list,
+  chequeBanks: list.optional(),
   checkoutMethods: z.array(z.enum(['Bank', 'Cheque', 'Card'])).optional(),
   splitPayments: z.boolean().optional(),
   cardEnabled: z.boolean().optional(),
@@ -25,10 +26,15 @@ export const policySchema = z.object({
   target: z.number().int().nonnegative(),
   share: z.boolean(),
   recovery: z.boolean().optional(),
+  depot: z.object({
+    source: z.string().min(1),
+    immediate: z.boolean(),
+    available: z.record(z.string(), z.number().int().nonnegative()),
+  }).optional(),
   vehicles: list.optional(),
   notices: z
     .array(
-      z.object({ id: z.string(), kind: z.string(), state: z.string(), reason: z.string(), at: z.string() }),
+      z.object({ id: z.string(), kind: z.string(), state: z.string(), result: z.string().optional(), reason: z.string(), at: z.string() }),
     )
     .optional(),
   version: z.number().int().nonnegative().optional(),
@@ -50,6 +56,14 @@ export const policySchema = z.object({
   paperWidth: z.number().int().min(58).max(240).optional(),
   bankDetails: z.string().max(500).optional(),
   allowUnlinkedReturns: z.boolean().optional(),
+  allowUnsoldReturns: z.boolean().optional(),
+  returnWarehouses: z.object({ Good: z.string(), Damaged: z.string(), Expired: z.string() }).optional(),
+  returnHistory: z.array(z.object({
+    id: z.string(), at: z.string(), status: z.enum(['Pending', 'Approved', 'Rejected']),
+    customerId: z.string(), invoiceId: z.string(), note: z.string(), category: z.string(),
+    warehouse: z.string(),
+    items: z.array(z.object({ sku: z.string(), qty: z.number().int().positive(), freeIssue: z.boolean() })),
+  })).optional(),
   allowReturnRefunds: z.boolean().optional(),
   allowReplacements: z.boolean().optional(),
   returnStock: z

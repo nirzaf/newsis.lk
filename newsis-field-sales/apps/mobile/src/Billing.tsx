@@ -28,7 +28,6 @@ import {
 	Lock,
 	money,
 	Row,
-	sessionTotals,
 	shortRef,
 	Submit,
 	Title,
@@ -446,6 +445,105 @@ export function Checkout() {
 	);
 }
 
+function ReturnHistory({
+	invoice,
+	query = "",
+}: {
+	invoice?: Invoice;
+	query?: string;
+}) {
+	const { state, queue } = useDesk();
+	const remote = state.policy?.returnHistory ?? [];
+	const rows = remote.map((r) => ({
+		...r,
+		status:
+			r.status === "Approved"
+				? "Submitted"
+				: r.status === "Pending"
+					? "Pending approval"
+					: "Rejected",
+		error: "",
+	}));
+	for (const event of state.events) {
+		if (event.type !== "return" || remote.some((r) => r.id === event.id))
+			continue;
+		const q = queue.find((r) => r.id === event.id);
+		const p = event.payload;
+		const source = state.invoices.find((i) => i.id === p.invoiceId);
+		const customerId = source?.customerId ?? p.customerId;
+		if (!customerId || !state.customers.some((c) => c.id === customerId))
+			continue;
+		rows.unshift({
+			id: event.id,
+			customerId,
+			invoiceId: p.invoiceId,
+			at: when(event.createdAt),
+			status:
+				q?.status === "Synced"
+					? "Synced · refresh for decision"
+					: q?.status === "Conflict" || q?.status === "Failed"
+						? "Failed sync"
+						: "Local saved · pending sync",
+			note: "",
+			category: p.category ?? p.reason,
+			warehouse: p.warehouse ?? "",
+			error: q?.error ?? "",
+			items: [p, ...(p.additionalItems ?? [])].map((i) => ({
+				sku: i.sku,
+				qty: i.qty,
+				freeIssue: !!i.freeIssue,
+			})),
+		});
+	}
+	const visible = rows.filter((r) => {
+		const customer = state.customers.find((c) => c.id === r.customerId)?.name;
+		return (
+			(!invoice ||
+				[
+					invoice.id,
+					invoice.reference,
+					queue.find((q) => q.id === invoice.id)?.reference,
+				].includes(r.invoiceId)) &&
+			[
+				r.invoiceId,
+				r.id,
+				r.note,
+				customer,
+				r.category,
+				...r.items.map((i) => i.sku),
+			]
+				.join(" ")
+				.toLowerCase()
+				.includes(query.trim().toLowerCase())
+		);
+	});
+	if (!visible.length) return null;
+	return (
+		<section className="nf-card nf-stack">
+			<strong>Market returns</strong>
+			{visible.map((r) => (
+				<div key={r.id} style={{ overflowWrap: "anywhere" }}>
+					<strong>
+						{r.status} · {r.note || r.id}
+					</strong>
+					<small>
+						{r.at} · {r.invoiceId || "Without invoice"} · {r.category} ·{" "}
+						{r.warehouse}
+					</small>
+					<small>
+						{r.items
+							.map(
+								(i) => i.sku + (i.freeIssue ? " (free)" : "") + " × " + i.qty,
+							)
+							.join(", ")}
+					</small>
+					{r.error && <small role="alert">{r.error}</small>}
+				</div>
+			))}
+		</section>
+	);
+}
+
 export function History() {
 	const { state, go, queue } = useDesk();
 	const [query, setQuery] = useState("");
@@ -455,7 +553,7 @@ export function History() {
 			customer: state.customers.find((c) => c.id === i.customerId)?.name,
 		}))
 		.filter((i) =>
-			`${i.customer} ${i.reference}`
+			`${i.customer} ${i.reference} ${i.id} ${when(i.createdAt)} ${i.lines.map((l) => l.sku).join(" ")}`
 				.toLowerCase()
 				.includes(query.toLowerCase().trim()),
 		)
@@ -478,6 +576,7 @@ export function History() {
 					value={query}
 					change={setQuery}
 				/>
+				<ReturnHistory query={query} />
 				<section className="nf-list">
 					{matches.map((i) => {
 						const row = queue.find(
@@ -492,7 +591,7 @@ export function History() {
 									label={i.customer || shortRef(i.reference)}
 									detail={
 										<>
-											{shortRef(i.reference)} · {when(i.createdAt)}
+											{i.reference} · {when(i.createdAt)}
 											<small className={balance(i) > 0 ? "nf-due" : ""}>
 												{invoiceStatus(i)}
 											</small>
@@ -534,14 +633,12 @@ function pendingReturns(
 		e.sessionId === state.sessionId &&
 		e.payload.invoiceId === invoiceId &&
 		(invoiceId || e.payload.customerId === customerId)
-			? [
-					{
-						id: e.id,
-						sku: e.payload.sku,
-						freeIssue: !!e.payload.freeIssue,
-						qty: e.payload.qty,
-					},
-				]
+			? [e.payload, ...(e.payload.additionalItems ?? [])].map((part) => ({
+					id: e.id,
+					sku: part.sku,
+					freeIssue: !!part.freeIssue,
+					qty: part.qty,
+				}))
 			: [],
 	);
 }
@@ -592,10 +689,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 	if (!invoice && !payment)
 		return <Empty>Record unavailable on this device.</Empty>;
 	const duplicate = !fresh || attempted;
-	const toVisit =
-		!!state.sessionId &&
-		!!customer &&
-		!sessionTotals(state).visited.has(customer.id);
+	const toVisit = !!state.sessionId && !!customer;
 	return (
 		<>
 			<Title back sub={customer?.name}>
@@ -785,7 +879,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 								<strong>{money(invoice.paid)}</strong>
 							</div>
 							{reserved.map((request) => (
-								<small key={request.id}>
+								<small key={request.id + lineKey(request)}>
 									Pending inspection · {request.sku}{" "}
 									{request.freeIssue ? "(Free issue) " : ""}× {request.qty}
 								</small>
@@ -856,6 +950,7 @@ export function Receipt({ id, fresh }: { id: string; fresh: boolean }) {
 						)}
 					</section>
 				)}
+				{invoice && <ReturnHistory invoice={invoice} />}
 				{invoice && state.sessionId && balance(invoice) > 0 && (
 					<button
 						type="button"
@@ -903,7 +998,10 @@ const returnReasons = [
 	"Damage",
 	"Expiry",
 	"Incorrect item",
-	"Excess supply",
+	"Leaking / packaging defect",
+	"Near expiry",
+	"Customer complaint / quality issue",
+	"Unsold stock",
 	"Manufacturing defect",
 	"Other",
 ] as const;
@@ -913,6 +1011,8 @@ export function ReturnPage({ id }: { id: string }) {
 	const invoice = state.invoices.find((i) => i.id === id);
 	const [customerId, setCustomer] = useState("");
 	const [key, setKey] = useState("");
+	const [inspection, setInspection] = useState(false);
+	const [extras, setExtras] = useState<Record<string, string>>({});
 	const [qty, setQty] = useState("1");
 	const [reason, setReason] = useState("");
 	const [category, setCategory] =
@@ -953,7 +1053,22 @@ export function ReturnPage({ id }: { id: string }) {
 				? 0
 				: Math.min(100000, Math.floor(1_000_000_000 / line.price));
 	const line = lines.find((l) => lineKey(l) === key);
+	const others =
+		invoice && line && state.policy?.returnWarehouses
+			? lines.filter((l) => lineKey(l) !== key && remaining(l) > 0)
+			: [];
+	const additionalItems = others
+		.filter((l) => extras[lineKey(l)])
+		.map((l) => ({
+			sku: l.sku,
+			qty: Number(extras[lineKey(l)]),
+			freeIssue: !!l.freeIssue,
+		}));
+	const destinations = state.policy?.returnWarehouses;
+	const warehouse =
+		destinations?.[condition === "Good" && inspection ? "Damaged" : condition];
 	const canRefund =
+		!additionalItems.length &&
 		state.policy?.allowReturnRefunds !== false &&
 		!line?.freeIssue &&
 		(!invoice || (invoice.outstanding ?? balance(invoice)) === 0);
@@ -964,6 +1079,17 @@ export function ReturnPage({ id }: { id: string }) {
 		Number(qty) <= remaining(line);
 	const notes = reason.trim() || (category !== "Other" ? category : "");
 	const canSubmit =
+		(!state.policy?.returnWarehouses || !!warehouse) &&
+		additionalItems.length <= 19 &&
+		(!additionalItems.length || resolution === "credit") &&
+		others.every(
+			(l) =>
+				!extras[lineKey(l)] ||
+				(Number.isSafeInteger(Number(extras[lineKey(l)])) &&
+					Number(extras[lineKey(l)]) > 0 &&
+					Number(extras[lineKey(l)]) <= remaining(l)),
+		) &&
+		(category !== "Other" || notes.toLowerCase() !== "other") &&
 		customer &&
 		line &&
 		validQty &&
@@ -971,6 +1097,7 @@ export function ReturnPage({ id }: { id: string }) {
 		(resolution !== "refund" || canRefund);
 	function resetProduct(value: string) {
 		setKey(value);
+		setExtras({});
 		setQty("1");
 		setPhoto("");
 		setResolution("credit");
@@ -979,12 +1106,16 @@ export function ReturnPage({ id }: { id: string }) {
 		<>
 			<Title
 				back
-				sub={
-					invoice ? shortRef(invoice.reference) : "Management approval required"
-				}
+				sub={invoice ? invoice.reference : "Management approval required"}
 			>
 				{invoice ? "Record return" : "Return without invoice"}
 			</Title>
+			{invoice && (
+				<p>
+					Draft · {state.customers.find((c) => c.id === customer)?.name} ·{" "}
+					{when(invoice.createdAt)}
+				</p>
+			)}
 			{!invoice && (
 				<CustomerSelect
 					selected={customerId}
@@ -1006,7 +1137,9 @@ export function ReturnPage({ id }: { id: string }) {
 						run(async () => {
 							await dispatch("return", {
 								invoiceId: id,
-								...(!invoice ? { customerId } : {}),
+								customerId: customer,
+								...(warehouse ? { warehouse } : {}),
+								...(additionalItems.length ? { additionalItems } : {}),
 								sku: line.sku,
 								...(line.freeIssue ? { freeIssue: true } : {}),
 								qty: Number(qty),
@@ -1070,6 +1203,30 @@ export function ReturnPage({ id }: { id: string }) {
 								onChange={(e) => setQty(e.target.value)}
 							/>
 						</label>
+						{others.length > 0 && (
+							<fieldset className="nf-stack">
+								<legend>Additional items · same reason and condition</legend>
+								{others.map((l) => (
+									<label key={lineKey(l)}>
+										{l.sku} {l.itemName} {l.freeIssue ? "(free)" : ""} ·{" "}
+										{remaining(l)} eligible
+										<input
+											type="number"
+											inputMode="numeric"
+											min="1"
+											max={remaining(l)}
+											step="1"
+											placeholder="Leave blank to skip"
+											value={extras[lineKey(l)] ?? ""}
+											onChange={(e) => {
+												setExtras({ ...extras, [lineKey(l)]: e.target.value });
+												setResolution("credit");
+											}}
+										/>
+									</label>
+								))}
+							</fieldset>
+						)}
 						<label>
 							Return reason
 							<select
@@ -1078,21 +1235,40 @@ export function ReturnPage({ id }: { id: string }) {
 									const value =
 										returnReasons.find((x) => x === e.target.value) ?? "Other";
 									setCategory(value);
+									setInspection(false);
 									setCondition(
 										value === "Expiry"
 											? "Expired"
-											: value === "Damage" || value === "Manufacturing defect"
+											: [
+														"Damage",
+														"Manufacturing defect",
+														"Near expiry",
+														"Leaking / packaging defect",
+														"Customer complaint / quality issue",
+													].includes(value)
 												? "Damaged"
 												: "Good",
 									);
 								}}
 							>
-								{returnReasons.map((value) => (
-									<option key={value}>{value}</option>
-								))}
+								{returnReasons
+									.filter(
+										(v) =>
+											v !== "Unsold stock" || state.policy?.allowUnsoldReturns,
+									)
+									.map((value) => (
+										<option key={value}>{value}</option>
+									))}
 							</select>
 						</label>
-						{category !== "Damage" && category !== "Expiry" && (
+						{![
+							"Damage",
+							"Expiry",
+							"Manufacturing defect",
+							"Near expiry",
+							"Leaking / packaging defect",
+							"Customer complaint / quality issue",
+						].includes(category) && (
 							<>
 								<strong>Condition</strong>
 								<Chips
@@ -1103,7 +1279,10 @@ export function ReturnPage({ id }: { id: string }) {
 										{ value: "Expired", label: "Expired" },
 									]}
 									value={condition}
-									change={setCondition}
+									change={(v) => {
+										setInspection(false);
+										setCondition(v);
+									}}
 								/>
 							</>
 						)}
@@ -1118,6 +1297,33 @@ export function ReturnPage({ id }: { id: string }) {
 						</label>
 						{condition !== "Good" && (
 							<small>Keep these items separate from saleable stock.</small>
+						)}
+						<label>
+							Authorized destination
+							<select
+								required
+								value={warehouse ?? condition}
+								onChange={(e) =>
+									setInspection(e.target.value === destinations?.Damaged)
+								}
+							>
+								<option value={destinations?.[condition] ?? condition}>
+									{destinations?.[condition] ??
+										(condition === "Good"
+											? "Assigned vehicle after inspection"
+											: "Configured non-sellable warehouse")}
+								</option>
+								{condition === "Good" && destinations?.Damaged && (
+									<option value={destinations.Damaged}>
+										{destinations.Damaged} · Inspection only
+									</option>
+								)}
+							</select>
+						</label>
+						{warehouse === "" && (
+							<p role="alert">
+								Ask the office to configure a return warehouse.
+							</p>
 						)}
 						<Photo
 							label="Photograph return (optional)"
@@ -1151,19 +1357,21 @@ export function ReturnPage({ id }: { id: string }) {
 										: "Credit note"}
 								</option>
 								{canRefund && <option value="refund">Cash refund</option>}
-								{state.policy?.allowReplacements !== false && (
-									<option value="replacement">
-										Replace with the same product
-									</option>
-								)}
+								{!additionalItems.length &&
+									state.policy?.allowReplacements !== false && (
+										<option value="replacement">
+											Replace with the same product
+										</option>
+									)}
 							</select>
 						</label>
-						{!canRefund &&
+						{!canRefund && !additionalItems.length &&
 							!line?.freeIssue &&
 							state.policy?.allowReturnRefunds !== false && (
 								<small>Cash refunds require a paid invoice.</small>
 							)}
 						<small>
+							{additionalItems.length > 0 && "Multiple items require one credit note. "}
 							Wait for approval before issuing cash or a replacement. Only
 							inspected and approved items can return to stock.
 						</small>

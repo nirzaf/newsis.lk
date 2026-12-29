@@ -1,3 +1,5 @@
+import { stopId, visits } from "../../../packages/visits";
+import { salesDay } from "../../../packages/reporting";
 import { operatingBalance } from "../../../packages/payments";
 import { DashboardSummary } from "./Reports";
 import { currentFix } from "../../../packages/location";
@@ -86,6 +88,12 @@ export function Home() {
 		remaining.push({ customer, stop: index + 1 });
 		if (remaining.length === 5) break;
 	}
+	const reminders = new Map<string, string>();
+	for (const e of visits(state.events)) {
+		if (e.route && e.route !== state.route) continue;
+		if (e.payload.followUp) reminders.set(e.payload.customerId, e.payload.followUp);
+		else reminders.delete(e.payload.customerId);
+	}
 	const open = cart.lines.length
 		? state.customers.find((c) => c.id === cart.customerId)
 		: undefined;
@@ -101,6 +109,12 @@ export function Home() {
 			>
 				Hello, {state.salesperson.split(" ")[0]}
 			</Title>
+			{!state.readOnly && state.customers.map(c => {
+				const day = reminders.get(c.id);
+				return day && <button type="button" className="nf-card" key={c.id} onClick={() => go("Customer", c.id)}>
+					{day <= salesDay() ? "Follow-up due" : "Follow-up"} · {day} · {c.name}
+				</button>;
+			})}
 			{!!state.policy?.notices?.length && (
 				<details className="nf-card">
 					<summary>
@@ -683,7 +697,7 @@ export function Directory() {
 	>();
 	let order = 0;
 	if (state.sessionId && !state.readOnly) {
-		for (const event of state.events) {
+		for (const event of visits(state.events)) {
 			if (event.type !== "visit" || event.sessionId !== state.sessionId)
 				continue;
 			const { customerId, outcome, arrival } = event.payload;
@@ -1169,7 +1183,8 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 	const invoices = state.invoices
 		.filter((i) => i.customerId === c.id)
 		.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-	const history = state.events
+	const history = [...visits(state.events), ...state.events.filter(e => e.type === "payment")]
+		.sort((a,b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
 		.filter(
 			(e) =>
 				(e.type === "visit" || e.type === "payment") &&
@@ -1292,6 +1307,15 @@ export function CustomerPage({ customer: c }: { customer: Customer }) {
 									detail={
 										<>
 											{when(e.createdAt)} {e.payload.remark}
+											{e.payload.followUp && <small>Follow-up · {e.payload.followUp}</small>}
+											{e.links.map(link => {
+												const row = queue.find(q => q.id === link.id);
+												const status = row?.status === "Synced" ? "Synced" :
+													row?.status === "Failed" || row?.status === "Conflict" ? row.status : "Pending Sync";
+												const detail = link.type === "payment" ? link.payload.method + " · " + money(link.payload.amount)
+													: link.type === "sale" || link.type === "order" ? link.type + " · " + money(link.payload.total) : "";
+												return <small key={link.id}> {detail} · {row?.reference || shortRef(link.id)} · {status}</small>;
+											})}
 											<VisitSummary visit={e.payload} />
 										</>
 									}
@@ -1340,13 +1364,17 @@ export function Visit({
 	const [sequenceReason, setSequenceReason] = useState("");
 	const [observe, setObserve] = useState(false);
 	const expected = nextStop(state);
-	const changed = !outside && !!expected && expected.id !== customer.id;
+	const continuing = outcome && stopId(state, "visit", {
+		...visitCode(outcome), arrival, customerId: customer.id, remark: "",
+	}, "", new Date().toISOString());
+	const changed = !continuing && !outside && !!expected && expected.id !== customer.id;
 	const missingSequence = changed && !sequenceReason.trim();
+	const [followUp, setFollowUp] = useState("");
 	const [remark, setRemark] = useState("");
 	const [photo, setPhoto] = useState("");
 	const [fix, setFix] = useState<Fix>();
 	const meters = fix ? distance(customer, fix) : null;
-	const needsNote = !!outcome && Object.hasOwn(unsuccessful, outcome);
+	const needsNote = observe || outcome === "debt" || outcome === "no_demand";
 	const missingNote = needsNote && !remark.trim();
 	return (
 		<>
@@ -1366,7 +1394,6 @@ export function Visit({
 					onSubmit={(e) => {
 						e.preventDefault();
 						if (
-							!fix ||
 							!outcome ||
 							(observe && !photo) ||
 							missingNote ||
@@ -1379,6 +1406,7 @@ export function Visit({
 								customerId: customer.id,
 								arrival,
 								...visitCode(outcome),
+								...(followUp ? { followUp } : {}),
 								remark: remark.trim(),
 								...(changed ? { sequenceReason: sequenceReason.trim() } : {}),
 								...(photo ? { photo } : {}),
@@ -1438,6 +1466,9 @@ export function Visit({
 								onChange={(e) => setRemark(e.target.value)}
 							/>
 						</label>
+						<label>Follow-up date (optional)
+							<input type="date" min={salesDay()} value={followUp} onChange={e => setFollowUp(e.target.value)} />
+						</label>
 						<small>Recording a visit creates no invoice or payment.</small>
 					</div>
 					<VisitObservations
@@ -1453,6 +1484,7 @@ export function Visit({
 							Keep people and personal documents out of view.
 						</p>
 						<Photo label="Take visit photo" value={photo} onChange={setPhoto} />
+						<small>GPS is optional for visits.</small>
 						<Location value={fix} onChange={setFix} />
 						{meters !== null && <p>{meters} m from the registered location</p>}
 					</div>
@@ -1461,15 +1493,13 @@ export function Visit({
 							!outcome ||
 							missingNote ||
 							missingSequence ||
-							(observe && !photo) ||
-							!fix
+							(observe && !photo)
 						}
 						needs={[
 							!outcome && "visit outcome",
 							missingNote && "a reason",
 							missingSequence && "a sequence reason",
 							observe && !photo && "competitor photo",
-							!fix && "GPS location",
 						]}
 					>
 						Complete visit

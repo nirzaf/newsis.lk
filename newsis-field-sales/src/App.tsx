@@ -142,6 +142,16 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
               Forgot password?
             </a>
           )}
+          {isAndroid && (
+            <a
+              className="block py-3 text-center underline"
+              href={production ? 'https://sales.newsis.lk/#supervisor-reports' : 'https://saledemo.newsis.lk/#supervisor-reports'}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Supervisor reports · Sign in via browser
+            </a>
+          )}
           {production && <AndroidRelease />}
           {!production && (
             <div className="try">
