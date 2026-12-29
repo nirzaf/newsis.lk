@@ -26,14 +26,14 @@ function withHistory(fresh: State, previous: State) {
 }
 
 // A bank refresh must never advance the route policy version or rebase local work.
-function withBanks(state: RecoveryState, raw: unknown, cached = false): RecoveryState {
+function withBanks(state: RecoveryState, raw: unknown): RecoveryState {
   const policy = state.policy
   if (!policy || state.readOnly || !raw) return state
   const result = bankDirectorySchema.safeParse(raw)
   if (!result.success) return state
   const directory = result.data
   const current = policy.bankRevision ?? policy.version ?? -1
-  if (directory.bankRevision < current || (cached && directory.bankRevision === current)) return state
+  if (directory.bankRevision < current) return state
   if (
     current === directory.bankRevision &&
     JSON.stringify(policy.banks) === JSON.stringify(directory.banks) &&
@@ -180,7 +180,7 @@ export class FieldStore {
           await this.write({ ...saved, state: { ...state, readOnly: true } })
           return
         }
-        const cached = withBanks(state, saved.bankDirectory, true)
+        const cached = withBanks(state, saved.bankDirectory)
         const local = this.access?.readOnly ? cached : withBanks(cached, this.access?.bankDirectory)
         const retained = this.browser ? expireEvidence(local, saved.queue) : local
         if (retained !== state || this.window) await this.write({ ...saved, state: retained })
@@ -421,7 +421,7 @@ export class FieldStore {
         )
         this.publish({ ...latest, state })
       }
-      const updated = withBanks(this.data.state, latest.bankDirectory, true)
+      const updated = withBanks(this.data.state, latest.bankDirectory)
       if (updated !== this.data.state) await this.write({ ...this.data, state: updated })
     })
   }

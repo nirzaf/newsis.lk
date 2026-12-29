@@ -30,11 +30,12 @@ class FieldSalesTest {
             db.activate(user)
             db.commit(0, state(2), JSONArray().put(event("pending")))
             db.cacheBanks(user, JSONObject().put("bankRevision", 2).put("banks", JSONArray().put("Bank A")))
+            db.cacheBanks(user, JSONObject().put("bankRevision", 2).put("banks", JSONArray().put("Renamed Bank")))
             db.cacheBanks(user, JSONObject().put("bankRevision", 1))
         }
         Ledger(sandbox).use { db ->
             val saved = db.load()
-            assertEquals("Bank A", saved.getJSONObject("bankDirectory").getJSONArray("banks").getString(0))
+            assertEquals("Renamed Bank", saved.getJSONObject("bankDirectory").getJSONArray("banks").getString(0))
             assertEquals(1, saved.getInt("version"))
             assertEquals("pending", saved.getJSONArray("queue").getJSONObject(0).getString("id"))
             db.activate(user.copy(user = "other@example.invalid"))

@@ -132,7 +132,8 @@ internal class Ledger(context: Context) : AutoCloseable {
         if (body.length > 200000) return@transaction
         db.execSQL("""INSERT INTO bank_directory(user,device,revision,body) VALUES(?,?,?,?)
             ON CONFLICT(user,device) DO UPDATE SET revision=excluded.revision,body=excluded.body
-            WHERE excluded.revision > bank_directory.revision""", arrayOf(s.user,s.device,revision,body))
+            WHERE excluded.revision > bank_directory.revision
+               OR (excluded.revision = bank_directory.revision AND excluded.body <> bank_directory.body)""", arrayOf(s.user,s.device,revision,body))
     }
 
     fun load(): JSONObject = transaction {

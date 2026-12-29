@@ -116,13 +116,13 @@ it('refreshes Android banks on resume during a draft without a route download', 
   expect(Native.bootstrap).not.toHaveBeenCalled()
 })
 
-it('uses the Android worker cache on offline startup without extending the work window', async () => {
+it.each([1, 2])('uses an offline Android bank edit at revision %i without extending the work window', async (bankRevision) => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
   const data = sample()
   data.policy!.version = 1
   const state = setup(data, 'emulator')
-  const bankDirectory = { bankRevision: 2, banks: ['Bank B'], chequeBanks: ['Bank B'], checkoutMethods: ['Cheque'] }
+  const bankDirectory = { bankRevision, banks: ['Bank B'], chequeBanks: ['Bank B'], checkoutMethods: ['Cheque'] }
   vi.mocked(Native.resume).mockResolvedValue({
     deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
   })
