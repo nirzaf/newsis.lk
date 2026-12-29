@@ -304,7 +304,6 @@ internal class Ledger(context: Context) : AutoCloseable {
             require(invoice.getString("customerId") == sale.getString("customerId"))
             require(invoice.getJSONArray("lines").toString() == sale.getJSONArray("lines").toString())
             val approved = approvedDiscount(before, sale)
-            val permitNegative = before.optJSONObject("policy")?.flag("negativeStock") == true
             val lines = objects(sale.getJSONArray("lines"))
             require(lines.size in 1..200)
             val seen = mutableSetOf<Pair<String, Boolean>>()
@@ -315,7 +314,7 @@ internal class Ledger(context: Context) : AutoCloseable {
                 val qty = line.units("qty", 100000)
                 val old = available.getValue(sku)
                 val product = products.getValue(sku)
-                if (qty < 1 || (qty > old && (!permitNegative || product.has("batch") || product.flag("catalogOnly"))))
+                if (qty < 1 || qty > old || product.flag("catalogOnly"))
                     throw FieldError("Insufficient vehicle stock or invalid quantity.")
                 // Paid and free issues consume the same physical allocation.
                 available[sku] = old - qty

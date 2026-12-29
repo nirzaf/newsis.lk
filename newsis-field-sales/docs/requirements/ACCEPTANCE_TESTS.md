@@ -156,7 +156,7 @@ Block unapproved free units and enforce the promotion cap.
 
 ## Q39
 
-Sell 15 eligible units from 10. Show −5, retain a pending record on ERP refusal and block invalid batches.
+With 10 units on the vehicle, reject 15 online and offline, including a mix of paid and free units. Allow exactly 10 once. At zero, prevent adding the item. Keep any existing upload pending for review if ERPNext has less stock at posting.
 
 ## Q40
 

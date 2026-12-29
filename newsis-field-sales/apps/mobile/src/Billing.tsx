@@ -40,14 +40,15 @@ import {
 	grant,
 	needsDiscount,
 	stockLimit,
+	shortages,
 } from "../../../packages/sale-rules";
 import { ApprovalAction, StockWarnings } from "./SaleReview";
 
 import { Stepper, Promotions, discountLabel } from "./LineControls";
-function unavailable(p: Product, today: string, negative: boolean) {
+function unavailable(p: Product, today: string) {
 	if (p.catalogOnly) return "Not on vehicle";
 	if (p.expiry && p.expiry < today) return "Expired";
-	if (p.stock <= 0 && (!negative || p.batch)) return "Out of stock";
+	if (p.stock <= 0) return "Out of stock";
 	if (p.price <= 0) return "No approved price";
 	return "";
 }
@@ -80,7 +81,6 @@ export function Catalog({ selling }: { selling: boolean }) {
 	const count = cart.lines.reduce((sum, line) => sum + line.qty, 0);
 	const pricing = calculate(cart.lines);
 	const today = day();
-	const negative = state.policy?.negativeStock === true;
 	function saveLine(line: Line) {
 		const key = lineKey(line);
 		const lines = selected.has(key)
@@ -91,12 +91,12 @@ export function Catalog({ selling }: { selling: boolean }) {
 	function setQty(p: Product, qty: number, freeIssue = false) {
 		const other =
 			selected.get(lineKey({ sku: p.sku, freeIssue: !freeIssue }))?.qty ?? 0;
-		const problem = unavailable(p, today, negative);
+		const problem = unavailable(p, today);
 		if (
 			problem ||
 			(freeIssue && !p.freeIssueAllowed) ||
 			!Number.isSafeInteger(qty) ||
-			qty > stockLimit(p, other, negative, freeIssue) ||
+			qty > stockLimit(p, other, freeIssue) ||
 			qty < 0
 		) {
 			setMessage(problem || "Check available vehicle stock.");
@@ -230,7 +230,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 					{items.map((p) => {
 						const paid = selected.get(p.sku);
 						const free = selected.get(lineKey({ sku: p.sku, freeIssue: true }));
-						const problem = unavailable(p, today, negative);
+						const problem = unavailable(p, today);
 						const picked = (paid?.qty ?? 0) + (free?.qty ?? 0);
 						return (
 							<article
@@ -271,12 +271,12 @@ export function Catalog({ selling }: { selling: boolean }) {
 										</small>
 									</div>
 								</div>
-								{!problem && (p.stock <= 0 || picked > p.stock) && (
-									<small role="status" className="nf-warn">
-										{picked
-											? `Insufficient stock · Projected balance ${p.stock - picked} ${p.unit}`
-											: "Out of stock"}
-									</small>
+								{selling && picked > 0 && picked > p.stock && (
+									<button type="button" className="nf-link" onClick={() =>
+										update({ ...cart, lines: cart.lines.filter((line) => line.sku !== p.sku) })
+									}>
+										Remove {p.sku} · exceeds vehicle stock
+									</button>
 								)}
 								<div className="nf-offer-line">
 									<div className="nf-price">
@@ -292,7 +292,7 @@ export function Catalog({ selling }: { selling: boolean }) {
 											<Stepper
 												item={p}
 												qty={paid?.qty ?? 0}
-												max={stockLimit(p, free?.qty ?? 0, negative)}
+												max={stockLimit(p, free?.qty ?? 0)}
 												change={(n) => setQty(p, n)}
 											/>
 										)
@@ -431,7 +431,9 @@ export function Checkout() {
 				Review invoice
 			</Title>
 			<StockWarnings />
-			{aboveLimit ? (
+			{shortages(state.products, cart.lines).length ? (
+				<Summary lines={cart.lines} />
+			) : aboveLimit ? (
 				<>
 					<Summary lines={cart.lines} />
 					<p role="alert">An item discount exceeds its limit. Go back and edit the discount.</p>

@@ -19,7 +19,7 @@ function desk() {
   state.sessionId = crypto.randomUUID()
   const customer = state.customers[0]
   const item = state.products[0]
-  item.stock = 10
+  item.stock = 15
   item.maxDiscountBps = 100
   customer.creditLimit = 10000
   const cart = {
@@ -54,7 +54,25 @@ function desk() {
   return { value, cart, customer, state, policy: state.policy }
 }
 
-it('Q39 Q52 displays the signed stock and credit projections without disabling confirmation', () => {
+it('blocks a stale basket despite cached permission for negative stock', () => {
+  const { value, state, policy } = desk()
+  policy.negativeStock = true
+  state.products[0].stock = 10
+  render(<Context.Provider value={value}><Review /></Context.Provider>)
+  expect(screen.getByText(/Projected balance -5 Pcs/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Confirm sale/ })).toBeNull()
+})
+
+it('lets reps remove an item missing from the refreshed vehicle catalogue', () => {
+  const { value, state, cart } = desk()
+  state.products = []
+  render(<Context.Provider value={value}><Review /></Context.Provider>)
+  expect(screen.queryByRole('button', { name: /Confirm sale/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove ' + cart.lines[0].sku }))
+  expect(value.update).toHaveBeenCalledWith({ ...cart, lines: [] })
+})
+
+it('Q52 displays credit projections without disabling confirmation', () => {
   const { value } = desk()
   render(
     <Context.Provider value={value}>
@@ -62,7 +80,6 @@ it('Q39 Q52 displays the signed stock and credit projections without disabling c
     </Context.Provider>,
   )
   fireEvent.click(screen.getByRole('button', { name: 'Credit' }))
-  expect(screen.getByText(/Projected balance -5 Pcs/)).toBeTruthy()
   expect(screen.getByText('Approved credit limit').textContent).toContain('100.00')
   expect(screen.getByText('Projected outstanding').textContent).toContain('6,750.00')
   expect(screen.getByText('Over credit limit').textContent).toContain('6,650.00')
@@ -125,7 +142,7 @@ it.each(['Approved', 'Ready'])('preserves and reopens a legacy %s discount baske
   })
   expect(state.events[0]).toMatchObject({ type: 'order', payload: { review: 'discount', lines: cart.lines } })
   expect(state.draft).toBeUndefined()
-  expect(state.products[0].stock).toBe(10)
+  expect(state.products[0].stock).toBe(15)
   expect(state.invoices).toHaveLength(0)
   state.customers[0].saleReviews = [{ id: state.events[0].id, kind: 'discount', status, lines: cart.lines }]
   ui.rerender(
@@ -270,7 +287,7 @@ it('saves a Pre Order without invoice credit sales, stock movement or payment', 
   expect(state.events[0]).toMatchObject({ type: 'order', payload: { ...cart, ...order } })
   expect(state.invoices).toHaveLength(0)
   expect(state.customers[0].outstanding).toBe(before)
-  expect(state.products[0].stock).toBe(10)
+  expect(state.products[0].stock).toBe(15)
 })
 
 it('filters history by both references, customer, dates and independent ERP and sync progress, then reprints', async () => {

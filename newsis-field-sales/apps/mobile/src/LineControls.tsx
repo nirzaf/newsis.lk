@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus, Tags, Trash2, X } from "lucide-react";
 import type { Product, Line } from "../../../packages/contracts";
 import { calculate } from "../../../packages/engine";
-import { cents, money, useDesk } from "./desk";
+import { cents, money } from "./desk";
 import { stockLimit } from "../../../packages/sale-rules";
 
 export function discountLabel(line: Line) {
@@ -318,11 +318,9 @@ export function Promotions({
 	save: (line: Line) => void;
 }) {
 	const [open, toggle] = useState(false);
-	const { state } = useDesk();
-	const negative = state.policy?.negativeStock === true;
 	const canDiscount = paid && paid.price > 1 &&
 		(!!item.maxDiscountBps || !!discountLabel(paid));
-	const max = stockLimit(item, paid?.qty ?? 0, negative, true);
+	const max = stockLimit(item, paid?.qty ?? 0, true);
 	if (!canDiscount && !item.freeIssueAllowed && !(paid && item.caseSize))
 		return null;
 	return (
@@ -333,7 +331,7 @@ export function Promotions({
 					sku={item.sku}
 					qty={paid.qty}
 					size={item.caseSize}
-					max={stockLimit(item, free?.qty ?? 0, negative)}
+					max={stockLimit(item, free?.qty ?? 0)}
 					change={(qty) => save({ ...paid, qty, caseSize: item.caseSize })}
 				/>
 			)}
