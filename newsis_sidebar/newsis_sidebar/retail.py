@@ -253,7 +253,18 @@ def conditions(user=None, doctype=None):
     # Hide retail identities in ordinary Desk lookups even for managers.
     # Keep internal accounting queries and direct document permissions intact.
     lookup = doctype in ("Customer", "Address", "Contact") and _desk_lookup()
-    if not lookup and not restricted(user):
+    # Keep the standard Insights Selling dashboard business-only even for
+    # staff who can also reconcile website orders in Accounts.
+    args = frappe.form_dict or {}
+    selling = (
+        doctype == "Sales Order"
+        and str(args.get("cmd") or "").startswith("insights.api.view.")
+        and (
+            args.get("dashboard") == "selling"
+            or str(args.get("chart", "")).startswith("selling-")
+        )
+    )
+    if not lookup and not selling and not restricted(user):
         return ""
     if not frappe.db.has_column("Customer", CHANNEL):
         return ""
