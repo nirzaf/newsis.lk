@@ -4,6 +4,8 @@ import App from '../src/App'
 import { Native } from '../plugins/native'
 import { sample } from '../packages/client'
 import { setup, newEvent, apply } from '../packages/engine'
+import { signal } from '../packages/observability'
+vi.mock('../packages/observability', () => ({ signal: vi.fn() }))
 vi.mock('../plugins/native', () => ({
   isAndroid: true,
   Native: { registration: vi.fn(), invoiceChanges: vi.fn(), bootstrap: vi.fn(), commit: vi.fn(), resume: vi.fn(), load: vi.fn(), sync: vi.fn(), logout: vi.fn() },
@@ -48,6 +50,7 @@ it('resumes offline, drains on reconnect and hides the route after a device reje
   fireEvent(window, new Event('online'))
   await waitFor(() => expect(Native.sync).toHaveBeenCalledTimes(1))
   await screen.findByText(/0 pending/)
+  await waitFor(() => expect(signal).toHaveBeenCalledWith('sync'))
   online.mockReturnValue(false)
   fireEvent(window, new Event('offline'))
   online.mockReturnValue(true)
@@ -55,6 +58,34 @@ it('resumes offline, drains on reconnect and hides the route after a device reje
   await screen.findByText('Welcome back')
   expect(screen.queryByText('Kandy North')).toBeNull()
   expect(Native.logout).toHaveBeenCalledOnce()
+})
+
+it('does not report a successful sync for an unchanged receipt time or a remaining upload', async () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const state = setup(sample(), 'emulator')
+  const start = newEvent(state, 'checkin', {
+    photo: 'data:image/jpeg;base64,YQ==', stock: { N045: 18, N066: 12, N061: 24 },
+    latitude: 7, longitude: 80, accuracy: 4,
+  })
+  const lastSync = Date.now() - 1000
+  const snapshot = { version: 3, state: JSON.stringify(apply(state, start)), lastSync }
+  const pending = { id: start.id, status: 'Conflict' as const }
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(Native.load)
+    .mockResolvedValueOnce({ ...snapshot, queue: [pending] })
+    .mockResolvedValueOnce({ ...snapshot, queue: [pending], lastSync: lastSync + 100 })
+    .mockResolvedValue({ ...snapshot, queue: [{ ...pending, status: 'Synced', reference: 'SHIFT' }],
+      lastSync: lastSync + 100 })
+  render(<App />)
+  await waitFor(() => expect(Native.load).toHaveBeenCalledTimes(2))
+  await screen.findByText(/1 failed/)
+  fireEvent(window, new Event('online'))
+  await screen.findByText(/0 pending/)
+  expect(Native.sync).toHaveBeenCalledTimes(2)
+  expect(signal).not.toHaveBeenCalledWith('sync')
 })
 
 it('applies an open-shift transfer through Android bootstrap and a state-only ledger commit', async () => {

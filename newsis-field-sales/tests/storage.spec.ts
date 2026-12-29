@@ -39,3 +39,39 @@ test('IndexedDB fences stale tabs and preserves inaccessible ciphertext for supp
   })
   expect(result).toEqual({ writes: 1, version: 1, id: 'fixture', rejected: true, kept: true })
 })
+
+test('exhausted browser quota preserves the previous encrypted queue and permits a later write', async ({ page, context }) => {
+  await page.goto('/')
+  const client = await context.newCDPSession(page)
+  const origin = new URL(page.url()).origin
+  await client.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: 1024 * 1024 })
+  try {
+    const attempt = await page.evaluate(async () => {
+      const module = '/packages/browser-store.ts'
+      const { loadBrowser, saveBrowser } = await import(module)
+      const key = 'fixture|limited'
+      const first = await saveBrowser(key, { version: 0, state: '{}', queue: [{ id: 'saved', status: 'Pending' }] })
+      const overQuota = await Promise.allSettled([saveBrowser(key, {
+        ...first, state: JSON.stringify({ evidence: 'x'.repeat(4 * 1024 * 1024) }),
+        queue: [...first.queue, { id: 'uncommitted', status: 'Pending' }],
+      })])
+      const original = await loadBrowser(key)
+      return { status: overQuota[0].status, version: original.version, queue: original.queue }
+    })
+    expect(attempt).toEqual({ status: 'rejected', version: 1, queue: [{ id: 'saved', status: 'Pending' }] })
+  } finally {
+    await client.send('Storage.overrideQuotaForOrigin', { origin })
+  }
+  await page.reload()
+  const after = await page.evaluate(async () => {
+    const module = '/packages/browser-store.ts'
+    const { loadBrowser, saveBrowser } = await import(module)
+    const key = 'fixture|limited'
+    const original = await loadBrowser(key)
+    await saveBrowser(key, { ...original, queue: [...original.queue, { id: 'new', status: 'Pending' }] })
+    return loadBrowser(key)
+  })
+  expect(after).toEqual({ version: 2, state: '{}', queue: [
+    { id: 'saved', status: 'Pending' }, { id: 'new', status: 'Pending' },
+  ] })
+})
