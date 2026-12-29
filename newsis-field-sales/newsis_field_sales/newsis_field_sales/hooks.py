@@ -8,6 +8,7 @@ required_apps = ["erpnext"]
 after_install = "newsis_field_sales.install.configure_roles"
 after_migrate = "newsis_field_sales.install.configure_roles"
 doc_events = {
+    "Sales Invoice": {"on_submit": "newsis_field_sales.customer_sms.invoice_submitted"},
     "Payment Entry": {"on_submit": "newsis_field_sales.customer_sms.payment_received"}
 }
 scheduler_events = {
