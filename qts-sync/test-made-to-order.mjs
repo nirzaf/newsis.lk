@@ -24,6 +24,8 @@ global.fetch=async(target,opts={})=>{
  const path=u.pathname.replace('/admin/','')
  if(opts.method!=='POST')return Response.json({[path.replaceAll('-','_')]:shop[path],count:shop[path].length})
  const data=JSON.parse(opts.body)
+ // Medusa strips empty top-level metadata strings, including intentional clears.
+ if(data.metadata)for(const [key,value] of Object.entries(data.metadata))if(value==='')delete data.metadata[key]
  if(path==='products/p1')Object.assign(product,data)
  else if(path==='products/p1/variants/v1')Object.assign(variant,data)
  else if(path==='products/p1/variants/v1/images/batch')variant.images=[{id:'i1'}]
@@ -37,6 +39,18 @@ const run=async(issues=0)=>{const r=await reconcile(db,1);assert.equal(r.issues.
 await run()
 assert.equal(variant.allow_backorder,true,'a made-to-order item without stock can be sold')
 assert.equal((await run()).writes,0,'a repeated run changes nothing')
+
+item.custom_qts_daraz='https://example.invalid/product'
+template.custom_qts_usage='Apply daily'
+await run()
+assert.equal(product.metadata.howToUse,'Apply daily')
+assert.equal(variant.metadata.darazLink,item.custom_qts_daraz)
+item.custom_qts_daraz=''
+template.custom_qts_usage=''
+assert.equal((await run()).writes,2,'one product and one variant are cleared')
+assert.equal(product.metadata.howToUse,undefined)
+assert.equal(variant.metadata.darazLink,undefined)
+assert.equal((await run()).writes,0,'cleared metadata stays cleared on replay')
 
 // Open orders may exceed the stock that is left.
 erp.Bin=[{item_code:'N1',warehouse,actual_qty:1}]
