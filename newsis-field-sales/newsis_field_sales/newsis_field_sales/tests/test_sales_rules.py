@@ -62,17 +62,18 @@ class TestApprovedSales(IntegrationTestCase):
         frappe.set_user(pilot.REP_USER)
         self.send("sale", self.sale(40) | dict(cash=self.rate * 40))
         self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 10)
-        event, name = self.send("sale", self.sale(15) | dict(cash=self.rate * 15))
-        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], -5)
+        event = self.event("sale", self.sale(15) | dict(cash=self.rate * 15))
+        recovery.backup_pending(event)
+        blocked = v1.push(event)
+        self.assertEqual(blocked["state"], "Pending")
+        self.assertIn("Replenish", blocked["reason"])
+        self.assertEqual(v1.push(event), blocked)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 10)
+        _, name = self.send("sale", self.sale(10) | dict(cash=self.rate * 10))
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], 0)
         self.assertEqual(frappe.db.count("Sales Invoice"), 2)
-        self.assertEqual(
-            frappe.db.count("Stock Ledger Entry", dict(voucher_no=name)), 1
-        )
-        self.assertEqual(
-            self.exposure()[0]["negativeStock"],
-            [dict(sku=self.sku, before=10, after=-5, qty=15)],
-        )
-        self.assertEqual(self.exposure()[0]["id"], event)
+        self.assertEqual(frappe.db.count("Stock Ledger Entry", dict(voucher_no=name)), 1)
         self.assertFalse(frappe.get_cached_doc("Stock Settings").allow_negative_stock)
 
     def uncosted_sale(self):
@@ -105,22 +106,14 @@ class TestApprovedSales(IntegrationTestCase):
         with patch.dict(frappe.conf, field_sales_zero_valuation=grant):
             result = v1.push(event)
             self.assertEqual(v1.push(event), result)
-            self.assertFalse(frappe.db.exists(recovery.UPLOAD, event["id"]))
-            invoice = frappe.get_doc("Sales Invoice", result["reference"])
-            self.assertEqual(invoice.docstatus, 1)
-            self.assertEqual(invoice.items[0].allow_zero_valuation_rate, 1)
-            self.assertEqual(cents(invoice.grand_total), 64000)
-            self.assertEqual(invoice.outstanding_amount, 0)
-            self.assertEqual(frappe.db.count("Sales Invoice"), 1)
-            self.assertEqual(frappe.db.count("Payment Entry"), 1)
-            self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[grant["sku"]], -2)
-            details = json.loads(
-                frappe.db.get_value("Mobile Sync Transaction", event["id"], "details")
-            )
-            self.assertEqual(details["zeroValuation"], grant["sku"])
-            self.assertEqual(details["negativeStock"][0]["after"], -2)
+            self.assertEqual(result["state"], "Pending")
+            self.assertIn("Replenish", result["reason"])
+            self.assertTrue(frappe.db.exists(recovery.UPLOAD, event["id"]))
+            self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+            self.assertEqual(frappe.db.count("Payment Entry"), 0)
+            self.assertEqual(catalog.inventory(pilot.WAREHOUSE).get(grant["sku"], 0), 0)
 
-    def test_real_cost_takes_priority_over_grant(self):
+    def test_real_cost_does_not_replace_vehicle_stock(self):
         event, grant = self.uncosted_sale()
         frappe.set_user("Administrator")
         item = frappe.get_doc("Item", grant["sku"])
@@ -129,14 +122,10 @@ class TestApprovedSales(IntegrationTestCase):
         frappe.set_user(pilot.REP_USER)
         with patch.dict(frappe.conf, field_sales_zero_valuation=grant):
             result = v1.push(event)
-        invoice = frappe.get_doc("Sales Invoice", result["reference"])
-        self.assertFalse(invoice.items[0].allow_zero_valuation_rate)
-        self.assertEqual(
-            frappe.db.get_value(
-                "Stock Ledger Entry", dict(voucher_no=invoice.name), "stock_value_difference"
-            ),
-            -220,
-        )
+        self.assertEqual(result["state"], "Pending")
+        self.assertIn("Replenish", result["reason"])
+        self.assertEqual(frappe.db.count("Sales Invoice"), 0)
+        self.assertEqual(frappe.db.count("Payment Entry"), 0)
 
     def test_missing_cost_requires_review_without_exact_grant(self):
         event, grant = self.uncosted_sale()
@@ -157,7 +146,7 @@ class TestApprovedSales(IntegrationTestCase):
                 frappe.db.savepoint("uncosted")
                 blocked = v1.push(event)
                 self.assertEqual(blocked["state"], "Pending")
-                self.assertIn("valuation", blocked["reason"])
+                self.assertIn("Replenish", blocked["reason"])
                 self.assertEqual(v1.push(event), blocked)
                 self.assertFalse(frappe.db.exists("Mobile Sync Transaction", event["id"]))
                 self.assertEqual(frappe.db.count("Sales Invoice"), 0)
@@ -181,7 +170,7 @@ class TestApprovedSales(IntegrationTestCase):
             recovery.backup_pending(event)
             blocked = v1.push(event)
             self.assertEqual(blocked["state"], "Pending")
-            self.assertIn("negative stock", blocked["reason"])
+            self.assertIn("Replenish", blocked["reason"])
             self.assertEqual(v1.push(event), blocked)
             self.assertFalse(frappe.db.exists("Mobile Sync Transaction", event["id"]))
             self.assertEqual(frappe.db.count("Payment Entry"), 0)

@@ -33,31 +33,36 @@ function sale(state: State, lines: Line[], overrides: Partial<Payloads['sale']> 
 
 describe('Client-approved sales decisions', () => {
   it.each([true, false])(
-    'Q30–32, Q39, Q40 sell 2 CS + 3 PCS against 10 and replay once, online=%s',
+    'Q30–32, Q39, Q40 reject 2 CS + 3 PCS against 10 and replay exact stock once, online=%s',
     (online) => {
       const { state, customer, line } = start()
       state.online = online
       expect(shortages(state.products, [line])[0].projected).toBe(-5)
       const event = sale(state, [line], { cash: 675000 })
       expect(event.payload.offline).toBe(!online)
-      const saved = apply(state, event)
-      expect(saved.products[0].stock).toBe(-5)
+      expect(() => apply(state, event)).toThrow('vehicle stock')
+      expect(state.invoices).toHaveLength(0)
+      const exact = sale(state, [{ ...line, qty: 10 }], { cash: 450000 })
+      const saved = apply(state, exact)
+      expect(saved.products[0].stock).toBe(0)
       expect(saved.invoices).toHaveLength(1)
       expect(saved.customers[0].id).toBe(customer.id)
-      expect(apply(saved, event)).toBe(saved)
-      expect(setup({ ...sample(), products: saved.products }, 'other').products[0].stock).toBe(-5)
+      expect(apply(saved, exact)).toBe(saved)
+      const historical = [{ ...saved.products[0], stock: -5 }]
+      expect(setup({ ...sample(), products: historical }, 'other').products[0].stock).toBe(-5)
       expect(state.products[0].stock).toBe(10)
     },
   )
   it('Q33–38 enforces promotion limits and a single exact-basket discount grant', () => {
     const { state, customer, item, line } = start()
+    item.stock = 17
     item.freeLimit = 2
     item.maxDiscountBps = 100
     item.customerPrices = { [customer.id]: 42000 }
     item.taxBps = 500
     const reduced = { ...line, price: 42000, taxBps: 500, discountBps: 200 }
     const free = { ...reduced, freeIssue: true, qty: 2, discountBps: 0 }
-    expect(stockLimit(item, 15, true, true)).toBe(2)
+    expect(stockLimit(item, 15, true)).toBe(2)
     expect(() => apply(state, sale(state, [{ ...free, qty: 3 }]))).toThrow('allocated')
     expect(() => apply(state, sale(state, [reduced, free]))).toThrow('exceeds the item limit')
     const id = crypto.randomUUID()
@@ -66,7 +71,7 @@ describe('Client-approved sales decisions', () => {
       'exceeds the item limit',
     )
     const saved = apply(state, sale(state, [reduced, free]))
-    expect(saved.products[0].stock).toBe(-7)
+    expect(saved.products[0].stock).toBe(0)
     expect(saved.invoices[0].total).toBe(648270)
     expect(grant(saved.customers[0], [reduced, free], 'discount')).toBeUndefined()
     expect(() => apply(saved, sale(saved, [reduced, free]))).toThrow('exceeds the item limit')
@@ -85,7 +90,7 @@ describe('Client-approved sales decisions', () => {
     policy.negativeStock = false
     expect(() => apply(state, sale(state, [line]))).toThrow('stock')
   })
-  it('Q42–48 Pre Orders respect available stock even when invoices allow negative stock', () => {
+  it('Q42–48 Pre Orders respect available stock with legacy policies', () => {
     const { state, line, customer } = start()
     const order = {
       lines: [line],
@@ -106,6 +111,7 @@ describe('Client-approved sales decisions', () => {
   })
   it('Q49–55 online credit can exceed an individual limit and follows the Colombo due date', () => {
     const { state, customer, line } = start()
+    state.products[0].stock = 15
     customer.outstanding = 20000
     const event = sale(state, [line])
     event.createdAt = '2026-01-31T18:30:00Z'
@@ -159,6 +165,7 @@ describe('Client-approved sales decisions', () => {
   })
   it('Q85 reserves an approved credit only once and refuses a mismatched invoice total', () => {
     const { state, customer, policy, line } = start()
+    state.products[0].stock = 30
     const note = { note: 'CN1', customerId: customer.id, amount: 675000 }
     policy.returnCredits = [note]
     policy.creditSales = false

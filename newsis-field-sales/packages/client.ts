@@ -214,7 +214,7 @@ export function sample(withHistory = false): Bootstrap {
       chequeBanks: ['Training Bank'],
       checkoutMethods: ['Bank', 'Cheque'],
       cardEnabled: false,
-      negativeStock: true,
+      negativeStock: false,
       creditDays: 30,
       advances: true,
       chequeDays: 120,

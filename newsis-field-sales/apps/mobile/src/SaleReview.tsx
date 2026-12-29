@@ -5,7 +5,7 @@ import { matchesQuote, shortages } from '../../../packages/sale-rules'
 import { day, shortRef, useDesk } from './desk'
 
 export function StockWarnings() {
-  const { state, cart } = useDesk()
+  const { state, cart, update } = useDesk()
   const below = shortages(state.products, cart.lines)
   if (!below.length) return null
   return (
@@ -14,12 +14,15 @@ export function StockWarnings() {
       {below.map(({ sku, name, projected, unit }) => (
         <div key={sku}>
           {name} · Projected balance {projected} {unit}
+          <button type="button" className="nf-link" onClick={() =>
+            update({ ...cart, lines: cart.lines.filter((line) => line.sku !== sku) })
+          }>Remove {sku}</button>
         </div>
       ))}
       <small>
         {cart.order
           ? 'Reduce the quantity to available stock before saving a Pre Order.'
-          : 'You can continue. If ERPNext blocks the stock movement, the sale will stay queued for review.'}
+          : 'Go back and reduce or remove these items before confirming the invoice.'}
       </small>
     </section>
   )

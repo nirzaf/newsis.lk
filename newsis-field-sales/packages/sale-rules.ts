@@ -25,8 +25,8 @@ export function needsDiscount(line: Line, item: Product) {
   return line.discountBps > cap || (line.discountAmount ?? 0) * 10000 > line.price * cap
 }
 
-export function stockLimit(product: Product, other: number, negative: boolean, free = false) {
-  const available = negative && !product.batch ? 100000 : Math.max(0, product.stock - other)
+export function stockLimit(product: Product, other: number, free = false) {
+  const available = Math.max(0, product.stock - other)
   return Math.min(100000, available, free ? (product.freeLimit ?? 100000) : 100000)
 }
 
@@ -94,8 +94,12 @@ export function creditCheck(
 export function shortages(products: Product[], lines: Line[]) {
   const quantities = new Map<string, number>()
   for (const line of lines) quantities.set(line.sku, (quantities.get(line.sku) ?? 0) + line.qty)
-  return products.flatMap(({ sku, name, stock, unit }) => {
-    const qty = quantities.get(sku) ?? 0
-    return qty > 0 && qty > stock ? [{ sku, name, unit, projected: stock - qty }] : []
+  const bySku = new Map(products.map((item) => [item.sku, item]))
+  return Array.from(quantities).flatMap(([sku, qty]) => {
+    const item = bySku.get(sku)
+    const stock = item && !item.catalogOnly ? item.stock : 0
+    return qty > 0 && qty > stock
+      ? [{ sku, name: item?.name ?? sku, unit: item?.unit ?? '', projected: stock - qty }]
+      : []
   })
 }

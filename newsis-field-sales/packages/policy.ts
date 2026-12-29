@@ -50,7 +50,7 @@ export const policySchema = z.object({
     )
     .optional(),
   version: z.number().int().nonnegative().optional(),
-  negativeStock: z.boolean().optional(),
+  negativeStock: z.boolean().optional().transform(() => false),
   identification: z.boolean().optional(),
   duplicateApproval: z.boolean().optional(),
   approvedVisits: list.optional(),

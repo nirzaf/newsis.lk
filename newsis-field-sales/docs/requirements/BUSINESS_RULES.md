@@ -6,7 +6,7 @@ The [approved decisions](CLIENT_DECISIONS.md) supersede earlier pilot guidance. 
 
 |Decisions|Rule at the point of use|Regression coverage|
 |---|---|---|
-|Q39|A sale of 15 eligible pieces from 10 warns and shows −5. Invoice posting respects ERPNext item, warehouse, serial, batch and valuation controls. A blocked voucher stays pending for review. Never switch on global negative stock as a workaround.|sale-rules.test.ts, mobile.spec.ts, FieldSalesTest.kt, test_sales_rules.py|
+|Q39|The 29 Dec 2026 instruction supersedes the original negative-stock decision. Combined paid and free invoice units cannot exceed physical vehicle stock. Recheck at posting and preserve conflicts for review.|sale-rules.test.ts, mobile.spec.ts, PricingTest.kt, test_sales_rules.py|
 |Q49–Q55, Q75, Q122|An approved online customer may exceed the individual credit limit with a recorded warning. An unpaid overdue invoice needs a one-use exception. A bounced cheque needs finance clearance. Cash is still possible. Apply the offline limits independently.|test_sales_rules.py, test_payment_flow.py, mobile.spec.ts|
 |Q57, Q64–Q66|No new card tender. Preserve historic entries. Bank transfers need evidence and a unique bank reference. A legacy bank receipt may need its actual reference entered by finance before clearance.|payments.test.tsx, test_payments.py, test_payment_flow.py|
 |Q66, Q72–Q75|A received cheque reduces the operational amount due. ERP due remains separate until settlement. Deposit and clearance must never double-count it. Bounce releases the reservation or reverses clearance once. The credit hold survives a rejected review.|test_payment_flow.py, payments.test.tsx, collections-desk.test.tsx|

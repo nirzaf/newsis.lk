@@ -248,20 +248,16 @@ test('a paid line and a free line share stock and have separate return eligibili
   await click(/^Sell$/)
   await click(/Hilltop Salon/)
   await expect(page.getByText(/N080 · 0 Pcs/)).toBeVisible()
-  await click(/Add Herbal Shampoo/)
-  await expect(page.getByText(/Projected balance -1 Pcs/)).toBeVisible()
-  await click(/Decrease Herbal Shampoo/)
+  await expect(button(page, /Add Herbal Shampoo/)).toHaveCount(0)
+  await expect(page.getByText('Out of stock').first()).toBeVisible()
   await click(/Add Safe Hair/)
   await expect(button(page, /Review ·/)).toContainText('450.00')
   await click(/Increase Safe Hair/)
   await page.getByLabel('Free issue N045').check()
   await page.getByLabel('Free quantity N045').fill('16')
   await page.getByLabel('Free quantity N045').press('Enter')
-  await click(/Increase Safe Hair/)
-  await expect(page.getByText(/Projected balance -1 Pcs/)).toBeVisible()
-  await click(/Decrease Safe Hair/)
-  await click(/Increase free Safe Hair/)
-  await expect(page.getByText(/Projected balance -1 Pcs/)).toBeVisible()
+  await expect(button(page, /Increase Safe Hair/)).toBeDisabled()
+  await expect(button(page, /Increase free Safe Hair/)).toBeDisabled()
   await page.getByLabel('Free quantity N045').fill('1')
   await page.getByLabel('Free quantity N045').press('Enter')
   await click(/Edit discount N045/)
@@ -360,9 +356,7 @@ test('retains case conversion and Pre Order draft and queues it without selling 
   await button(page, /Add Safe Hair Oil/).click()
   await page.getByText(/Cases & pieces/).click()
   await page.getByLabel('Cases N045').fill('4')
-  await button(page, /Apply quantity/).click()
-  await expect(page.getByText(/Projected balance -7 Pcs/)).toBeVisible()
-  await page.getByText(/Cases & pieces/).click()
+  await expect(button(page, /Apply quantity/)).toBeDisabled()
   await page.getByLabel('Pieces N045').fill('6')
   await expect(button(page, /Apply quantity/)).toBeDisabled()
   await page.getByLabel('Cases N045').fill('1')
@@ -410,7 +404,7 @@ test('retains case conversion and Pre Order draft and queues it without selling 
   }
 })
 
-test('Q39 Q52 Q122 · signed stock and online credit warnings never override the offline cap', async ({
+test('Q39 Q52 Q122 · vehicle limits and online credit warnings never override the offline cap', async ({
   page,
   context,
 }) => {
@@ -423,7 +417,12 @@ test('Q39 Q52 Q122 · signed stock and online credit warnings never override the
   await button(page, /Add Safe Hair Oil/).click()
   await page.getByLabel('Quantity N045').fill('50')
   await page.getByLabel('Quantity N045').blur()
-  await expect(page.getByText(/Insufficient stock · Projected balance -32 Pcs/)).toBeVisible()
+  await expect(page.getByLabel('Quantity N045')).toHaveValue('1')
+  await page.getByLabel('Quantity N045').fill('18')
+  await page.getByLabel('Quantity N045').blur()
+  await button(page, /Add After Shave/).click()
+  await page.getByLabel('Quantity N061').fill('24')
+  await page.getByLabel('Quantity N061').blur()
   await responsive(page)
   await button(page, /Review ·/).click()
   await button(page, /^Credit$/).click()

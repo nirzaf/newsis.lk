@@ -59,8 +59,8 @@ const tabs = (
     [
       Package,
       'Stock & pricing',
-      'negativeStock immediateVehicleLoad discountLimits freeLimits',
-      'Verify opening stock. Closing counts are optional. ERPNext retains serial, batch and ledger controls.',
+      'immediateVehicleLoad discountLimits freeLimits',
+      'Invoices cannot exceed available vehicle stock. Verify opening stock. Closing counts are optional. ERPNext retains serial, batch and ledger controls.',
     ],
     [
       ShoppingCart,

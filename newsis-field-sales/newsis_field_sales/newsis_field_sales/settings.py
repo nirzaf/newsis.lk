@@ -90,7 +90,7 @@ DEFAULTS = dict(
     retentionDays=90,
     legalHold=False,
     immediateVehicleLoad=False,
-    negativeStock=True,
+    negativeStock=False,
     discountLimits={},
     freeLimits={},
     orders=True,
@@ -162,6 +162,7 @@ def effective(row):
     ]
     # Never reactivate the retired workflow from site config or an older revision.
     result["specialOrders"] = False
+    result["negativeStock"] = False
     if result["orders"] is not True or result["defaultTransaction"] != "order":
         result["defaultTransaction"] = "invoice"
     result["cardEnabled"] = False
@@ -206,6 +207,7 @@ def validate(values):
     require(set(values["outcomes"]) <= {"stock_available", "non_usable"})
     require(values["printer"] in ("CX80B", "Epson LQ-310"))
     require(values["categories"], "At least one category is required")
+    require(not values["negativeStock"], "Invoices require available vehicle stock")
     require(
         not values["specialOrders"], "Legacy orders cannot be enabled"
     )

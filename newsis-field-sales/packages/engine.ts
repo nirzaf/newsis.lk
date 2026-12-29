@@ -657,9 +657,7 @@ export function apply(s: State, e: FieldEvent): State {
             'Discount exceeds the item limit. Edit the discount before continuing.',
           )
         requireRule(
-          l.qty <= item.stock ||
-            review ||
-            (e.type === 'sale' && s.policy?.negativeStock === true && !item.batch),
+          l.qty <= item.stock || (e.type === 'order' && review),
           e.type === 'order'
             ? 'Not enough stock for ' + item.name + '. Reduce the Pre Order quantity.'
             : 'Not enough vehicle stock for ' + item.name,

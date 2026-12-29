@@ -76,7 +76,7 @@ class PricingTest {
         assertTrue(product.getBoolean("freeIssueAllowed"))
     }
 
-    @Test fun approvedNegativeStockSurvivesRestartAndRejectsWrongBalances() {
+    @Test fun legacyNegativeStockFlagCannotOverdrawVehicle() {
         val sale = MixedSale(owner)
         sale.paid.put("qty", 14)
         sale.total = 12907
@@ -85,12 +85,12 @@ class PricingTest {
         Ledger(sandbox).use { db ->
             db.activate(owner)
             db.commit(0, snapshot(10), JSONArray())
-            assertThrows(IllegalArgumentException::class.java) { db.commit(1, snapshot(0, true), sale.rows()) }
-            assertEquals(2L, db.commit(1, snapshot(-5, true), sale.rows()))
+            assertThrows(FieldError::class.java) { db.commit(1, snapshot(0, true), sale.rows()) }
+            assertThrows(FieldError::class.java) { db.commit(1, snapshot(-5, true), sale.rows()) }
         }
         Ledger(sandbox).use { db ->
-            assertEquals(snapshot(-5, true), db.load().getString("state"))
-            assertEquals(1, db.load().getJSONArray("queue").length())
+            assertEquals(snapshot(10), db.load().getString("state"))
+            assertEquals(0, db.load().getJSONArray("queue").length())
         }
     }
 
