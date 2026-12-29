@@ -744,3 +744,69 @@ test('mobile sync passes a blocked invoice and retries its original event on app
   expect(attempts).toHaveLength(3)
   expect(attempts[2]).toEqual(attempts[0])
 })
+
+test('auto-refresh removes cancelled balances with no movement and when vehicle stock cannot refresh', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with synthetic ERP responses')
+  await page.setViewportSize({ width: 360, height: 760 })
+  const scope = { user: 'seller', route: 'North', warehouse: 'Van' }
+  const names = ['FIRST', 'SECOND', 'KEEP']
+  const invoices = [20000, 10000, 5000].map((total, i) => ({
+    id: names[i], reference: names[i],
+    customerId: 'shop', createdAt: new Date().toISOString(),
+    total, outstanding: total, paid: 0,
+    lines: [{ sku: 'X', qty: 1, price: total, discountBps: 0, taxBps: 0 }],
+  }))
+  let removed = 0
+  let downloads = 0
+  let pushes = 0
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url())
+    const method = url.pathname.split('.').pop()
+    let message: unknown = {}
+    if (method === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'test' }
+    if (method === 'register') message = {
+      status: 'Active', openSession: 'shift', invoiceChanges: true, transferRevision: removed === 2 ? 'changed' : '',
+    }
+    if (method === 'push') pushes++
+    if (method === 'bootstrap') {
+      if (url.searchParams.get('invoiceChanges') === '1') {
+        expect.soft(url.searchParams.get('route')).toBe(scope.route)
+        message = { ...scope, cancelled: invoices.slice(0, removed).map(({ reference, customerId }) => ({ reference, customerId })) }
+      } else {
+        downloads++
+        message = {
+          ...scope, salesperson: 'Rep', invoices: invoices.slice(removed),
+          customers: [{ id: 'shop', name: 'Test Outlet', phone: '', address: '', creditLimit: 0,
+            outstanding: invoices.slice(removed).reduce((sum, i) => sum + i.outstanding, 0) }],
+          products: [{ sku: 'X', name: 'Sample', unit: 'pc', group: 'Goods', price: 5000, stock: removed === 2 ? 11 : 10 }],
+        }
+      }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('test')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Collections', exact: true }).click()
+  await page.getByText('Test Outlet', { exact: true }).first().click()
+  const due = page.locator('.nf-row').filter({ hasText: 'ERP outstanding' })
+  const resume = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(due).toContainText('350.00')
+  await page.getByLabel('Allocate to FIRST').fill('100')
+  await expect(page.locator('button.nf-status')).toContainText('Online')
+  removed = 1
+  await resume()
+  await expect(page.getByLabel('Allocate to FIRST')).toHaveCount(0)
+  await expect(due).toContainText('150.00')
+  await page.getByRole('button', { name: 'Clear allocation' }).click()
+  expect(downloads).toBe(1)
+  await expect(page.locator('button.nf-status')).toContainText('Online')
+  removed = 2
+  await resume()
+  await expect(page.getByText(/Vehicle stock changed for X/)).toBeVisible()
+  await expect(due).toContainText('50.00')
+  await expect(page.getByLabel('Allocate to SECOND')).toHaveCount(0)
+  await expect(page.getByLabel('Allocate to KEEP')).toBeVisible()
+  expect(pushes).toBe(0)
+})

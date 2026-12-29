@@ -25,6 +25,30 @@ def iso(stamp):
     )
 
 
+def invoice_cancellations(ctx):
+    """Return explicit cancellations for enabled, assigned outlets independently of stock."""
+    invoice = frappe.qb.DocType("Sales Invoice")
+    stop = frappe.qb.DocType("Field Route Stop")
+    customer = frappe.qb.DocType("Customer")
+    cancelled = (
+        frappe.qb.from_(invoice)
+        .join(stop).on(stop.customer == invoice.customer)
+        .join(customer).on(customer.name == invoice.customer)
+        .where(
+            (stop.route == ctx.route)
+            & (customer.disabled == 0)
+            & field_only(invoice.customer)
+            & (invoice.company == ctx.settings.company)
+            & (invoice.currency == "LKR")
+            & (invoice.docstatus == 2)
+            & (invoice.is_return == 0)
+        )
+        .select(invoice.name.as_("reference"), invoice.customer.as_("customerId"))
+        .run(as_dict=True)
+    )
+    return dict(user=ctx.user, route=ctx.route, warehouse=ctx.warehouse, cancelled=cancelled)
+
+
 def balances(company, customers):
     result = defaultdict(int)
     if customers:

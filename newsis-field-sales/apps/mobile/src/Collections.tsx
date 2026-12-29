@@ -65,6 +65,9 @@ export function Collections({ initial }: { initial?: string }) {
     .filter((e) => e.type === 'payment' && e.payload.customerId === customerId)
     .reverse()
   const allocated = allocate(invoices, selection)
+  const unavailable = Object.entries(selection).some(([id, value]) =>
+    value && !invoices.some((i) => i.id === id),
+  )
   const extra = advance ? cents(advance) : 0
   const amount = (allocated?.total ?? 0) + (extra ?? 0)
   const { fields, lines, needs, split, reset } = usePayments(amount, false)
@@ -72,6 +75,7 @@ export function Collections({ initial }: { initial?: string }) {
   const canSubmit =
     customer &&
     allocated &&
+    !unavailable &&
     allocated.allocations.length <= 100 &&
     extra !== null &&
     (!extra || state.policy?.advances !== false) &&
@@ -182,7 +186,18 @@ export function Collections({ initial }: { initial?: string }) {
                   Oldest invoices first. Edit the amounts below to change the allocation. Pending payments are
                   reserved until finance reviews them.
                 </small>
-                {received && cents(received) !== amount && (
+                {unavailable && (
+                  <div role="alert" className="nf-stack">
+                    An invoice you selected is no longer outstanding. Review the payment before continuing.
+                    <button type="button" className="nf-secondary" onClick={() => {
+                      setSelection({})
+                      setReceived('')
+                      setAdvance('')
+                      reset()
+                    }}>Clear allocation</button>
+                  </div>
+                )}
+                {!unavailable && received && cents(received) !== amount && (
                   <p role="alert">Check the allocation against the amount received.</p>
                 )}
                 {invoices.map((i) => (

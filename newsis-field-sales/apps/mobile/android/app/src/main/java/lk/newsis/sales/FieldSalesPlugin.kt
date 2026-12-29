@@ -161,6 +161,10 @@ class FieldSalesPlugin : Plugin() {
         }
     }
 
+    @PluginMethod fun invoiceChanges(call: PluginCall) = run(call, true) { db ->
+        SalesApi.invoiceChanges(db.session(), requireNotNull(call.getString("route")))
+    }
+
     @PluginMethod fun registration(call: PluginCall) = run(call, true) { db ->
         val s = db.session()
         SalesApi.registration(s).also { access ->

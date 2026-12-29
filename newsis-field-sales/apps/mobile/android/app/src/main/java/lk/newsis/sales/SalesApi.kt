@@ -81,6 +81,12 @@ internal object SalesApi : Delivery {
         return call(api+"backup_pending",s.sid,s.csrf,request).getJSONObject("message").getString("state") != "Disabled"
     }
 
+    fun invoiceChanges(s: Session, route: String): JSONObject {
+        val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2&invoiceChanges=1&route=" +
+            java.net.URLEncoder.encode(route, "UTF-8")
+        return call(path, s.sid).getJSONObject("message")
+    }
+
     fun restore(s: Session, id: String): JSONObject {
         val request = JSONObject().put("deviceId",s.device).put("eventId",id)
         return call(api+"restore_pending",s.sid,s.csrf,request).getJSONObject("message")

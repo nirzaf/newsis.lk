@@ -639,6 +639,43 @@ class TestApprovedSales(IntegrationTestCase):
         cancelled = next(r for r in buyer["saleReviews"] if r["id"] == second)
         self.assertEqual(cancelled["docstatus"], 2)
 
+    def test_nonstock_cancellation_poll_is_scoped_and_independent_of_vehicle_refresh(self):
+        def check():
+            return v1.bootstrap(self.device, "2", route=self.data["route"], invoiceChanges="1")
+
+        _, live = self.send("sale", self.sale(1) | dict(cash=0))
+        self.assertTrue(v1.register(self.device)["invoiceChanges"])
+        self.assertEqual(check()["cancelled"], [])
+        frappe.set_user("Administrator")
+        original = frappe.get_doc("Sales Invoice", live)
+        for customer in (self.customer, frappe.db.get_value(
+            "Customer", {"customer_name": "Training Shop 3"}, "name"
+        )):
+            copied = frappe.copy_doc(original)
+            copied.customer = customer
+            copied.update_stock = 0
+            copied.insert()
+            copied.reload()
+            copied.submit()
+            copied.reload()
+            copied.cancel()
+            if customer == self.customer:
+                cancelled = copied.name
+        frappe.set_user(pilot.REP_USER)
+        with patch.object(catalog, "inventory", side_effect=AssertionError("stock unavailable")):
+            for _ in range(2):
+                self.assertEqual(check(), dict(
+                    route=self.data["route"], user=pilot.REP_USER, warehouse=pilot.WAREHOUSE,
+                    cancelled=[dict(reference=cancelled, customerId=self.customer)],
+                ))
+        self.assertRaises(frappe.ValidationError, v1.bootstrap, self.device, "2",
+                          route="Unassigned Route", invoiceChanges="1")
+        self.assertRaises(frappe.PermissionError, v1.bootstrap, route.key(), "2", invoiceChanges="1")
+        with patch.object(v1, "_can_post", return_value=False):
+            self.assertRaises(frappe.PermissionError, v1.bootstrap, self.device, "2",
+                              browse="1", invoiceChanges="1")
+        self.assertEqual(catalog.balances(pilot.COMPANY, [self.customer])[self.customer], self.rate)
+
     def test_invoice_cancellation_reverses_stock_once(self):
         event, invoice = self.send("sale", self.sale(1) | dict(cash=0))
         p = self.order(

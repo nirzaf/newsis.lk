@@ -116,3 +116,9 @@ See [transaction settings, compatibility and recovery](TRANSACTIONS.md) and the 
 - An invoice cancelled during the open shift can restore stock even if it was sold in an earlier shift. The app counts only verified ERPNext stock reversals for the same representative and vehicle. The next refresh applies each reversal once. For any unexplained difference, compare the physical count with the Stock Ledger before making a correction.
 - From Live 2.7.3 and on the web, a failed invoice stays on the device. Independent transactions in the same shift continue to upload. The same stop, linked payments, returns, cancellation requests and shift closing wait. You can still close locally. A new shift cannot post ahead of the previous one.
 - Correct the cause in ERPNext, then review the exact **Sync conflict** in **Approval centre**. After approval the online app retries the original transaction on the next check (every 15 seconds while open, on return or reconnect, or on the next scheduled Android worker run). ERPNext checks stock, valuation and permissions again. A new conflict needs a new review. Rejected records stay saved. **Sync & retry** checks immediately and cannot override a review. Never enter a second copy.
+
+## Field Sales 2.7.4
+
+Keep the app open and online. It checks for ERPNext invoice cancellations on reconnect, on return to the app and during regular sync (normally every 15 seconds). The check also runs before an online collection. Cancelled bills leave Collections and customer balances even when a draft or a vehicle stock discrepancy prevents a route refresh. Review stock warnings separately.
+
+If a selected bill disappears, clear the allocation and review the remaining invoices before saving. The app preserves existing queued transactions for normal sync or supervisor review. Do not re-enter them or clear app storage. Offline balances reflect the last information received from ERPNext.

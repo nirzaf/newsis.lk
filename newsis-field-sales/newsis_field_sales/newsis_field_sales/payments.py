@@ -411,7 +411,8 @@ def enrich(ctx, result):
             invoice = invoices.get(name)
             if invoice is not None and invoice["customerId"] == row.customer:
                 invoice[key] = invoice.get(key, 0) + part
-            shop[key] = shop.get(key, 0) + part
+                # A cancelled invoice cannot reserve payment against another bill.
+                shop[key] = shop.get(key, 0) + part
         advance = cents(row.amount) - sum(allocations.values())
         if advance > 0:
             shop["pendingAdvance"] = shop.get("pendingAdvance", 0) + advance
