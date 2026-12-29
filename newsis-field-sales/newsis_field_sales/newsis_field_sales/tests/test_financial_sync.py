@@ -72,6 +72,59 @@ class TestFinancialSync(IntegrationTestCase):
         self.assertEqual(v1.push(event)["reference"], bill)
         self.assertEqual(self.ledger_counts(), counts)
 
+    def test_policy_tightens_after_approval_without_rewriting_the_offline_sale(self):
+        event = self.event("sale", dict(self.sale(1), offline=True))
+        event.update(offline=True, offlinePermit=v1.register(self.device)["offlinePermit"])
+        digest = recovery.event_digest(event)
+        prior = recovery.backup_pending(event, conflict=True)["review"]
+        self.approve(prior)
+        before = self.ledger_counts()
+        with patch.dict(frappe.conf, field_sales_mobile=dict(offlineTransactionLimit=self.rate - 1)):
+            with self.request():
+                blocked = v1.push(event)
+        self.assertEqual(blocked["state"], "Pending")
+        self.assertNotEqual(blocked["conflict"], prior)
+        self.assertEqual(self.ledger_counts(), before)
+        self.assertEqual(v1.push(event), blocked)
+        self.approve(blocked["conflict"])
+        receipt = v1.push(event)
+        self.assertEqual(v1.push(event), receipt)
+        self.assertEqual(recovery.event_digest(event), digest)
+        self.assertEqual(cents(frappe.db.get_value("Sales Invoice", receipt["reference"], "grand_total")), self.rate)
+        self.assertEqual(frappe.db.count("Payment Entry"), 1)
+
+    def test_amendment_does_not_redirect_original_receipts_or_offline_collections(self):
+        event = self.event("sale", dict(self.sale(1), cash=0))
+        original = v1.push(event)["reference"]
+        payment = self.event("payment", dict(
+            customerId=self.customer, method="Cash", amount=self.rate,
+            allocations=[dict(invoiceId=event["id"], amount=self.rate)],
+        ))
+        recovery.backup_pending(payment)
+        frappe.set_user("Administrator")
+        source = frappe.get_doc("Sales Invoice", original)
+        source.cancel()
+        replacement = frappe.copy_doc(source)
+        replacement.docstatus = 0
+        replacement.amended_from = original
+        replacement.insert()
+        replacement.reload()
+        replacement.submit()
+        frappe.set_user(pilot.REP_USER)
+        before = self.ledger_counts()
+        for _ in range(2):
+            self.assertEqual(v1.push(event)["reference"], original)
+            updates = v1.bootstrap(self.device, "2", invoiceChanges="1")
+            self.assertEqual(updates["cancelled"], [dict(reference=original, customerId=self.customer)])
+            current = v1.bootstrap(self.device, "2")
+            self.assertEqual([row["reference"] for row in current["invoices"]], [replacement.name])
+            self.assertEqual(current["invoices"][0]["outstanding"], self.rate)
+        self.assertRaises(frappe.ValidationError, v1.push, payment)
+        self.assertTrue(frappe.db.exists(recovery.UPLOAD, payment["id"]))
+        self.assertEqual(self.ledger_counts(), before)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku] - 1)
+        self.assert_balanced(replacement.name)
+
     def test_post_payment_fault_rolls_back_and_requires_fresh_approval(self):
         event = self.event("sale", self.sale(2))
         first = recovery.backup_pending(event, conflict=True)["review"]

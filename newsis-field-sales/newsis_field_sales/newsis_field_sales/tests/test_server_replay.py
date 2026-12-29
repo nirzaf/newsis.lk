@@ -95,6 +95,24 @@ class TestServerReplay(IntegrationTestCase):
         self.assertRaises(frappe.PermissionError, v1.push, self.invoice)
         self.assertTrue(frappe.db.exists(recovery.UPLOAD, self.invoice["id"]))
 
+    def test_role_removed_while_queued_preserves_upload_until_access_restored(self):
+        recovery.backup_pending(self.invoice)
+        frappe.set_user("Administrator")
+        user = frappe.get_doc("User", pilot.REP_USER)
+        user.remove_roles(pilot.REP)
+        try:
+            frappe.clear_cache(user=pilot.REP_USER)
+            frappe.set_user(pilot.REP_USER)
+            self.assertRaises(frappe.PermissionError, v1.push, self.invoice)
+            self.assertTrue(frappe.db.exists(recovery.UPLOAD, self.invoice["id"]))
+            self.assertFalse(frappe.db.exists(TX, self.invoice["id"]))
+        finally:
+            frappe.set_user("Administrator")
+            user.add_roles(pilot.REP)
+            frappe.clear_cache(user=pilot.REP_USER)
+        frappe.set_user(pilot.REP_USER)
+        self.assert_posted_once(v1.push(self.invoice))
+
     def test_unrelated_or_missing_approval_cannot_authorise_replay(self):
         first = recovery.backup_pending(self.invoice, conflict=True)["review"]
         other = self.event("sale", self.sale(2))
