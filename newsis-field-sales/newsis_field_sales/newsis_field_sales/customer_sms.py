@@ -288,13 +288,11 @@ def invoices(row):
 
 
 def render(names):
+    from .invoice_layout import invoice_pdf as render_invoice
+
     writer = PdfWriter()
     for name in names:
-        # Use the engine installed in the ERP image. A background job must not
-        # attempt a browser download in order to issue the receipt.
-        pdf = frappe.get_print(
-            "Sales Invoice", name, as_pdf=True, pdf_generator="wkhtmltopdf"
-        )
+        pdf = render_invoice(frappe.get_doc("Sales Invoice", name))
         writer.append(io.BytesIO(pdf))
     result = io.BytesIO()
     writer.write(result)
