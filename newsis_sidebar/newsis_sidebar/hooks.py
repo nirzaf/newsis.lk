@@ -29,6 +29,12 @@ doc_events = {
     for dt in _stock_forms
 }
 
+doctype_js["Item"] = "public/js/raw-material.js"
+doc_events["Item"] = {
+    "before_naming": "newsis_sidebar.raw_material.assign_code",
+    "validate": "newsis_sidebar.raw_material.validate_code",
+}
+
 # Page scripts load only on the retail route. Desk startup has no dependency on them.
 page_js = {"website-retail": ["retail_settings.js", "retail_finance.js", "retail_dashboard.js"]}
 extend_bootinfo = "newsis_sidebar.retail.boot"
