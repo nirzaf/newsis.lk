@@ -168,12 +168,17 @@ def _stock_postings(bill, company, since):
     )
 
 
-def reversed_sales(ctx, session_id):
+def reversed_sales(ctx, session_id, reversals=()):
     """Match a cancelled shift invoice to both sides of its native stock reversal."""
     tx = frappe.qb.DocType("Mobile Sync Transaction")
     bill = frappe.qb.DocType("Sales Invoice")
     item = frappe.qb.DocType("Sales Invoice Item")
     entry = frappe.qb.DocType("Stock Ledger Entry")
+    # Cash settlement remains scoped to sales from this session. Only the
+    # vehicle refresh adds older lines restored after the opening count.
+    eligible = tx.session_id == session_id
+    if reversals:
+        eligible = eligible | item.name.isin([row.voucher_detail_no for row in reversals])
     rows = (
         frappe.qb.from_(tx)
         .join(bill)
@@ -190,7 +195,7 @@ def reversed_sales(ctx, session_id):
             & (entry.company == bill.company)
         )
         .where(
-            (tx.session_id == session_id)
+            eligible
             & (tx.agent == ctx.user)
             & (tx.warehouse == ctx.warehouse)
             & (tx.kind == "sale")
@@ -309,7 +314,8 @@ def vehicle_movements(ctx):
     # A sale is already deducted locally. Include its ERPNext cancellation in
     # the same cumulative snapshot so a second refresh cannot restore it twice.
     cancelled = set()
-    for event, sku, qty in reversed_sales(ctx, day.name):
+    reversals = stock.shift_reversals(company, ctx.warehouse, ctx.user, day.creation)
+    for event, sku, qty in reversed_sales(ctx, day.name, reversals):
         cancelled.add(event)
         totals[sku] = totals.get(sku, 0) + qty
     # ERPNext can load or unload the van without a Field Sales loading sheet.
@@ -328,8 +334,9 @@ def vehicle_movements(ctx):
             at=row.creation.replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat(timespec="seconds"),
         )
     result = dict(sessionId=day.name, changes=[dict(sku=s, qty=q) for s, q in sorted(totals.items()) if q])
+    if transfers or reversals:
+        result["transferRevision"] = stock.transfer_revision(transfers, reversals)
     if transfers:
-        result["transferRevision"] = stock.transfer_revision(transfers)
         result["transfers"] = sorted(latest.values(), key=lambda item: item["at"], reverse=True)
     if cancelled:
         result["cancelledSales"] = sorted(cancelled)
