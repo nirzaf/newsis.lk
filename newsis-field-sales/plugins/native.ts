@@ -8,6 +8,7 @@ export interface NativeSession {
 }
 
 export interface NativeSnapshot {
+  bankDirectory?: unknown
   version: number
   state: string | null
   queue: {

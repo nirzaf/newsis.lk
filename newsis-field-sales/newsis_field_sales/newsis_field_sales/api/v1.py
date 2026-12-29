@@ -95,11 +95,15 @@ def register(deviceId: str):
             "Registered Mobile Device", agent=user, device_id=key, state="Pending"
         )
     settings = configuration() if doc.state == "Active" else None
-    return {
+    result = {
         "status": doc.state,
         "readOnly": not settings or not _can_post(settings),
         **registered(doc, settings),
     }
+    if not result["readOnly"]:
+        rules = policy.config()
+        result["bankDirectory"] = dict(bankRevision=rules["version"], **policy.bank_options(rules))
+    return result
 
 
 @frappe.whitelist(methods=["POST"])

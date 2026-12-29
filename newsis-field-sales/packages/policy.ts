@@ -1,6 +1,17 @@
 import { z } from 'zod'
 
 const list = z.array(z.string().trim().min(1).max(140))
+const bankRevision = z.number().int().nonnegative()
+export const bankDirectorySchema = z.object({
+  bankRevision,
+  banks: list,
+  chequeBanks: list,
+  checkoutMethods: z.array(z.enum(['Bank', 'Cheque'])),
+}).refine((d) => {
+  const names = new Set(d.banks)
+  return d.chequeBanks.every((name) => names.has(name))
+})
+
 export const policySchema = z.object({
   orders: z.boolean(),
   outletApproval: z.boolean().optional(),
@@ -13,6 +24,7 @@ export const policySchema = z.object({
   channels: list,
   banks: list,
   chequeBanks: list.optional(),
+  bankRevision: bankRevision.optional(),
   checkoutMethods: z.array(z.enum(['Bank', 'Cheque', 'Card'])).optional(),
   splitPayments: z.boolean().optional(),
   cardEnabled: z.boolean().optional(),

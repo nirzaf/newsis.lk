@@ -53,6 +53,9 @@ internal class Ledger(context: Context) : AutoCloseable {
                         it.execSQL("ALTER TABLE outbox ADD COLUMN backed_up INTEGER NOT NULL DEFAULT 0")
                         it.version = 2
                     }
+                    // Separate cache so background updates never invalidate an in-flight ledger commit.
+                    it.execSQL("""CREATE TABLE IF NOT EXISTS bank_directory(
+                        user TEXT,device TEXT,revision INTEGER,body TEXT,PRIMARY KEY(user,device))""")
                     it.setTransactionSuccessful()
                 } finally { it.endTransaction() }
             }
@@ -122,10 +125,24 @@ internal class Ledger(context: Context) : AutoCloseable {
             arrayOf<Any>(System.currentTimeMillis(),s.user,s.device))
     }
 
+    fun cacheBanks(s: Session, directory: JSONObject) = transaction {
+        val revision = directory.optLong("bankRevision", -1)
+        if (revision < 0 || session().sid != s.sid) return@transaction
+        val body = directory.toString()
+        if (body.length > 200000) return@transaction
+        db.execSQL("""INSERT INTO bank_directory(user,device,revision,body) VALUES(?,?,?,?)
+            ON CONFLICT(user,device) DO UPDATE SET revision=excluded.revision,body=excluded.body
+            WHERE excluded.revision > bank_directory.revision
+               OR (excluded.revision = bank_directory.revision AND excluded.body <> bank_directory.body)""", arrayOf(s.user,s.device,revision,body))
+    }
+
     fun load(): JSONObject = transaction {
         val s = session()
         val args = arrayOf(s.user,s.device)
         val snapshot = JSONObject()
+        db.rawQuery("SELECT body FROM bank_directory WHERE user=? AND device=?", args).use {
+            if (it.moveToFirst()) snapshot.put("bankDirectory", JSONObject(it.getString(0)))
+        }
         db.rawQuery("SELECT version,last_sync FROM ledger WHERE user=? AND device=?", args).use {
             check(it.moveToFirst())
             snapshot.put("version",it.getLong(0))

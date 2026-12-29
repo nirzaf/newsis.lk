@@ -1,4 +1,5 @@
 import { canRefreshRoute } from './confirmation'
+import { bankDirectorySchema } from './policy'
 import { signal } from './observability'
 import { Native, isAndroid } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow } from './contracts'
@@ -22,6 +23,24 @@ function withHistory(fresh: State, previous: State) {
     ...(fresh.policy?.returnStock?.cancelledSales ?? []),
   ])
   return { ...fresh, events: previous.events, cancelledSales: [...cancelled] }
+}
+
+// A bank refresh must never advance the route policy version or rebase local work.
+function withBanks(state: RecoveryState, raw: unknown): RecoveryState {
+  const policy = state.policy
+  if (!policy || state.readOnly || !raw) return state
+  const result = bankDirectorySchema.safeParse(raw)
+  if (!result.success) return state
+  const directory = result.data
+  const current = policy.bankRevision ?? policy.version ?? -1
+  if (directory.bankRevision < current) return state
+  if (
+    current === directory.bankRevision &&
+    JSON.stringify(policy.banks) === JSON.stringify(directory.banks) &&
+    JSON.stringify(policy.chequeBanks) === JSON.stringify(directory.chequeBanks) &&
+    JSON.stringify(policy.checkoutMethods) === JSON.stringify(directory.checkoutMethods)
+  ) return state
+  return { ...state, policy: { ...policy, ...directory } }
 }
 
 export class FieldStore {
@@ -67,6 +86,12 @@ export class FieldStore {
       : await Native.registration()
     this.remember(access)
     return access
+  }
+  private async saveBanks(access: Registration) {
+    if (!access.readOnly && access.bankDirectory) {
+      const state = withBanks(this.data.state, access.bankDirectory)
+      if (state !== this.data.state) await this.write({ ...this.data, state })
+    }
   }
   private remember(access: Registration) {
     if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
@@ -155,7 +180,9 @@ export class FieldStore {
           await this.write({ ...saved, state: { ...state, readOnly: true } })
           return
         }
-        const retained = this.browser ? expireEvidence(state, saved.queue) : state
+        const cached = withBanks(state, saved.bankDirectory)
+        const local = this.access?.readOnly ? cached : withBanks(cached, this.access?.bankDirectory)
+        const retained = this.browser ? expireEvidence(local, saved.queue) : local
         if (retained !== state || this.window) await this.write({ ...saved, state: retained })
         else this.publish({ ...saved, state })
       } else {
@@ -249,6 +276,7 @@ export class FieldStore {
         try {
           const access = await this.registration()
           requireRule(!access.readOnly && !access.pendingIds?.length, 'Posting disabled. Sync first.')
+          await this.saveBanks(access)
         } catch (error) {
           if (
             !(
@@ -262,7 +290,7 @@ export class FieldStore {
           online = false
         }
       }
-      const current = { ...state, workWindow: this.window ?? state.workWindow }
+      const current = { ...this.data.state, workWindow: this.window ?? state.workWindow }
       requireWindow(current, this.data.lastSync)
       if (!online && state.policy?.version !== undefined)
         requireRule(current.workWindow, 'Reconnect and sync to authorise offline work.')
@@ -375,6 +403,10 @@ export class FieldStore {
       await this.write({ ...this.data, state: { ...state, draft, recovery: undefined } })
       return draft
     })
+  async refreshBanks() {
+    const access = await this.registration()
+    await this.serial(() => this.saveBanks(access))
+  }
   async refresh() {
     if (this.browser) return
     return this.serial(async () => {
@@ -389,6 +421,8 @@ export class FieldStore {
         )
         this.publish({ ...latest, state })
       }
+      const updated = withBanks(this.data.state, latest.bankDirectory)
+      if (updated !== this.data.state) await this.write({ ...this.data, state: updated })
     })
   }
   canPollTransfers() {
@@ -411,7 +445,10 @@ export class FieldStore {
     }
     if (!this.browser) {
       const access = this.data.state.policy?.version !== undefined ? await this.registration() : undefined
-      if (access && !access.readOnly) await this.serial(() => this.restore(access))
+      if (access && !access.readOnly) await this.serial(async () => {
+        await this.saveBanks(access)
+        await this.restore(access)
+      })
       // A settled foreground poll needs no second device check in OutboxWorker.
       if (manual || !settled || !shift || !access || access.pendingIds?.length) await Native.sync({ retry: manual })
       await this.refresh()
@@ -439,6 +476,7 @@ export class FieldStore {
         if (this.data.state.readOnly) return
       }
       await this.serial(async () => {
+        await this.saveBanks(access)
         await this.restore(access)
         const { state, queue } = this.data
         const retained = expireEvidence(state, queue)

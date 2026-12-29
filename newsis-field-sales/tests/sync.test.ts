@@ -924,3 +924,42 @@ it('holds multi-item depot loads offline, restores the UUID and syncs once after
   expect(latest().queue.at(-1)).toMatchObject({ status: 'Synced', reference: load.id })
   restored.stop()
 })
+
+it('refreshes bank choices without rebasing a draft, retrying a conflict or advancing route policy', async () => {
+  const initial = sample()
+  initial.policy!.version = 1
+  const { store, sale, latest, start } = await route(initial)
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockRejectedValueOnce(new ApiError(409, 'Conflict'))
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active' })
+  await store.sync()
+  await store.sync() // Let the existing conflict backup finish before comparing queue snapshots.
+  const { queue, state } = structuredClone(latest())
+  expect(queue[1].status).toBe('Conflict')
+  const banks = Array.from({ length: 30 }, (_, i) => 'Bank ' + i)
+  const directory = { banks, chequeBanks: banks, checkoutMethods: ['Bank', 'Cheque'], bankRevision: 2 }
+  vi.mocked(rpc).mockImplementation(async (method) =>
+    method === 'register' ? { status: 'Active', bankDirectory: directory } : { state: 'Pending' })
+  await store.sync()
+  expect(latest().state).toEqual({ ...state, policy: { ...state.policy, ...directory } })
+  expect(latest().queue).toEqual(queue)
+  expect(latest().state.draft).toEqual(draft)
+  vi.mocked(saveBrowser).mockClear()
+  await store.sync()
+  expect(saveBrowser).not.toHaveBeenCalled()
+  for (const invalid of [{ ...directory, bankRevision: 1, chequeBanks: [] }, { ...directory, banks: [] }]) {
+    vi.mocked(rpc).mockResolvedValue({ status: 'Active', bankDirectory: invalid })
+    await store.sync()
+  }
+  expect(latest().state.policy?.chequeBanks).toEqual(banks)
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active', bankDirectory: { ...directory, bankRevision: 3, chequeBanks: [], checkoutMethods: ['Bank'] } })
+  await store.sync()
+  store.stop()
+  vi.stubGlobal('navigator', { onLine: false })
+  await start().initialize()
+  expect(latest().state.policy).toMatchObject({ version: 1, bankRevision: 3, chequeBanks: [], checkoutMethods: ['Bank'] })
+  expect(latest().queue).toEqual(queue)
+  expect(push).toHaveBeenCalledTimes(2)
+  expect(download).toHaveBeenCalledTimes(1)
+})

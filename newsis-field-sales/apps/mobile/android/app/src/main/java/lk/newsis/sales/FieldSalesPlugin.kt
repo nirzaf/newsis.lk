@@ -144,6 +144,15 @@ class FieldSalesPlugin : Plugin() {
         require(requireNotNull(call.data.getString("deviceId"))==s.device)
         try {
             val data = SalesApi.bootstrap(s, route = call.getString("route"), revisions = call.getString("revisions") ?: "full")
+            // Bank master edits need not create a new Field Sales policy revision.
+            JSONObject(data).optJSONObject("policy")?.let { policy ->
+                if (policy.has("chequeBanks") && policy.has("version")) {
+                    db.cacheBanks(s, JSONObject().put("bankRevision", policy.getLong("version"))
+                        .put("banks", policy.optJSONArray("banks"))
+                        .put("chequeBanks", policy.optJSONArray("chequeBanks"))
+                        .put("checkoutMethods", policy.optJSONArray("checkoutMethods")))
+                }
+            }
             db.recordDownload(s)
             JSONObject().put("data",data)
         } catch (e: ApiFailure) {
@@ -153,7 +162,10 @@ class FieldSalesPlugin : Plugin() {
     }
 
     @PluginMethod fun registration(call: PluginCall) = run(call, true) { db ->
-        SalesApi.registration(db.session())
+        val s = db.session()
+        SalesApi.registration(s).also { access ->
+            access.optJSONObject("bankDirectory")?.let { db.cacheBanks(s, it) }
+        }
     }
 
     @PluginMethod fun restorePending(call: PluginCall) = run(call, true) { db ->

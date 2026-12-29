@@ -2,6 +2,7 @@ import type { FieldEvent, QueueRow, State } from './contracts'
 import { requireRule } from './engine'
 
 export type Registration = {
+  bankDirectory?: unknown
   status: string
   readOnly?: boolean
   offlinePermit?: string

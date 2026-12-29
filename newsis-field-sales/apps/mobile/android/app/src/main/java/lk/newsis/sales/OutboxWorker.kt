@@ -34,6 +34,9 @@ internal class OutboxWorker(context: Context, params: WorkerParameters) : Worker
                         api.backup(session, db.pendingBody(session,id), conflict)) db.backedUp(session,id)
                 }
                 if (access.optBoolean("readOnly")) return false
+                if (access.optString("status") == "Active") {
+                    access.optJSONObject("bankDirectory")?.let { db.cacheBanks(session, it) }
+                }
             } catch (e: FieldError) {
                 db.logout(session.sid)
                 throw e

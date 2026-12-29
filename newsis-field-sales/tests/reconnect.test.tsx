@@ -89,3 +89,50 @@ it('applies an open-shift transfer through Android bootstrap and a state-only le
   expect(screen.getByText('0 → 12')).toBeTruthy()
   expect(screen.getByText(/N066 · 29 Dec/)).toBeTruthy()
 })
+
+it('refreshes Android banks on resume during a draft without a route download', async () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const data = sample()
+  data.policy!.version = 1
+  const state = setup(data, 'emulator')
+  state.sessionId = 'shift'
+  state.draft = { customerId: 'training-0', lines: [{ sku: 'N045', qty: 1, price: 45000, discountBps: 0, taxBps: 0 }] }
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [] })
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active' })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await waitFor(() => expect(Native.sync).toHaveBeenCalledOnce())
+  const bankDirectory = { banks: ['HNB'], chequeBanks: ['HNB'], checkoutMethods: ['Cheque'], bankRevision: 2 }
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active', bankDirectory })
+  fireEvent(document, new Event('visibilitychange'))
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  const [commit] = vi.mocked(Native.commit).mock.calls[0]
+  expect(commit.events).toEqual([])
+  expect(JSON.parse(commit.state)).toMatchObject({ draft: state.draft, policy: { version: 1, ...bankDirectory } })
+  expect(Native.bootstrap).not.toHaveBeenCalled()
+})
+
+it.each([1, 2])('uses an offline Android bank edit at revision %i without extending the work window', async (bankRevision) => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  const data = sample()
+  data.policy!.version = 1
+  const state = setup(data, 'emulator')
+  const bankDirectory = { bankRevision, banks: ['Bank B'], chequeBanks: ['Bank B'], checkoutMethods: ['Cheque'] }
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [], bankDirectory })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  const [commit] = vi.mocked(Native.commit).mock.calls[0]
+  expect(commit.events).toEqual([])
+  expect(JSON.parse(commit.state)).toEqual(JSON.parse(JSON.stringify({ ...state, policy: { ...state.policy, ...bankDirectory } })))
+  expect(Native.registration).not.toHaveBeenCalled()
+  expect(Native.bootstrap).not.toHaveBeenCalled()
+})

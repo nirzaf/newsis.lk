@@ -212,15 +212,19 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     if (!session.demo && online && backlog !== undefined) signal('pending', false, backlog)
   }, [session.demo, online, backlog])
   const sync = useCallback(
-    async (manual = true) => {
+    async (manual = true, banksOnly = false) => {
       if (running.current) return
       if (session.demo) {
         if (manual) show('Sample data stays on this device.')
         return
       }
       running.current = true
-      busy(true)
+      if (!banksOnly) busy(true)
       try {
+        if (banksOnly) {
+          await store.refreshBanks()
+          return
+        }
         await store.sync(manual)
         if (navigator.onLine) signal('sync')
         show('')
@@ -229,7 +233,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
         if ((e as { code?: unknown })?.code === 'AUTH_REQUIRED')
           await exit('Sign in to resume. Saved transactions are retained.')
         else if (e instanceof ApiError && [401, 403].includes(e.code)) await exit(e.message)
-        else show(message(e))
+        else if (!banksOnly) show(message(e))
       } finally {
         running.current = false
         busy(false)
@@ -253,14 +257,22 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     }
     window.addEventListener('online', onlineNow)
     window.addEventListener('offline', onlineNow)
-    const timer = setInterval(() => {
-      if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers()))
-        void store.refresh().catch(() => exit('Sign in to resume.'))
-      else if (navigator.onLine) void sync(false)
-    }, 15000)
+    const poll = () => {
+      if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers())) {
+        void store.refresh().then(() => {
+          if (navigator.onLine) void sync(false, true)
+        }).catch(() => exit('Sign in to resume.'))
+      } else if (navigator.onLine) void sync(false)
+    }
+    const resume = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) poll()
+    }
+    document.addEventListener('visibilitychange', resume)
+    const timer = setInterval(poll, 15000)
     return () => {
       store.stop()
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('online', onlineNow)
       window.removeEventListener('offline', onlineNow)
     }
