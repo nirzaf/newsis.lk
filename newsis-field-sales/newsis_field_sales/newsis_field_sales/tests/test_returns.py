@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from newsis_field_sales import approvals, catalog, pilot, returns
+from newsis_field_sales import approvals, catalog, pilot, recovery, returns
 from newsis_field_sales.access import cents, insert, scope
 from newsis_field_sales.api import v1
 from newsis_field_sales.install import ACCOUNTS, MANAGER, STOCK
@@ -47,6 +47,81 @@ class TestFieldReturns(IntegrationTestCase):
             v1.bootstrap(self.device, "2")["policy"]["returnStock"],
             dict(sessionId=self.session_id, changes=expected),
         )
+
+    def test_open_shift_native_material_transfers(self):
+        sku = "TRAIN-004"
+        depot = "FINISHED GOODS STORES - NCH"
+        van = pilot.WAREHOUSE
+
+        def move(source, target, qty):
+            frappe.set_user("Administrator")
+            try:
+                return frappe.get_doc(
+                    doctype="Stock Entry",
+                    company=pilot.COMPANY,
+                    stock_entry_type="Material Transfer" if source else "Material Receipt",
+                    items=[dict(item_code=sku, qty=qty, basic_rate=100,
+                                s_warehouse=source, t_warehouse=target)],
+                ).insert()
+            finally:
+                frappe.set_user(pilot.REP_USER)
+
+        def post(doc, cancel=False):
+            frappe.set_user("Administrator")
+            try:
+                if cancel:
+                    doc.cancel()
+                else:
+                    doc.submit()
+            finally:
+                frappe.set_user(pilot.REP_USER)
+
+        def verify(balance, before=None):
+            data = v1.bootstrap(self.device, "2")
+            self.assertEqual(next(p["stock"] for p in data["products"] if p["sku"] == sku), balance)
+            stock = data["policy"]["returnStock"]
+            self.assertEqual(stock["changes"], [dict(sku=sku, qty=balance)] if balance else [])
+            grant = v1.register(self.device)
+            self.assertEqual(grant["pendingIds"], [pending["id"]])
+            self.assertEqual(grant["approvedIds"], [pending["id"]])
+            hint = grant["transferRevision"]
+            self.assertEqual(hint, stock.get("transferRevision", ""))
+            if before is None:
+                self.assertEqual(hint, "")
+            else:
+                self.assertTrue(hint)
+                last, = stock["transfers"]
+                self.assertEqual((last["sku"], last["before"], last["after"]), (sku, before, balance))
+            return hint
+
+        # A replacement phone must still receive the exact approved recovery ID,
+        # whether or not the active shift also has a material transfer.
+        pending = self.event("sale", self.sale(1))
+        review = recovery.backup_pending(pending, conflict=True)["review"]
+        replacement = route.key()
+        self.assertEqual(v1.register(replacement)["status"], "Pending")
+        frappe.set_user(pilot.MANAGER_USER)
+        approvals.decide_request(review, "Approved")
+        request = frappe.db.get_value(
+            "Field Approval", dict(kind="device_replacement", subject=replacement), "name"
+        )
+        approvals.decide_request(request, "Approved")
+        frappe.set_user(pilot.REP_USER)
+        self.device = replacement
+
+        post(move(None, depot, 12))
+        load = move(depot, van, 12)
+        verify(0)  # Draft and other warehouse ignored
+        post(load)
+        revision = verify(12, 0)
+        self.assertEqual(verify(12, 0), revision)
+        unload = move(van, depot, 4)
+        post(unload)
+        self.assertNotEqual(verify(8, 12), revision)
+        post(unload, cancel=True)
+        self.assertEqual(verify(12, 0), revision)
+        post(load, cancel=True)
+        verify(0)
 
     def test_vehicle_stock_is_cumulative_only_after_inspection(self):
         sale, _ = self.send("sale", dict(self.sale(3), cash=3 * self.rate))

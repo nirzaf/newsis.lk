@@ -36,7 +36,7 @@ def _hours():
     return hours if type(hours) is int and 1 <= hours <= 12 else 12
 
 
-def registered(doc):
+def registered(doc, settings):
     """Only an active device can mint a new working window or inspect its queue."""
     if doc.state == "Pending":
         active = frappe.db.get_value(
@@ -50,21 +50,32 @@ def registered(doc):
     permit = encrypt(
         json.dumps([doc.agent, doc.name, issued, issued + 3600 * _hours()])
     )
-    rows = frappe.get_all(
+    uploads = frappe.get_all(
         UPLOAD,
         filters={"agent": doc.agent, "device": doc.name},
         fields=["name", "state", "source_device"],
         order_by="creation asc, name asc",
     )
+    from .stock import shift_transfers, transfer_revision
+
+    day = frappe.db.get_value(
+        "Field Sales Session",
+        dict(active_agent=doc.agent, agent=doc.agent, device=doc.name, state="Open"),
+        ["name", "warehouse", "active_vehicle", "creation"],
+        as_dict=True,
+    )
+    hint = {}
+    if day and day.warehouse and day.active_vehicle == day.warehouse:
+        transfers = shift_transfers(settings.company, day.warehouse, day.creation)
+        hint["transferRevision"] = transfer_revision(transfers)
     return {
+        **hint,
         "recovery": _enabled(doc.name),
         "offlinePermit": permit,
         "offlineHours": _hours(),
-        "pendingIds": [r.name for r in rows if r.source_device != doc.name],
-        "approvedIds": [r.name for r in rows if r.state == "Approved"],
-        "openSession": frappe.db.get_value(
-            "Field Sales Session", dict(active_agent=doc.agent, device=doc.name), "name"
-        ),
+        "pendingIds": [r.name for r in uploads if r.source_device != doc.name],
+        "approvedIds": [r.name for r in uploads if r.state == "Approved"],
+        "openSession": day.name if day else None,
     }
 
 

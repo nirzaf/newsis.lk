@@ -206,6 +206,8 @@ function Sync() {
 		update,
 		done,
 	} = useDesk();
+	const movement = state.policy?.returnStock;
+	const transfers = movement?.sessionId === state.sessionId ? movement?.transfers : undefined;
 	return (
 		<>
 			<Title
@@ -279,6 +281,21 @@ function Sync() {
 						{syncing ? "Checking for updates…" : "Download route data"}
 					</button>
 				</section>
+				{!!transfers?.length && (
+					<details className="nf-card">
+						<summary><strong>Vehicle transfers ({transfers.length})</strong></summary>
+						<small>Latest transfer per item this shift · Before → After</small>
+						{transfers.map(({ sku, before, after, at }) => (
+							<div className="nf-row nf-transfer" key={sku}>
+								<div>
+									<strong>{state.products.find((p) => p.sku === sku)?.name ?? sku}</strong>
+									<small>{sku} · {when(at)}</small>
+								</div>
+								<strong>{before} → {after}</strong>
+							</div>
+						))}
+					</details>
+				)}
 				{recoverDraft && state.policy?.recovery && state.sessionId && (
 					<section className="nf-card nf-stack">
 						<h2>Support · Draft recovery</h2>

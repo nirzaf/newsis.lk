@@ -23,14 +23,14 @@ afterEach(() => {
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
-async function route() {
+async function route(initial = sample()) {
   let disk: NativeSnapshot = { version: 0, state: null, queue: [] }
   vi.mocked(loadBrowser).mockImplementation(async () => structuredClone(disk))
   vi.mocked(saveBrowser).mockImplementation(async (_, next) => {
     disk = structuredClone({ ...next, version: disk.version + 1 })
     return disk
   })
-  vi.mocked(download).mockResolvedValue(sample())
+  vi.mocked(download).mockResolvedValue(initial)
   vi.mocked(rpc).mockResolvedValue({ status: 'Active' })
   vi.stubGlobal('navigator', {
     onLine: true,
@@ -48,7 +48,7 @@ async function route() {
     latitude: 7,
     longitude: 80,
     accuracy: 5,
-    stock: { N045: 18, N066: 12, N061: 24 },
+    stock: Object.fromEntries(initial.products.map((p) => [p.sku, p.stock])),
   })
   const sale = await store.dispatch('sale', {
     cash: 15000,
@@ -649,6 +649,65 @@ it('Q15 drains the origin queue before accepting an approved route and tags new 
   const next = await store.dispatch('sale', { ...sale.payload, reference: '', cash: 45000 })
   expect(next.route).toBe(data.route)
   expect(latest().state.events[1]).toEqual(sale)
+})
+
+it('syncs ERP transfers during a shift once, defers pending work and rejects unrelated stock', async () => {
+  const initial = sample()
+  const item = { ...initial.products[1], sku: 'T011', stock: 0, name: 'Shaving Foam' }
+  initial.products.push(item)
+  const { store, start, latest, sale } = await route(initial)
+  const stock = () => latest().state.products.find((p) => p.sku === 'T011')!.stock
+  const sessionId = latest().state.sessionId!
+  function transfer(revision: string, balance: number, before: number) {
+    vi.mocked(rpc).mockResolvedValue({ status: 'Active', openSession: sessionId, transferRevision: revision })
+    const data = structuredClone(initial)
+    data.products[0].stock = 17
+    data.products.at(-1)!.stock = balance
+    data.policy!.returnStock = revision ? {
+      sessionId,
+      changes: [{ sku: 'T011', qty: balance }],
+      transferRevision: revision,
+      transfers: [{ sku: 'T011', before, after: balance, at: '2026-12-29T01:35:25+05:30' }],
+    } : { sessionId, changes: [] }
+    vi.mocked(download).mockResolvedValue(data)
+    return data
+  }
+  transfer('load', 12, 0)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  expect(stock()).toBe(0)
+  expect(download).toHaveBeenCalledTimes(1)
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(latest().state.draft).toEqual(draft)
+  await store.saveDraft()
+  await store.sync()
+  expect(stock()).toBe(12)
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(2)
+  store.stop()
+  const restored = start()
+  await restored.initialize()
+  await restored.sync()
+  await restored.sync(true)
+  expect(stock()).toBe(12)
+  transfer('unload', 8, 12)
+  await restored.sync()
+  expect(stock()).toBe(8)
+  const bad = transfer('load', 12, 0)
+  bad.products[0].stock++
+  await expect(restored.sync()).rejects.toThrow('Vehicle stock changed for N045')
+  expect(stock()).toBe(8)
+  bad.products[0].stock--
+  await restored.sync()
+  expect(stock()).toBe(12)
+  transfer('', 0, 0)
+  await restored.sync()
+  expect(stock()).toBe(0)
+  expect(latest().state.events[1]).toEqual(sale)
+  expect(push).toHaveBeenCalledTimes(2)
 })
 
 it('refreshes a cancelled sale once, retains the original event and flags unrelated differences', async () => {

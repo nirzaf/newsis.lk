@@ -10,6 +10,7 @@ export type Registration = {
   pendingIds?: string[]
   recovery?: boolean
   openSession?: string | null
+  transferRevision?: string
 }
 export type RecoveryState = State & {
   pendingRecovery?: boolean

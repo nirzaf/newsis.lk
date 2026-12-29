@@ -92,10 +92,11 @@ def register(deviceId: str):
         doc = insert(
             "Registered Mobile Device", agent=user, device_id=key, state="Pending"
         )
+    settings = configuration() if doc.state == "Active" else None
     return {
         "status": doc.state,
-        "readOnly": doc.state != "Active" or not _can_post(configuration()),
-        **registered(doc),
+        "readOnly": not settings or not _can_post(settings),
+        **registered(doc, settings),
     }
 
 

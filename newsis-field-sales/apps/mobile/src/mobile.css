@@ -105,6 +105,16 @@
 	justify-content: space-between;
 	gap: 0.7rem;
 }
+.nf .nf-transfer {
+	border-top: 1px solid var(--line);
+	padding-top: 0.7rem;
+	margin-top: 0.7rem;
+	overflow-wrap: anywhere;
+}
+.nf .nf-transfer > strong {
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
 .nf-grow {
 	flex: 1;
 	min-width: 0;
