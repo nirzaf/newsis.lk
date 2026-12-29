@@ -38,7 +38,7 @@ it('changes report, combines filters, rejects reversed dates and hides stale row
   fireEvent.change(select, { target: { value: 'cheques' } })
   await screen.findByText('123.45')
   expect(rpc).toHaveBeenLastCalledWith(
-    'supervisor_reports',
+    'management_reports',
     expect.anything(),
     expect.objectContaining({ report: 'cheques' }),
   )

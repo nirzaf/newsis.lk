@@ -840,8 +840,14 @@ def _tables(start, end):
 
 
 @frappe.whitelist(methods=["POST"])
-def management_reports(start: str, end: str):
+def management_reports(
+    start: str, end: str, report: str = "", format: str = "", filters: dict | None = None
+):
     authorized(MANAGER)
+    if report:
+        from .supervisor_reports import supervisor_reports
+
+        return supervisor_reports(report, start, end, format, filters)
     try:
         left, right = date.fromisoformat(start), date.fromisoformat(end)
     except (TypeError, ValueError):

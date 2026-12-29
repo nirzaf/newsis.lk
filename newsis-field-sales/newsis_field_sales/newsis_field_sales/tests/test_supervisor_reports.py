@@ -18,7 +18,7 @@ class TestSupervisorReports(IntegrationTestCase):
     def test_access_and_period(self):
         day = str(reporting._today())
         self.assertRaises(
-            frappe.PermissionError, v1.supervisor_reports, "daily", day, day
+            frappe.PermissionError, v1.management_reports, day, day, "daily"
         )
         frappe.set_user(pilot.MANAGER_USER)
         for name, start in (
@@ -27,7 +27,7 @@ class TestSupervisorReports(IntegrationTestCase):
             ("stock", "1900-01-01"),
         ):
             self.assertRaises(
-                frappe.ValidationError, v1.supervisor_reports, name, start, day
+                frappe.ValidationError, v1.management_reports, start, day, name
             )
 
     def test_reports_on_replay(self):
@@ -94,7 +94,7 @@ class TestSupervisorReports(IntegrationTestCase):
         day = str(reporting._today())
 
         def rows(name):
-            return v1.supervisor_reports(name, day, day)["rows"]
+            return v1.management_reports(day, day, name)["rows"]
 
         linked = [r for r in rows("linked") if r["Invoice"] == invoice]
         self.assertEqual(len(linked), 1)
@@ -102,7 +102,7 @@ class TestSupervisorReports(IntegrationTestCase):
         self.assertIn("Cheque", linked[0]["Method"])
         from base64 import b64decode
         for kind, signature in (("xlsx", b"PK"), ("pdf", b"%PDF")):
-            result = v1.supervisor_reports("cheques", day, day, kind, {"Receipt": receipt})
+            result = v1.management_reports(day, day, "cheques", kind, {"Receipt": receipt})
             self.assertTrue(b64decode(result["content"]).startswith(signature))
         self.assertEqual(
             sum(r["Visit"] == linked[0]["Visit"] for r in rows("daily")), 1
@@ -148,5 +148,5 @@ class TestSupervisorReports(IntegrationTestCase):
             self.assertEqual(reference, v1.push(event)["reference"])
         frappe.set_user(pilot.MANAGER_USER)
         day = str(reporting._today())
-        rows = v1.supervisor_reports("linked", day, day)["rows"]
+        rows = v1.management_reports(day, day, "linked")["rows"]
         self.assertEqual(sum(r["Order"] == reference for r in rows), 1)

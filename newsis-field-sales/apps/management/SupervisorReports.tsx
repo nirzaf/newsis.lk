@@ -41,7 +41,7 @@ function ReportPanel({ session }: { session: Session }) {
     Date.parse(period.end) - Date.parse(period.start) < 62 * 86400000
   const query = useQuery({
     queryKey: ['supervisor-reports', session.user, session.expiresAt, report, period],
-    queryFn: () => rpc<{ rows: Row[] }>('supervisor_reports', session, { report, ...period }),
+    queryFn: () => rpc<{ rows: Row[] }>('management_reports', session, { report, ...period }),
     enabled: valid,
     retry: false,
     gcTime: 0,
@@ -61,7 +61,7 @@ function ReportPanel({ session }: { session: Session }) {
   }
   const file = useMutation({
     mutationFn: async (format: 'xlsx' | 'pdf') => {
-      const result = await rpc<{ content: string }>('supervisor_reports', session, { report, ...period, format, filters })
+      const result = await rpc<{ content: string }>('management_reports', session, { report, ...period, format, filters })
       const bytes = Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))
       const type =
         format === 'pdf'

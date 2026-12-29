@@ -269,7 +269,6 @@ def _returns(query, tx, company, first, last):
     return rows
 
 
-@frappe.whitelist(methods=["POST"])
 def supervisor_reports(report: str, start: str, end: str, format: str = "", filters: dict | None = None):
     authorized(MANAGER)
     require(report in ("daily", "linked", "outcomes", "stock", "returns", "cheques"))
