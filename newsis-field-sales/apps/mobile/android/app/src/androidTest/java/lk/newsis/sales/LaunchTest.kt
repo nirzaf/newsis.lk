@@ -1,6 +1,7 @@
 package lk.newsis.sales
 
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,6 +12,7 @@ class LaunchTest {
     @Test fun bundledLoginAndNativePluginsLoadOnColdStart() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                assertEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
                 for (plugin in listOf("FieldSales","App","Camera","Geolocation"))
                     assertNotNull(plugin,activity.bridge.getPlugin(plugin))
             }
