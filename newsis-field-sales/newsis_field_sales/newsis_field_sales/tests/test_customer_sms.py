@@ -1,6 +1,9 @@
 """Real vouchers and reports on the isolated site. No provider traffic or commits."""
 
+from io import BytesIO
 from unittest.mock import patch
+
+from pypdf import PdfReader
 import frappe
 from frappe.tests import IntegrationTestCase
 from newsis_field_sales import customer_sms as sms
@@ -112,6 +115,35 @@ class TestCustomerSMS(IntegrationTestCase):
                 doc.cancel()
                 self.assertRaises(frappe.PermissionError, sms.invoice_pdf, token)
         self.assertEqual(frappe.db.count(sms.TABLE), 3)
+
+    def test_invoice_layout_keeps_amounts_and_paginated_items(self):
+        from newsis_field_sales import invoice_layout
+
+        _, name = self.send("sale", self.sale(1))
+        frappe.set_user("Administrator")
+        doc = frappe.get_doc("Sales Invoice", name)
+        pdf = PdfReader(BytesIO(invoice_layout.invoice_pdf(doc)))
+        self.assertEqual(len(pdf.pages), 1)
+        page = pdf.pages[0]
+        self.assertAlmostEqual(float(page.mediabox.width), 595, delta=1)
+        self.assertAlmostEqual(float(page.mediabox.height), 842, delta=1)
+        text = page.extract_text()
+        for expected in (name, "Invoice total (LKR)", "Paid or credited",
+                         "Outstanding (LKR)", invoice_layout.money(doc.grand_total)):
+            self.assertIn(expected, text)
+
+        # Exercise pagination using an in-memory copy, never post extra lines.
+        from copy import deepcopy
+        doc.items = [deepcopy(doc.items[0]) for _ in range(42)]
+        for i, item in enumerate(doc.items):
+            item.item_name = f"Sample item with a long product name and size number {i}"
+            item.item_code = f"TEST-{i:03d}"
+        pages = PdfReader(BytesIO(invoice_layout.invoice_pdf(doc))).pages
+        self.assertGreater(len(pages), 1)
+        text = " ".join(page.extract_text() for page in pages)
+        for item in doc.items:
+            self.assertEqual(text.count(item.item_code), 1)
+        self.assertEqual(text.count("Outstanding (LKR)"), 1)
 
     def test_invoice_exclusions(self):
         for change in (dict(docstatus=0), dict(is_return=1), dict(customer=sms.WEB_PARTY),

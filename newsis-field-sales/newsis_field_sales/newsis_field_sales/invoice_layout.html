@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+body { margin:0; color:#182e2b; font:14px/1.45 "DejaVu Sans", sans-serif; }
+table { width:100%; table-layout:fixed; border-collapse:collapse; }
+td, th { padding:9px 6px; vertical-align:top; text-align:left; word-wrap:break-word; }
+tr, .summary, .intro { page-break-inside:avoid; }
+.brand { background:#07594f; color:white; }
+.brand td { padding:17px; vertical-align:middle; }
+.brand img { width:144px; display:block; }
+.right { text-align:right; }
+h1 { margin:0; font-size:21px; font-weight:normal; }
+.muted { color:#526964; font-size:12px; }
+.label { color:#45665e; font-size:11px; font-weight:bold; letter-spacing:1px; text-transform:uppercase; }
+.business { margin:15px 0 20px; word-wrap:break-word; }
+.info { background:#eff6f4; margin-bottom:22px; }
+.info td { padding:12px; }
+thead { display:table-header-group; }
+th { color:#17493f; background:#e1efeb; font-size:12px; }
+.items td { border-bottom:1px solid #d9e5e1; font-size:13px; }
+.summary { margin-top:14px; }
+.summary td { padding:5px 7px; }
+.total { font-weight:bold; font-size:16px; border-top:1px solid #c5dad4; }
+.balance { font-size:17px; font-weight:bold; background:#07594f; color:white; }
+.balance td { padding:11px 7px; }
+.note { margin-top:18px; border-top:1px solid #d9e5e1; padding:14px 5px; }
+</style>
+</head>
+<body>
+<div class="intro">
+<table class="brand"><tr>
+<td style="width:34%"><img alt="NEWSIS" src="data:image/png;base64,{{ logo }}"></td>
+<td class="right"><h1>Sales invoice</h1>{{ doc.name }}</td>
+</tr></table>
+<div class="business"><b>{{ doc.company }}</b>
+<div class="muted">{{ address }}</div><div class="muted">{{ contact }}</div></div>
+<table class="info"><tr>
+<td style="width:43%"><div class="label">Billed to</div><b>{{ doc.customer_name or doc.customer }}</b></td>
+<td><div class="label">Invoice date</div>{{ date(doc.posting_date) }}</td>
+<td class="right"><div class="label">Due date</div>{{ date(doc.due_date) if doc.due_date else "—" }}</td>
+</tr></table>
+</div>
+<table class="items">
+<colgroup><col style="width:6%"><col style="width:32%"><col style="width:12%"><col style="width:17%"><col style="width:14%"><col style="width:19%"></colgroup>
+<thead><tr><th>#</th><th>Item</th><th class="right">Qty</th><th class="right">Unit rate</th><th class="right">Discount¹</th><th class="right">Amount</th></tr></thead>
+<tbody>
+{% for item in doc.items %}
+<tr>
+<td>{{ loop.index }}</td>
+<td><b>{{ item.item_name }}</b><div class="muted">{{ item.item_code }}</div></td>
+<td class="right">{{ quantity(item.qty) }}<div class="muted">{{ item.uom }}</div></td>
+<td class="right">{{ money(item.rate) }}</td>
+<td class="right">{{ money(item.discount_amount) if item.discount_amount else "—" }}</td>
+<td class="right"><b>{{ money(item.amount) }}</b></td>
+</tr>
+{% endfor %}
+</tbody></table>
+<div class="muted" style="margin:9px 6px">All amounts in {{ doc.currency }}. ¹ Unit discounts are already reflected in the rate.</div>
+<div class="summary">
+{% macro line(title, value, style="") %}
+<tr class="{{ style }}"><td class="right">{{ title }}</td><td class="right">{{ money(value) }}</td></tr>
+{% endmacro %}
+<table><colgroup><col style="width:61%"><col style="width:39%"></colgroup>
+{% if doc.discount_amount %}{{ line("Additional discount included below", doc.discount_amount) }}{% endif %}
+{{ line("Net subtotal", doc.net_total) }}
+{% if doc.total_taxes_and_charges %}{{ line("Taxes and charges", doc.total_taxes_and_charges) }}{% endif %}
+{% if doc.rounded_total and doc.rounding_adjustment %}{{ line("Rounding", doc.rounding_adjustment) }}{% endif %}
+{{ line("Invoice total (" ~ doc.currency ~ ")", total, "total") }}
+{{ line("Paid or credited", settled) }}
+{{ line("Outstanding (" ~ doc.currency ~ ")", doc.outstanding_amount, "balance") }}
+</table>
+<div class="note"><div class="muted">{{ doc.name }}</div><b>Thank you for choosing NEWSIS.</b>
+<div class="muted">Balances reflect payments and credits recorded when this PDF was generated.</div></div>
+</div>
+</body></html>
