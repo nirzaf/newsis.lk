@@ -6,7 +6,7 @@ import { sample } from '../packages/client'
 import { setup, newEvent, apply } from '../packages/engine'
 vi.mock('../plugins/native', () => ({
   isAndroid: true,
-  Native: { registration: vi.fn(), bootstrap: vi.fn(), commit: vi.fn(), resume: vi.fn(), load: vi.fn(), sync: vi.fn(), logout: vi.fn() },
+  Native: { registration: vi.fn(), invoiceChanges: vi.fn(), bootstrap: vi.fn(), commit: vi.fn(), resume: vi.fn(), load: vi.fn(), sync: vi.fn(), logout: vi.fn() },
 }))
 afterEach(() => {
   cleanup()
@@ -134,5 +134,46 @@ it.each([1, 2])('uses an offline Android bank edit at revision %i without extend
   expect(commit.events).toEqual([])
   expect(JSON.parse(commit.state)).toEqual(JSON.parse(JSON.stringify({ ...state, policy: { ...state.policy, ...bankDirectory } })))
   expect(Native.registration).not.toHaveBeenCalled()
+  expect(Native.bootstrap).not.toHaveBeenCalled()
+})
+
+it('persists Android cancellations without touching a draft, queue or stock after reconnect', async () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  const data = sample(true)
+  const bill = data.invoices[0]
+  data.policy!.version = 1
+  bill.paid = 0
+  bill.outstanding = bill.total
+  data.customers[3].outstanding = bill.total
+  const state = setup(data, 'emulator')
+  state.sessionId = 'shift'
+  state.draft = { customerId: bill.customerId, lines: [bill.lines[0]] }
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [] })
+  vi.mocked(Native.registration).mockResolvedValue({
+    status: 'Active', openSession: 'shift', transferRevision: 'conflict', invoiceChanges: true,
+  })
+  vi.mocked(Native.invoiceChanges).mockResolvedValue({
+    user: state.user, route: state.route, warehouse: state.warehouse,
+    cancelled: [{ reference: bill.reference, customerId: bill.customerId }],
+  })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await screen.findByText(/0 pending/)
+  expect(Native.invoiceChanges).not.toHaveBeenCalled()
+  online.mockReturnValue(true)
+  fireEvent(window, new Event('online'))
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  expect(Native.invoiceChanges).toHaveBeenCalledWith({ route: state.route })
+  const [write] = vi.mocked(Native.commit).mock.calls[0]
+  expect(write).toMatchObject({ version: 3, events: [] })
+  const saved = JSON.parse(write.state)
+  expect(saved.invoices).toEqual([])
+  expect(saved.customers[3]).toMatchObject({ outstanding: 0, serverDue: 0 })
+  expect(saved.products).toEqual(state.products)
+  expect(saved.draft).toEqual(state.draft)
   expect(Native.bootstrap).not.toHaveBeenCalled()
 })

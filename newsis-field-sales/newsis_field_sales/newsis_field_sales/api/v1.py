@@ -102,6 +102,7 @@ def register(deviceId: str):
     }
     if not result["readOnly"]:
         rules = policy.config()
+        result["invoiceChanges"] = True
         result["bankDirectory"] = dict(bankRevision=rules["version"], **policy.bank_options(rules))
     return result
 
@@ -166,11 +167,14 @@ def bootstrap(
     revisions: str = "",
     route: str = "",
     browse: str = "0",
+    invoiceChanges: str = "0",
 ):
     require(pricingVersion in ("1", "2"))
     ctx = scope(deviceId, selected=route, preview=pricingVersion == "2")
-    if browse != "1" or pricingVersion != "2":
+    if browse != "1" or pricingVersion != "2" or invoiceChanges == "1":
         _posting_ready(ctx.settings)
+    if invoiceChanges == "1":
+        return catalog.invoice_cancellations(ctx)
     read_only = not _can_post(ctx.settings)
     result = catalog.download(ctx, pricingVersion == "2", read_only=read_only)
     result["readOnly"] = read_only

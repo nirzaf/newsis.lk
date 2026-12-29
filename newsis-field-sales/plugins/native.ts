@@ -26,6 +26,7 @@ export interface FieldSalesNative {
   biometric(options: { enabled?: boolean }): Promise<{ enabled: boolean }>
   logout(): Promise<void>
   bootstrap(options: { deviceId: string; route?: string; revisions?: string }): Promise<{ data: string }>
+  invoiceChanges(options: { route: string }): Promise<unknown>
   registration(): Promise<import('../packages/recovery').Registration>
   restorePending(options: { version: number; eventId: string }): Promise<void>
   load(): Promise<NativeSnapshot>

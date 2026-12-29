@@ -1103,3 +1103,100 @@ it('holds same-stop work, cancellation requests, split allocations and later shi
   expect(holds.next({ ...sale, stopId: 'separate', id: 'separate' })).toBe('ready')
   expect(holds.next({ ...sale, stopId: 'new', id: 'new', sessionId: 'tomorrow' })).toBe('stop')
 })
+
+function cancelledFixture() {
+  const data = sample(true)
+  const bill = data.invoices[0]
+  Object.assign(bill, { outstanding: 20000, paid: bill.total - 20000, dueDate: '2020-01-01' })
+  Object.assign(data.customers[3], { outstanding: 35000, overdue: true })
+  data.invoices.push({ ...bill, id: 'KEEP', reference: 'KEEP', outstanding: 15000, dueDate: '2099-01-01' })
+  return { data, bill, poll: { user: data.user, route: data.route, warehouse: data.warehouse,
+    cancelled: [{ reference: bill.id, customerId: bill.customerId }] } }
+}
+
+it('removes only explicitly cancelled debt with a draft and unsent work, once across restart', async () => {
+  const { data, bill, poll } = cancelledFixture()
+  const { store, start, latest, sale } = await route(data)
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  const before = structuredClone(latest())
+  const access = { status: 'Active', invoiceChanges: true }
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce({ ...poll, route: 'Different route' })
+  await store.refreshBanks()
+  expect(latest()).toEqual(before)
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce(poll)
+  await store.refreshBanks()
+  expect(latest().state.customers[3]).toMatchObject({ serverDue: 15000, outstanding: 15000, overdue: false })
+  expect(latest().state.invoices.map(i => i.id)).toEqual(['KEEP', sale.id])
+  expect(latest().state.draft).toEqual(draft)
+  expect(latest().state.products).toEqual(before.state.products)
+  expect(latest().state.events).toEqual(before.state.events)
+  expect(latest().queue).toEqual(before.queue)
+  expect(latest().state.downloadedAt).toBe(before.state.downloadedAt)
+  expect(latest().lastSync).toBe(before.lastSync)
+  store.stop()
+  const resumed = start()
+  await resumed.initialize()
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce(poll)
+  await resumed.refreshBanks()
+  expect(latest().state.customers[3].outstanding).toBe(15000)
+  await expect(resumed.dispatch('payment', {
+    customerId: bill.customerId, amount: 100, method: 'Cash', allocations: [{ invoiceId: bill.id, amount: 100 }],
+  })).rejects.toThrow(/Invoice unavailable/)
+  expect(latest().queue).toEqual(before.queue)
+})
+
+it('keeps cancellation updates when the same sync rejects a mismatched vehicle count', async () => {
+  const { data, poll } = cancelledFixture()
+  const { store, latest, sale } = await route(data)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'ERP-SALE' })
+  await store.sync()
+  const sessionId = latest().state.sessionId
+  const access = { status: 'Active', invoiceChanges: true, openSession: sessionId, transferRevision: 'changed' }
+  const stock = structuredClone(latest().state.products)
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce({
+    ...poll, cancelled: [...poll.cancelled, { reference: 'ERP-SALE', customerId: sale.payload.customerId }],
+  })
+  await expect(store.sync()).rejects.toThrow(/Vehicle stock changed/)
+  expect(latest().state.products).toEqual(stock)
+  expect(latest().state.invoices.map(i => i.id)).toEqual(['KEEP'])
+  expect(latest().state.customers[3]).toMatchObject({ serverDue: 15000, outstanding: 15000 })
+  expect(latest().state.customers[0]).toMatchObject({ serverDue: 0, outstanding: 0 })
+  expect(latest().state.cancelledSales).toEqual([sale.id])
+  expect(latest().state.events[1]).toEqual(sale)
+  expect(latest().queue[1].reference).toBe('ERP-SALE')
+})
+
+it('checks again before saving a collection and preserves an earlier queued cash allocation', async () => {
+  const { data, bill, poll } = cancelledFixture()
+  const { store, latest } = await route(data)
+  const cash = { customerId: bill.customerId, method: 'Cash' as const, amount: 5000,
+    allocations: [{ invoiceId: bill.id, amount: 5000 }] }
+  const payment = await store.dispatch('payment', cash)
+  const before = structuredClone(latest().queue)
+  latest().state.policy!.version = 2
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', invoiceChanges: true }).mockResolvedValueOnce(poll)
+  await expect(store.dispatch('payment', cash)).rejects.toThrow(/Invoice unavailable/)
+  expect(latest().state.customers[3]).toMatchObject({ serverDue: 15000, outstanding: 15000 })
+  expect(latest().queue).toEqual(before)
+  expect(latest().state.events.at(-1)).toEqual(payment)
+})
+
+it('retries a failed cancellation read without blocking uploads or trusting a mismatched customer', async () => {
+  const { data, bill, poll } = cancelledFixture()
+  const { store, latest } = await route(data)
+  const access = { status: 'Active', invoiceChanges: true }
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockRejectedValueOnce(new ApiError(503, 'Unavailable'))
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'ERP-SALE' })
+  await store.sync()
+  expect(latest().queue.every(q => q.status === 'Synced')).toBe(true)
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce({
+    ...poll, cancelled: [{ reference: bill.id, customerId: 'other' }],
+  })
+  await store.sync()
+  expect(latest().state.customers[3].serverDue).toBe(35000)
+  vi.mocked(rpc).mockResolvedValueOnce(access).mockResolvedValueOnce(poll)
+  await store.sync()
+  expect(latest().state.customers[3].serverDue).toBe(15000)
+  expect(push).toHaveBeenCalledTimes(2)
+})

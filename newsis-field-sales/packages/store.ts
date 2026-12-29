@@ -1,3 +1,4 @@
+import { reconcileCancellations } from './invoice-cancellations'
 import { InvoiceHolds } from './invoice-holds'
 import { canRefreshRoute } from './confirmation'
 import { bankDirectorySchema } from './policy'
@@ -92,6 +93,34 @@ export class FieldStore {
       : await Native.registration()
     this.remember(access)
     return access
+  }
+  private async checkCancellations(access: Registration, locked = false) {
+    const { state } = this.data
+    if (!access.invoiceChanges || access.readOnly || state.readOnly || !state.invoices.length) return
+    const route = state.route
+    const changes = this.browser
+      ? await rpc<unknown>('bootstrap?pricingVersion=2&invoiceChanges=1&deviceId=' +
+          encodeURIComponent(this.session.deviceId) + '&route=' + encodeURIComponent(route), this.session)
+      : await Native.invoiceChanges({ route })
+    const commit = async () => {
+      const current = this.data
+      const updated = reconcileCancellations(current.state, current.queue, changes)
+      if (updated !== current.state) await this.write({ ...current, state: updated })
+    }
+    // Transaction entry already holds the writer lock. Polls merge into the
+    // latest snapshot so edits and queue progress during the request survive.
+    if (locked) await commit()
+    else await this.serial(commit)
+  }
+  private async pollCancellations(access: Registration) {
+    try {
+      await this.checkCancellations(access)
+    } catch (error) {
+      if ((error instanceof ApiError && [401, 403].includes(error.code)) ||
+          (error as { code?: string }).code === 'AUTH_REQUIRED') throw error
+      // A failed read must not stop uploads. Retry on the next foreground poll.
+      signal('sync', true)
+    }
   }
   private async saveBanks(access: Registration) {
     if (!access.readOnly && access.bankDirectory) {
@@ -270,7 +299,7 @@ export class FieldStore {
     return true
   }
 
-  private async workingState(checkNetwork: boolean) {
+  private async workingState(checkNetwork: boolean, collecting = false) {
     const state = this.data.state
     requireRule(
       !state.pendingRecovery && !this.access?.pendingIds?.length,
@@ -283,6 +312,7 @@ export class FieldStore {
           const access = await this.registration()
           requireRule(!access.readOnly && !access.pendingIds?.length, 'Posting disabled. Sync first.')
           await this.saveBanks(access)
+          if (collecting) await this.checkCancellations(access, true)
         } catch (error) {
           if (
             !(
@@ -312,7 +342,7 @@ export class FieldStore {
           'Confirm today’s route again.',
         )
       const transaction = ['sale', 'order', 'payment', 'return', 'transfer', 'load'].includes(type)
-      const working = await this.workingState(transaction)
+      const working = await this.workingState(transaction, type === 'payment')
       const event = newEvent(working, type, payload)
       if (transaction)
         event.location = await currentFix(!!this.session.demo)
@@ -411,6 +441,7 @@ export class FieldStore {
     })
   async refreshBanks() {
     const access = await this.registration()
+    await this.pollCancellations(access)
     await this.serial(() => this.saveBanks(access))
   }
   async refresh() {
@@ -454,6 +485,7 @@ export class FieldStore {
     }
     if (!this.browser) {
       const access = this.data.state.policy?.version !== undefined ? await this.registration() : undefined
+      if (access) await this.pollCancellations(access)
       if (access && !access.readOnly) await this.serial(async () => {
         await this.saveBanks(access)
         await this.restore(access)
@@ -469,6 +501,7 @@ export class FieldStore {
     return navigator.locks.request('newsis-sales:' + this.owner, { ifAvailable: true }, async (lock) => {
       if (!lock) return
       const access = await this.registration()
+      await this.pollCancellations(access)
       if (access.readOnly || this.data.state.readOnly) {
         // Never replace an open shift, draft or outbox with a financial-data-free catalogue.
         const held = await this.serial(async () => {

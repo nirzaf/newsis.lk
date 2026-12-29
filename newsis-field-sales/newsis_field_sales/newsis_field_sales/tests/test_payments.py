@@ -71,6 +71,22 @@ class TestPayments(TestCase):
             backPhoto="back",
         )
 
+    def test_cancelled_invoice_does_not_hold_another_invoices_balance(self):
+        self.ctx.route = "North"
+        self.erp.session.user = self.ctx.user
+        result = dict(user=self.ctx.user, route=self.ctx.route,
+                      customers=[dict(id="shop")], invoices=[dict(id="live", customerId="shop")])
+        self.erp.get_all.return_value = [
+            Row(customer="shop", method="Cheque", amount=10,
+                allocations=json.dumps({"cancelled": 600, "live": 400}))
+        ]
+        with patch.object(payments, "_blocked", return_value=[]), patch.object(
+            payments, "_advances", return_value=[]
+        ):
+            payments.enrich(self.ctx, result)
+        self.assertEqual(result["customers"][0], dict(id="shop", pendingCheque=400))
+        self.assertEqual(result["invoices"][0]["pendingCheque"], 400)
+
     def prepare(self, *lines, cash=0):
         return payments.prepare(
             self.ctx.settings,
