@@ -241,24 +241,25 @@ _LOOKUPS = frozenset(
 )
 
 
-def _desk_lookup():
+def _rpc_method():
     # v1 sets cmd, whereas v2 dispatches directly from the RPC path.
     request = getattr(frappe.local, "request", None)
     if request and request.path.startswith("/api/v2/method/"):
-        return request.path.removeprefix("/api/v2/method/") in _LOOKUPS
-    return (frappe.form_dict or {}).get("cmd") in _LOOKUPS
+        return request.path.removeprefix("/api/v2/method/")
+    return str((frappe.form_dict or {}).get("cmd") or "")
 
 
 def conditions(user=None, doctype=None):
     # Hide retail identities in ordinary Desk lookups even for managers.
     # Keep internal accounting queries and direct document permissions intact.
-    lookup = doctype in ("Customer", "Address", "Contact") and _desk_lookup()
+    method = _rpc_method()
+    lookup = doctype in ("Customer", "Address", "Contact") and method in _LOOKUPS
     # Keep the standard Insights Selling dashboard business-only even for
     # staff who can also reconcile website orders in Accounts.
     args = frappe.form_dict or {}
     selling = (
         doctype == "Sales Order"
-        and str(args.get("cmd") or "").startswith("insights.api.view.")
+        and method.startswith("insights.api.view.")
         and (
             args.get("dashboard") == "selling"
             or str(args.get("chart", "")).startswith("selling-")

@@ -25,6 +25,11 @@ def check_search(buyer, order):
         with patch.dict(frappe.form_dict, cmd="insights.api.view.get_chart_data",
                         dashboard="selling", chart="selling-top-customers"):
             assert not frappe.get_list("Sales Order", filters={"name": order})
+            method = frappe.form_dict.pop("cmd")
+            request = frappe._dict(path="/api/v2/method/" + method)
+            with patch.object(frappe.local, "request", request, create=True):
+                assert not frappe.get_list("Sales Order", filters={"name": order})
+            frappe.form_dict.cmd = method
             frappe.form_dict.dashboard = "accounts"
             frappe.form_dict.chart = "accounts-revenue"
             assert frappe.get_list("Sales Order", filters={"name": order})
