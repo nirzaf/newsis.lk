@@ -79,6 +79,10 @@ def pages(session, resource, fields):
             raise ValueError("Incomplete page")
 
 
+class PaymentEvidenceMismatch(ValueError):
+    """Order and payment feeds disagree. Finance owns this review across retries."""
+
+
 def process(kind, obj, action):
     span = begin()
     op = {"Customer": "customer", "Order": "order", "Settlement": "payment"}.get(kind, "reconciliation")
@@ -92,6 +96,8 @@ def process(kind, obj, action):
         return True
     except Exception as exc:
         frappe.db.rollback()
+        if isinstance(exc, PaymentEvidenceMismatch):
+            kind = "Finance"
         reason = type(exc).__name__
         if type(exc) is ValueError and exc.__traceback__:
             import traceback
@@ -130,7 +136,7 @@ def sync_settlements(order, payments):
     ]
     for payment, source in pairs:
         if events(source or {}) != events(payment):
-            raise ValueError("Inconsistent payment events")
+            raise PaymentEvidenceMismatch("Inconsistent payment events")
         key = "unlinked-" + payment["id"]
         if source and lookup(key):
             record(key, "Unlinked payment", payment["id"], "Resolved", order["id"])
@@ -203,12 +209,16 @@ def reconcile(session, queue=None):
             frappe.db.commit()  # nosemgrep: frappe-manual-commit
         settlements = process("Settlement", order, lambda: sync_settlements(order, payments))
         placed = process("Order", order, lambda: sync_order(order, related))
-        errors += not settlements
-        errors += not process(
-            "Finance",
-            order,
-            lambda: reconcile_finance(order, placed, settlements, enabled),
-        )
+        # A failed settlement already opened its review. Do not attempt a
+        # dependent finance projection or clear a previous failure on partial evidence.
+        if settlements:
+            errors += not process(
+                "Finance",
+                order,
+                lambda: reconcile_finance(order, placed, settlements, enabled),
+            )
+        else:
+            errors += 1
         if not placed:
             errors += 1
             for item in order["items"]:

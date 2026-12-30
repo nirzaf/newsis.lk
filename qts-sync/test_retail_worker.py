@@ -87,7 +87,9 @@ class Worker(unittest.TestCase):
             result = self.worker.reconcile(self.session)
         self.assertEqual(self.posted, ["order_a", "order_b"])
         self.assertEqual(self.settled, ["order_b"])
-        self.assertGreater(result["errors"], 0)
+        self.assertEqual(result["errors"], 1)
+        self.worker.reconcile_finance.assert_called_once()
+        self.assertEqual(self.worker.reconcile_finance.call_args.args[0]["id"], "order_b")
         self.assertNotIn("invalid", log.getvalue())
         self.assertIn(
             "failure-Settlement-order_a",
@@ -96,6 +98,44 @@ class Worker(unittest.TestCase):
         spoiled["captures"][0]["amount"] = "100"
         with redirect_stdout(StringIO()):
             self.assertEqual(self.worker.reconcile(self.session)["errors"], 0)
+        self.assertEqual(self.settled[-2:], ["order_a", "order_b"])
+
+    def test_inconsistent_payment_evidence_opens_only_one_finance_review_and_recovers(self):
+        capture = dict(id="capture", amount="100")
+        payment = dict(id="pay", captures=[capture])
+        order = dict(id="order_a", status="pending", items=[],
+                     payment_collections=[dict(payments=[payment])])
+        other = dict(id="order_b", status="pending", items=[])
+
+        def sweep(payments):
+            self.session.get.side_effect = [
+                Mock(json=Mock(return_value={key: rows, "count": len(rows)}))
+                for key, rows in (("reservations", []), ("payments", payments), ("returns", []),
+                                  ("orders", [dict(id=order["id"]), dict(id=other["id"])]))
+            ] + [Mock(json=Mock(return_value=dict(order=value))) for value in (order, other)]
+            with redirect_stdout(StringIO()):
+                return self.worker.reconcile(self.session)["errors"]
+
+        for evidence in ([], [dict(id="pay", captures=[dict(id="capture", amount="99")])]):
+            with self.subTest(evidence=evidence):
+                self.worker.record.reset_mock()
+                self.worker.payment_events.reset_mock()
+                self.assertEqual(sweep(evidence), 1)
+                reviews = [c.args[0] for c in self.worker.record.call_args_list
+                           if c.args[3] == "Needs review"]
+                self.assertEqual(reviews, ["failure-Finance-order_a"])
+                self.worker.payment_events.assert_called_once_with(other)
+                self.assertEqual(self.settled[-1:], ["order_b"])
+                self.assertNotIn("order_a", self.settled)
+
+        self.worker.record.reset_mock()
+        self.worker.sync_order.side_effect = None
+        previous_lookup = self.worker.lookup.side_effect
+        self.worker.lookup.side_effect = lambda key: (
+            True if key == "failure-Finance-order_a" else previous_lookup(key)
+        )
+        self.assertEqual(sweep([payment]), 0)
+        self.worker.record.assert_any_call("failure-Finance-order_a", "Finance error", "order_a", "Resolved")
         self.assertEqual(self.settled[-2:], ["order_a", "order_b"])
 
     def test_inconsistent_pages_cannot_be_used_as_a_complete_snapshot(self):
