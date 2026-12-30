@@ -18,7 +18,7 @@ from .catalog import inventory, catalogue
 
 
 def shift_transfers(company, warehouse, since):
-    """Posted vehicle legs, including drafts submitted after the shift opened."""
+    """Posted vehicle legs and verified reversals of pre-opening transfers."""
     sle = frappe.qb.DocType("Stock Ledger Entry")
     entry = frappe.qb.DocType("Stock Entry")
     line = frappe.qb.DocType("Stock Entry Detail")
@@ -38,46 +38,87 @@ def shift_transfers(company, warehouse, since):
             & (entry.company == company)
             & (sle.warehouse == warehouse)
             & (sle.creation >= since)
-            & (sle.is_cancelled == 0)
-            & (sle.docstatus == 1)
-            & (entry.docstatus == 1)
             & (entry.purpose == "Material Transfer")
             & (line.transfer_qty > 0)
             & (
-                ((line.t_warehouse == warehouse) & (sle.actual_qty == line.transfer_qty))
-                | ((line.s_warehouse == warehouse) & (sle.actual_qty + line.transfer_qty == 0))
+                (
+                    (entry.docstatus == 1) & (sle.docstatus == 1) & (sle.is_cancelled == 0)
+                    & (
+                        ((line.t_warehouse == warehouse) & (sle.actual_qty == line.transfer_qty))
+                        | ((line.s_warehouse == warehouse) & (sle.actual_qty + line.transfer_qty == 0))
+                    )
+                ) | (
+                    (entry.docstatus == 2) & (sle.is_cancelled == 1)
+                    & (
+                        ((line.s_warehouse == warehouse) & (sle.actual_qty == line.transfer_qty))
+                        | ((line.t_warehouse == warehouse) & (sle.actual_qty + line.transfer_qty == 0))
+                    )
+                )
             )
         )
-        .select(sle.name, sle.item_code, sle.actual_qty, sle.qty_after_transaction, sle.creation)
+        .select(sle.name, sle.item_code, sle.actual_qty, sle.qty_after_transaction, sle.creation,
+                sle.voucher_no, sle.voucher_detail_no, sle.is_cancelled)
         .orderby(sle.creation, sle.name)
     ).run(as_dict=True)
-    return [row for row in rows if row.actual_qty == int(row.actual_qty)]
+    # The opening count already includes older transfers. Only include their
+    # exact inverse this shift. A transfer and cancellation both in this shift
+    # net to zero. Never infer a movement from a Bin difference.
+    cancelled = {row.voucher_no for row in rows if row.is_cancelled}
+    originals = {}
+    if cancelled:
+        for leg in (
+            frappe.qb.from_(sle)
+            .where(
+                (sle.company == company) & (sle.warehouse == warehouse)
+                & (sle.voucher_type == "Stock Entry") & sle.voucher_no.isin(sorted(cancelled))
+                & (sle.is_cancelled == 1)
+            )
+            .select(sle.voucher_no, sle.voucher_detail_no, sle.item_code, sle.actual_qty, sle.creation)
+            .orderby(sle.creation)
+        ).run(as_dict=True):
+            originals.setdefault((leg.voucher_no, leg.voucher_detail_no, leg.item_code), []).append(leg)
+    verified = []
+    for row in rows:
+        if row.actual_qty != int(row.actual_qty):
+            continue
+        if row.is_cancelled:
+            legs = originals.get((row.voucher_no, row.voucher_detail_no, row.item_code), [])
+            if len(legs) != 2 or legs[0].creation >= since or legs[0].actual_qty != -row.actual_qty:
+                continue
+        verified.append(row)
+    return verified
 
 
 def shift_reversals(company, warehouse, agent, since):
     """Candidate reversal legs created during this shift, even for older sales.
 
-    ERPNext backdates the reversal's posting time to the invoice. Only the
-    positive ledger entry's creation time tells us when stock came back.
+    ERPNext backdates the reversal's posting time to the invoice. Use the
+    ledger creation time. This shift's cancelled returns already net to zero.
     """
     sle = frappe.qb.DocType("Stock Ledger Entry")
     tx = frappe.qb.DocType("Mobile Sync Transaction")
+    bill = frappe.qb.DocType("Sales Invoice")
     return (
         frappe.qb.from_(sle)
         .join(tx)
         .on((tx.reference == sle.voucher_no) & (tx.warehouse == sle.warehouse))
+        .join(bill)
+        .on((bill.name == sle.voucher_no) & (bill.company == sle.company) & (bill.customer == tx.customer))
         .where(
             (sle.company == company)
             & (sle.warehouse == warehouse)
             & (sle.voucher_type == "Sales Invoice")
             & (sle.creation >= since)
             & (sle.is_cancelled == 1)
-            & (sle.actual_qty > 0)
+            & (bill.docstatus == 2)
+            & (
+                ((tx.kind == "sale") & (bill.is_return == 0) & (sle.actual_qty > 0))
+                | ((tx.kind == "return") & (bill.is_return == 1) & (sle.actual_qty < 0) & (bill.creation < since))
+            )
             & (tx.agent == agent)
-            & (tx.kind == "sale")
             & (tx.state == "Synced")
         )
-        .select(sle.name, sle.voucher_detail_no)
+        .select(sle.name, sle.voucher_detail_no, tx.kind)
         .orderby(sle.creation, sle.name)
     ).run(as_dict=True)
 
@@ -92,7 +133,7 @@ def idle(settings, vehicle):
     check_vehicle(settings, vehicle)
     frappe.get_doc("Warehouse", vehicle, for_update=True)
     require(
-        not frappe.db.exists("Field Sales Session", dict(active_vehicle=vehicle)),
+        not frappe.db.get_value("Field Sales Session", dict(active_vehicle=vehicle), for_update=True),
         "Finish the open vehicle session first",
     )
 
@@ -104,14 +145,18 @@ def transfer(officer, key, vehicle, direction, quantities):
     counts = {text(sku): integer(qty, 1, 100000) for sku, qty in quantities.items()}
     require(len(counts) == len(quantities))
     check_vehicle(settings, vehicle)
-    if frappe.db.exists("Vehicle Loading Sheet", key):
-        previous = frappe.get_doc("Vehicle Loading Sheet", key)
-        doc = frappe.get_doc("Stock Entry", previous.stock_entry)
+    # Use current reads even if configuration established an earlier snapshot.
+    if frappe.db.get_value("Vehicle Loading Sheet", key, for_update=True):
+        previous = frappe.get_doc("Vehicle Loading Sheet", key, for_update=True)
+        doc = frappe.get_doc("Stock Entry", previous.stock_entry, for_update=True)
         require(
             (previous.warehouse, previous.direction, previous.officer)
             == (vehicle, direction, officer)
-            and {row.item_code: row.qty for row in doc.items} == counts
-            and doc.docstatus == 1,
+            and doc.company == settings.company and doc.purpose == "Material Transfer"
+            and doc.docstatus == 1 and len(doc.items) == len(counts)
+            and {row.item_code: row.transfer_qty for row in doc.items} == counts
+            and all((row.t_warehouse if direction == "Load" else row.s_warehouse) == vehicle
+                    for row in doc.items),
             "Transfer ID conflict",
         )
         return doc.name
@@ -158,12 +203,10 @@ def _post_transfer(settings, officer, key, vehicle, direction, counts, source, t
         items=items,
     )
     require(
-        all(
-            row.s_warehouse == source
-            and row.t_warehouse == target
-            and row.transfer_qty == counts.get(row.item_code)
-            for row in doc.items
-        )
+        doc.docstatus == 1 and doc.company == settings.company and doc.purpose == "Material Transfer"
+        and len(doc.items) == len(counts)
+        and {row.item_code: row.transfer_qty for row in doc.items} == counts
+        and all(row.s_warehouse == source and row.t_warehouse == target for row in doc.items)
     )
     catalogue(frappe._dict(settings=settings, warehouse=vehicle))
     insert(

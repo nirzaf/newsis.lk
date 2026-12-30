@@ -358,7 +358,10 @@ def sale(ctx, p, record):
         "ERP invoice differs from submitted pricing",
     )
     if cash:
-        receive(ctx.settings, customer, cash, {doc.name: cash}, "Cash")
+        receipt = receive(ctx.settings, customer, cash, {doc.name: cash}, "Cash")
+        # Keep the exact voucher for handover even if Accounts later cancels
+        # the receipt without also cancelling the invoice.
+        review.audit(record, cashPayment=receipt.name)
     for line, part, details in pending:
         register(ctx, record, customer, line, {doc.name: part}, details, child=True)
     if offset:

@@ -22,6 +22,7 @@ from .access import (
 
 DEVICE = "Registered Mobile Device"
 UPLOAD = "Field Pending Upload"
+REVIEW_FIELDS = ["name", "kind", "subject", "requester", "reviewer", "state", "data", "result"]
 
 
 def _enabled(device):
@@ -50,12 +51,21 @@ def registered(doc, settings):
     permit = encrypt(
         json.dumps([doc.agent, doc.name, issued, issued + 3600 * _hours()])
     )
-    uploads = frappe.get_all(
-        UPLOAD,
-        filters={"agent": doc.agent, "device": doc.name},
-        fields=["name", "state", "source_device"],
-        order_by="creation asc, name asc",
+    # A review-only marker has no encrypted body. Advertising it for restore
+    # would strand the entire replacement queue behind a guaranteed 403.
+    upload = frappe.qb.DocType(UPLOAD)
+    uploads = (
+        frappe.qb.from_(upload)
+        .select(
+            upload.name, upload.agent, upload.source_device, upload.state, upload.review,
+            upload.fingerprint,
+            frappe.qb.terms.Case().when(upload.sealed_event != "", 1).else_(0).as_("backed_up"),
+        )
+        .where((upload.agent == doc.agent) & (upload.device == doc.name))
+        .orderby(upload.creation, upload.name)
+        .run(as_dict=True)
     )
+    approvals = _latest_reviews(doc.agent, [r.name for r in uploads if r.state == "Approved" and r.review])
     from .stock import shift_reversals, shift_transfers, transfer_revision
 
     day = frappe.db.get_value(
@@ -74,8 +84,8 @@ def registered(doc, settings):
         "recovery": _enabled(doc.name),
         "offlinePermit": permit,
         "offlineHours": _hours(),
-        "pendingIds": [r.name for r in uploads if r.source_device != doc.name],
-        "approvedIds": [r.name for r in uploads if r.state == "Approved"],
+        "pendingIds": [r.name for r in uploads if r.source_device != doc.name and r.backed_up],
+        "approvedIds": [r.name for r in uploads if _approved(r, approvals.get(r.name))],
         "openSession": day.name if day else None,
     }
 
@@ -190,21 +200,106 @@ def decide(row, approved: bool, reason: str):
     return pending.name
 
 
-def _body(event):
-    # The approved replacement changes transport identity only. Every business field is immutable.
-    data = json.dumps(
-        {k: v for k, v in event.items() if k != "deviceId"},
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
+def _encoded(event):
+    data = json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False)
     require(len(data) <= 6000000)
     return data, hashlib.sha256(data.encode()).hexdigest()
 
 
+def event_digest(event):
+    """Keep the original full-event digest format for all previously posted receipts."""
+    return _encoded(event)[1]
+
+
+def _body(event):
+    # An approved replacement changes transport identity only.
+    return _encoded({k: v for k, v in event.items() if k != "deviceId"})
+
+
+def _review_data(review):
+    try:
+        data = json.loads(review.data)
+    except (ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _latest_reviews(agent, events, *, lock=False):
+    """Every conflict for the same event has the same fingerprint. Only the latest review can release it."""
+    latest = {}
+    if events:
+        for review in frappe.db.get_values(
+            "Field Approval",
+            dict(subject=["in", events], kind="sync_conflict", requester=agent),
+            [*REVIEW_FIELDS, "creation"], as_dict=True, order_by="creation asc", for_update=lock,
+        ):
+            prior = latest.get(review.subject)
+            if prior and prior.creation == review.creation:
+                # Ambiguous ordering cannot prove which grant is current.
+                review.state = None
+            latest[review.subject] = review
+    return latest
+
+
+def _approved(pending, review):
+    if not review or pending.state != "Approved":
+        return False
+    return (
+        review.name == pending.review
+        and review.kind == "sync_conflict"
+        and review.state == "Approved"
+        and review.subject == review.result == pending.name
+        and review.requester == pending.agent
+        and review.reviewer not in (None, "", "Guest", pending.agent)
+        and _review_data(review).get("fingerprint") == pending.fingerprint
+    )
+
+
+def _handoff(ctx, original):
+    """A new registration alone is not authority to recover an old receipt."""
+    if not _enabled(ctx.device) or not frappe.db.exists(
+        DEVICE, dict(name=original, agent=ctx.user, state="Revoked")
+    ):
+        return False
+    review = frappe.db.get_value(
+        "Field Approval",
+        dict(kind="device_replacement", requester=ctx.user, subject=ctx.device, state="Approved"),
+        ["reviewer", "result", "data"],
+        order_by="creation desc",
+        as_dict=True,
+    )
+    return (
+        review and review.reviewer not in (None, "", "Guest", ctx.user)
+        and review.result == ctx.device and _review_data(review).get("previous") == original
+    )
+
+
+def _posted(ctx, event):
+    # A request can establish a repeatable-read snapshot before waiting on the
+    # device lock. An ordinary exists() here could miss the just-committed UUID.
+    row = frappe.db.get_value(
+        "Mobile Sync Transaction", identity(event["id"]),
+        ["agent", "device", "digest", "state", "reference", "customer"],
+        as_dict=True, for_update=True,
+    )
+    if not row:
+        return None
+    if row.agent != ctx.user or (row.device != ctx.device and not _handoff(ctx, row.device)):
+        raise frappe.PermissionError
+    require(
+        row.state == "Synced"
+        and isinstance(row.reference, str) and row.reference.strip()
+        and row.digest == event_digest(dict(event, deviceId=row.device)),
+        "Transaction ID conflict. Keep the original transaction and contact support.",
+    )
+    if row.customer:
+        require_field_customer(row.customer)
+    return row.reference
+
+
 def _lookup(ctx, event):
     name = identity(event.get("id"))
-    if not frappe.db.exists(UPLOAD, name):
+    if not frappe.db.get_value(UPLOAD, name, for_update=True):
         return None
     pending = frappe.get_doc(UPLOAD, name, for_update=True)
     if pending.agent != ctx.user or pending.device != ctx.device:
@@ -230,6 +325,16 @@ def _save(ctx, event, with_body):
     )
 
 
+def _unseal(value, message):
+    # Frappe's decryption errors include site configuration guidance for admins.
+    messages = len(frappe.local.message_log)
+    try:
+        return json.loads(decrypt(value))
+    except (frappe.ValidationError, ValueError, TypeError):
+        del frappe.local.message_log[messages:]
+        raise frappe.ValidationError(frappe._(message)) from None
+
+
 def _offline(ctx, event, pending):
     if not event.get("offline") and not event["payload"].get("offline"):
         return
@@ -242,7 +347,11 @@ def _offline(ctx, event, pending):
         isinstance(token, str) and 0 < len(token) <= 2048,
         "Reconnect to renew offline permission.",
     )
-    user, device, start, end = json.loads(decrypt(token))
+    message = "Cannot verify offline permission. Preserve the original and contact support."
+    permit = _unseal(token, message)
+    require(isinstance(permit, list) and len(permit) == 4, message)
+    user, device, start, end = permit
+    require(type(start) is int and type(end) is int, message)
     occurred = timestamp(event["createdAt"]).timestamp()
     require(
         user == ctx.user
@@ -267,20 +376,15 @@ def backup_pending(event: dict, conflict: bool = False):
 
     require(isinstance(event, dict) and isinstance(event.get("payload"), dict))
     ctx = scope(event.get("deviceId"), lock=True)
-    key = identity(event.get("id"))
+    identity(event.get("id"))
     identity(event.get("sessionId"))
     timestamp(event.get("createdAt"))
     require(isinstance(event.get("type"), str) and event["type"] in HANDLERS)
+    # Late conflict reports must never recreate a review after a lost receipt.
+    if _posted(ctx, event):
+        return {"state": "Recorded"}
     pending = _lookup(ctx, event)
     if not pending:
-        posted = frappe.db.get_value(
-            "Mobile Sync Transaction", key, ["agent", "device", "state"], as_dict=True
-        )
-        if posted and not conflict:
-            if posted.agent != ctx.user or posted.device != ctx.device:
-                raise frappe.PermissionError
-            # A lost response must still go through push and its exact digest check.
-            return {"state": "Recorded"}
         # Checkpointing carries no financial authority. A new limit or expired grant
         # must not prevent preserving this event and the dependent tail.
         if not _enabled(ctx.device) and not conflict:
@@ -304,8 +408,15 @@ def restore_pending(deviceId: str, eventId: str):
         or not pending.sealed_event
     ):
         raise frappe.PermissionError
-    event = json.loads(decrypt(pending.sealed_event))
-    require(event["id"] == pending.name and _body(event)[1] == pending.fingerprint)
+    message = "Cannot verify this saved transaction. Preserve both devices and contact support."
+    event = _unseal(pending.sealed_event, message)
+    require(
+        isinstance(event, dict)
+        and isinstance(event.get("payload"), dict)
+        and event.get("id") == pending.name
+        and _body(event)[1] == pending.fingerprint,
+        message,
+    )
     payload = event["payload"]
     customer = payload.get("customerId")
     if payload.get("request") in ("shared_customer", "out_of_route", "customer_change"):
@@ -316,16 +427,55 @@ def restore_pending(deviceId: str, eventId: str):
     return {"event": event, "state": pending.state}
 
 
-def _review(ctx, event, pending, cause="Review the original record in ERPNext."):
+_GENERIC_REASON = "Review the original record in ERPNext."
+# Only explicit business text can cross the supervisor/device boundary.
+# A controller exception, document name or historic reason is not safe display text.
+_PUBLIC_REASONS = frozenset({
+    "Attendance requires a selfie",
+    "Missing transaction GPS. Preserve the original and contact your supervisor.",
+    "Review delivery date",
+    "Insufficient stock for this Pre Order. Reduce quantities or replenish stock.",
+    "Replenish vehicle stock before retrying.",
+    "Credit sales are disabled. Cover the full invoice amount.",
+    "ERP invoice differs from submitted pricing",
+    "Unsupported product. Review serial, batch, price and unit requirements.",
+    "Pricing changed or requires review",
+    "Invoice balance changed or a payment is pending finance review",
+    "Case size changed",
+    "ERPNext blocked negative stock. Replenish the vehicle or review item stock settings and retry.",
+    "Refresh approved towns",
+    "Check the existing outlet with management before continuing",
+    "Choose an outlet value from the current master list",
+    "Review the default sales tax template before field posting.",
+    "Review fractional returns in ERPNext.",
+    "Return exceeds remaining quantity",
+    "Return credit changed. Refresh and review the allocation.",
+    "Review complex invoice tax rows in ERPNext.",
+    "Review missing item tax allocation.",
+    "Return tax allocation changed. Reject and resubmit after review.",
+    "Review duplicate sales tax accounts.",
+    "Approval was used or the basket changed. Request a new review.",
+    "Bounced cheque. Finance must release this customer's credit hold.",
+    "Offline credit exceeded. Ask a supervisor to review the queued transaction.",
+    "Discount exceeds the item limit. Review the price.",
+    "Depot or assigned vehicle changed. Contact the warehouse.",
+    "Load contains an unavailable or unsupported item.",
+    "Insufficient unreserved depot stock. Ask the warehouse to replenish stock.",
+})
+
+
+def _review(ctx, event, pending, cause=_GENERIC_REASON):
     from . import approvals
 
+    reason = cause if cause in _PUBLIC_REASONS else _GENERIC_REASON
     pending.review = approvals.request(
         "sync_conflict",
         pending.name,
-        f"{cause[:350]} Review the {event['type']} from {event['createdAt']} before allowing an exact retry.",
+        reason,
         {
             "fingerprint": pending.fingerprint,
             "eventType": event["type"],
+            "occurred": timestamp(event["createdAt"]).isoformat(),
             "sessionId": event["sessionId"],
         },
     )
@@ -334,38 +484,56 @@ def _review(ctx, event, pending, cause="Review the original record in ERPNext.")
 
 
 def _conflict(pending):
-    message = frappe.db.get_value("Field Approval", pending.review, "reason")
-    return {"conflict": pending.review, "state": pending.state, "reason": message}
+    message = frappe.db.get_value(
+        "Field Approval",
+        dict(name=pending.review, kind="sync_conflict", subject=pending.name, requester=pending.agent),
+        "reason",
+    )
+    cause = (message or "").partition(" Review the ")[0]
+    return {"conflict": pending.review, "state": pending.state,
+            "reason": cause if cause in _PUBLIC_REASONS else _GENERIC_REASON}
+
+
+def _acknowledge(ctx, pending, result):
+    if pending:
+        require(result.get("reference"), "Missing ERPNext receipt")
+        frappe.db.delete(UPLOAD, {
+            "name": pending.name, "agent": ctx.user, "device": ctx.device,
+            "fingerprint": pending.fingerprint,
+        })
+    return result
 
 
 def deliver(ctx, event, execute):
     """A retry grant never bypasses normal ERPNext checks or the original UUID guard."""
+    reference = _posted(ctx, event)
     pending = _lookup(ctx, event)
     if pending and pending.state in ("Pending", "Rejected"):
         return _conflict(pending)
-    # The committed receipt binds the entire original event (including its old
-    # permit) by digest. A replacement replay must reach that idempotency check.
-    if not pending and frappe.db.exists(
-        "Mobile Sync Transaction", identity(event["id"])
-    ):
-        return execute()
-    _offline(ctx, event, pending)
+    if pending and (pending.state != "Saved" or pending.review):
+        review = _latest_reviews(pending.agent, [pending.name], lock=True).get(pending.name)
+        require(_approved(pending, review), "Check the original sync approval with your supervisor.")
+    if reference:
+        # A legacy checkpoint may have arrived after posting. Retire only an
+        # exact match, leaving unapproved or rejected reviews untouched.
+        return _acknowledge(ctx, pending, {"reference": reference})
     frappe.db.savepoint("field_delivery")
+    messages = len(frappe.local.message_log)
     try:
+        _offline(ctx, event, pending)
         result = execute()
-    except FieldConflict as conflict:
+    except frappe.ValidationError as conflict:
         frappe.db.rollback(save_point="field_delivery")
-        # Legacy direct callers still receive a validation error. HTTP and managed outboxes
-        # need a committed review request, so return the conflict as a durable outcome.
-        if not pending and not getattr(frappe.local, "request", None):
+        # A business rejection during an authorised HTTP retry consumes
+        # that grant. Transport, permission and system errors still propagate.
+        http = getattr(frappe.local, "request", None)
+        if isinstance(conflict, FieldConflict):
+            if not pending and not http:
+                raise
+        elif not (http and pending and pending.state == "Approved"):
             raise
+        del frappe.local.message_log[messages:]
         pending = pending or _save(ctx, event, _enabled(ctx.device))
-        # FieldConflict messages are explicit public business-rule explanations.
         _review(ctx, event, pending, str(conflict))
         return _conflict(pending)
-    if pending:
-        require(result.get("reference"), "Missing ERPNext receipt")
-        frappe.db.delete(
-            UPLOAD, {"name": pending.name, "agent": ctx.user, "device": ctx.device}
-        )
-    return result
+    return _acknowledge(ctx, pending, result)

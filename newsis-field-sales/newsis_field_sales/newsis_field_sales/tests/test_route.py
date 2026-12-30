@@ -454,6 +454,35 @@ class TestRoute(IntegrationTestCase):
         self.assertEqual(frappe.db.count("Sales Invoice"), 0)
         self.assertEqual(frappe.db.count("Payment Entry"), 0)
 
+    def test_overnight_replay_preserves_shift_and_cash_across_colombo_midnight(self):
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+
+        boundary = datetime.now(ZoneInfo("Asia/Colombo")).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ) - timedelta(days=1)
+        events = [
+            self.event("checkin", dict(stock=self.stock, **evidence())),
+            self.event("sale", self.sale(1)),
+            self.event("sale", self.sale(1)),
+            self.event("checkout", dict(cash=2 * self.rate, **evidence())),
+        ]
+        for event, minutes in zip(events, (-10, -1, 1, 10), strict=True):
+            event["createdAt"] = (boundary + timedelta(minutes=minutes)).astimezone(timezone.utc).isoformat()
+        receipts = [v1.push(event) for event in events]
+        for event, receipt in reversed(list(zip(events, receipts, strict=True))):
+            self.assertEqual(v1.push(event), receipt)
+            row = frappe.get_doc("Mobile Sync Transaction", event["id"])
+            self.assertEqual((row.session_id, row.agent, row.warehouse, row.occurred),
+                             (self.session_id, pilot.REP_USER, pilot.WAREHOUSE, event["createdAt"]))
+        closing = frappe.get_doc("Field Sales Settlement", receipts[-1]["reference"])
+        self.assertEqual(closing.workday, self.session_id)
+        self.assertEqual(closing.state, "Balanced")
+        self.assertEqual(closing.expected * 100, 2 * self.rate)
+        self.assertEqual(frappe.db.count("Field Sales Settlement"), 1)
+        self.assertEqual(frappe.db.count("Payment Entry"), 2)
+        self.assertEqual(frappe.db.count("Sales Invoice"), 2)
+
     def test_route(self):
         self.assertEqual(len(self.data["customers"]), 2)
         self.send("checkin", dict(stock=self.stock, **evidence()))

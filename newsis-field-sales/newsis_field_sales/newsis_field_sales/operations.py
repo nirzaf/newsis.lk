@@ -99,8 +99,49 @@ def active_session(ctx, record):
     return day
 
 
-def checkout(ctx, p, record):
+def _shift_cash(ctx, session):
+    """Count submitted cash receipts for this shift, including split collections."""
     from .returns import reversed_sales
+
+    rows = frappe.db.get_values(
+        "Mobile Sync Transaction",
+        dict(session_id=session, agent=ctx.user, warehouse=ctx.warehouse, state="Synced", cash=[">", 0]),
+        ["name", "kind", "reference", "customer", "cash", "details"], as_dict=True, for_update=True,
+    )
+    receipts = {}
+    legacy = {}
+    for row in rows:
+        key = row.reference if row.kind == "payment" else json.loads(row.details or "{}").get("cashPayment")
+        if not key:
+            # Older sale events do not identify their till voucher. Only
+            # exclude a verified cancellation, never guess by amount.
+            legacy[row.name] = cents(row.cash)
+            continue
+        require(key not in receipts, "Review duplicate cash receipts with Accounts.")
+        receipts[key] = row
+    total = 0
+    if legacy:
+        cancelled = {event for event, _, _ in reversed_sales(ctx, session)}
+        total = sum(value for key, value in legacy.items() if key not in cancelled)
+    if receipts:
+        payments = frappe.db.get_values(
+            "Payment Entry",
+            dict(name=["in", sorted(receipts)], company=ctx.settings.company, payment_type="Receive",
+                 mode_of_payment="Cash", party_type="Customer", paid_to_account_currency="LKR"),
+            ["name", "party", "received_amount", "docstatus"], as_dict=True, for_update=True,
+        )
+        require(
+            len(payments) == len(receipts) and all(
+                p.docstatus in (1, 2) and p.party == receipts[p.name].customer
+                and cents(p.received_amount) == cents(receipts[p.name].cash) for p in payments
+            ),
+            "Cash receipt changed. Ask Accounts to review the shift before handover.",
+        )
+        total += sum(cents(p.received_amount) for p in payments if p.docstatus == 1)
+    return total
+
+
+def checkout(ctx, p, record):
     from .tour import record_attendance
 
     gps(p)
@@ -121,16 +162,7 @@ def checkout(ctx, p, record):
         if counts and counts.get(sku, 0) != qty
     }
     cash = integer(p.get("cash"))
-    cancelled = {event for event, _, _ in reversed_sales(ctx, day.name)}
-    expected = sum(
-        cents(row.cash)
-        for row in frappe.get_all(
-            "Mobile Sync Transaction",
-            filters=dict(session_id=day.name, agent=ctx.user, state="Synced"),
-            fields=["name", "cash"],
-        )
-        if row.name not in cancelled
-    )
+    expected = _shift_cash(ctx, day.name)
     rec = insert(
         "Field Sales Settlement",
         agent=ctx.user,

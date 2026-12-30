@@ -1,5 +1,8 @@
 package lk.newsis.sales
 
+import android.util.JsonReader
+import android.util.JsonToken
+import java.io.StringReader
 import okhttp3.Cookie
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -9,16 +12,28 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-internal class ApiFailure(val code: Int, val detail: String? = null) : Exception() {
-    val denied get() = code == 401 || code == 403
-    val retryable get() = code == 408 || code == 429 || code in 500..599
+internal class ApiFailure(
+    val code: Int, val detail: String? = null, val serverRetryAt: Long? = null,
+    val rejected: Boolean = false, val reviewed: Boolean = false, val csrf: Boolean = false,
+) : Exception() {
+    val denied get() = code == 401 || code == 403 || csrf
+    val limited get() = code == 429 || serverRetryAt != null
+    val retryable get() = !denied && (limited || code in 300..399 || code == 408 || code in 500..599)
 }
+
+internal class UnconfirmedReceipt : IOException()
+
+internal fun validReference(value: Any?): Boolean = value is String && value.length in 1..140 &&
+    value.isNotBlank() && value.trim() == value && !value.equals("null", ignoreCase = true) &&
+    value.none { it.isISOControl() || it == '<' || it == '>' }
 
 // No WebView cookies, auto-followed login redirects, logs, global cookie manager or HTTP fallback.
 internal interface Delivery {
     fun confirmDevice(s: Session)
     fun registration(s: Session): JSONObject { confirmDevice(s); return JSONObject() }
     fun backup(s: Session, payload: String, conflict: Boolean): Boolean = false
+    fun checkpoint(s: Session, payload: String, conflict: Boolean): String =
+        if (backup(s, payload, conflict)) "Saved" else "Disabled"
     fun push(s: Session, payload: String): String
 }
 
@@ -38,19 +53,80 @@ internal object SalesApi : Delivery {
         if (csrf != null) request.header("X-Frappe-CSRF-Token",csrf)
         if (body != null) request.post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
         http.newCall(request.build()).execute().use { response ->
+            if (response.code == 400 || response.code == 417) {
+                val type = try {
+                    JSONObject(response.peekBody(16384).string()).optString("exc_type").substringAfterLast('.')
+                } catch (_: org.json.JSONException) { "" }
+                if (type == "CSRFTokenError") throw ApiFailure(response.code, csrf = true)
+            }
             if (response.code == 409) {
                 val bodyText = try { response.peekBody(16384L).string() } catch (_: IOException) { "" }
                 throw ApiFailure(409, ConflictMessage.http(path.substringBefore('?').substringAfterLast('.'), bodyText))
             }
-            if (!response.isSuccessful) throw ApiFailure(response.code)
+            if (!response.isSuccessful) throw ApiFailure(response.code, serverRetryAt =
+                RetryPolicy.retryAfter(response.header("Retry-After"),response.header("Date")))
             if (receiveCookie != null) {
                 val cookie = Cookie.parseAll(response.request.url,response.headers)
                     .firstOrNull { it.name == "sid" && it.value != "Guest" && it.value.isNotBlank() }
                     ?: throw FieldError("Online sign-in was not completed. Check your account.")
                 receiveCookie(cookie.value)
             }
+            if (path == api+"push" || path == api+"backup_pending") {
+                // Keep replies bounded and parse a single strict JSON object. Android
+                // JSONObject alone accepts duplicate keys, bare words and trailing HTML.
+                val bytes = response.peekBody(65537).bytes()
+                if (bytes.size > 65536) throw UnconfirmedReceipt()
+                return acknowledgement(bytes.toString(Charsets.UTF_8),body!!.getJSONObject("event").getString("id"))
+            }
             return JSONObject(response.body.string())
         }
+    }
+
+    internal fun acknowledgement(text: String, id: String): JSONObject {
+        try {
+            JsonReader(StringReader(text)).use { reader ->
+                val result = JSONObject()
+                val keys = mutableSetOf<String>()
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val key = reader.nextName()
+                    if (!keys.add(key) || key in setOf("exc", "exc_type", "exception", "error")) throw UnconfirmedReceipt()
+                    if (key != "message") {
+                        reader.skipValue()
+                        continue
+                    }
+                    reader.beginObject()
+                    val fields = mutableSetOf<String>()
+                    while (reader.hasNext()) {
+                        val field = reader.nextName()
+                        if (!fields.add(field) || field in setOf("error","exception","exc","exc_type")) throw UnconfirmedReceipt()
+                        if (field !in setOf("reference","eventId","conflict","reason","state")) {
+                            reader.skipValue()
+                            continue
+                        }
+                        if (reader.peek() != JsonToken.STRING) throw UnconfirmedReceipt()
+                        result.put(field,reader.nextString())
+                    }
+                    reader.endObject()
+                }
+                reader.endObject()
+                if (reader.peek() != JsonToken.END_DOCUMENT || !keys.contains("message") ||
+                    (result.has("eventId") && result.getString("eventId") != id)) throw UnconfirmedReceipt()
+                return result
+            }
+        } catch (_: IllegalStateException) { throw UnconfirmedReceipt() }
+          catch (_: IOException) { throw UnconfirmedReceipt() }
+    }
+
+    internal fun receipt(result: JSONObject): String {
+        if (result.has("conflict")) {
+            if (result.has("reference") || !validReference(result.opt("conflict")) ||
+                result.optString("state") !in setOf("Pending","Rejected")) throw UnconfirmedReceipt()
+            throw ApiFailure(409, ConflictMessage.receipt(result), rejected = result.optString("state") == "Rejected", reviewed = true)
+        }
+        if (!validReference(result.opt("reference")) || (result.has("state") && result.optString("state") != "Synced"))
+            throw UnconfirmedReceipt()
+        return result.getString("reference")
     }
 
     fun login(username: String, password: String, device: String): Session {
@@ -71,14 +147,34 @@ internal object SalesApi : Delivery {
 
     override fun registration(s: Session): JSONObject {
         val result = call(api+"register",s.sid,s.csrf,JSONObject().put("deviceId",s.device)).getJSONObject("message")
-        val status = result.getString("status")
+        val status = result.opt("status") as? String ?: throw UnconfirmedReceipt()
+        for (flag in listOf("readOnly","recovery")) {
+            if (result.has(flag) && result.opt(flag) !is Boolean) throw UnconfirmedReceipt()
+        }
+        for (key in listOf("approvedIds","pendingIds")) {
+            if (!result.has(key)) continue
+            val ids = result.optJSONArray(key) ?: throw UnconfirmedReceipt()
+            val unique = mutableSetOf<String>()
+            for (i in 0 until ids.length()) {
+                val id = ids.opt(i) as? String ?: throw UnconfirmedReceipt()
+                if (id.isBlank() || !unique.add(id)) throw UnconfirmedReceipt()
+            }
+        }
         if (status != "Active") throw FieldError(if (status=="Pending") "Device approval required." else "Device access denied.", "AUTH_REQUIRED")
         return result
     }
 
-    override fun backup(s: Session, payload: String, conflict: Boolean): Boolean {
+    override fun backup(s: Session, payload: String, conflict: Boolean): Boolean =
+        checkpoint(s,payload,conflict) != "Disabled"
+
+    override fun checkpoint(s: Session, payload: String, conflict: Boolean): String {
         val request = JSONObject().put("event", JSONObject(payload)).put("conflict", conflict)
-        return call(api+"backup_pending",s.sid,s.csrf,request).getJSONObject("message").getString("state") != "Disabled"
+        val result = call(api+"backup_pending",s.sid,s.csrf,request)
+        if (result.has("conflict") || result.has("reference")) throw UnconfirmedReceipt()
+        return when (val state = result.optString("state")) {
+            "Saved", "Recorded", "Pending", "Rejected", "Approved", "Disabled" -> state
+            else -> throw UnconfirmedReceipt()
+        }
     }
 
     fun invoiceChanges(s: Session, route: String): JSONObject {
@@ -99,8 +195,6 @@ internal object SalesApi : Delivery {
         return call(path, s.sid, http = http).getJSONObject("message").toString()
     }
     override fun push(s: Session, payload: String): String {
-        val receipt = call(api+"push",s.sid,s.csrf,JSONObject().put("event",JSONObject(payload))).getJSONObject("message")
-        if (receipt.has("conflict")) throw ApiFailure(409, ConflictMessage.receipt(receipt))
-        return receipt.getString("reference").takeIf { it.isNotBlank() && it != "null" } ?: throw IOException()
+        return receipt(call(api+"push",s.sid,s.csrf,JSONObject().put("event",JSONObject(payload))))
     }
 }

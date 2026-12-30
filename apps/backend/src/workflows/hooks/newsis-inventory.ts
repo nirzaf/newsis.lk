@@ -16,8 +16,12 @@ async function stock(path: string, body: object) {
     emit("medusa", "inventory", 503, 0, span)
     throw error
   })
-  emit("medusa", "inventory", response.status, 0, span)
-  return response
+  // checkout.py acknowledges a committed hold or release with an empty 200.
+  // A proxy's login page or an accepted-but-pending response proves neither.
+  const status = response.status === 200 && response.headers.get("content-length") === "0"
+    ? 200 : response.status === 409 ? 409 : 503
+  emit("medusa", "inventory", status, 0, span)
+  return status
 }
 
 // The private ERP bridge serializes competing carts. Medusa still performs
@@ -30,13 +34,13 @@ completeCartWorkflow.hooks.validate(async ({ cart }, { container }) => {
   }))
   const lease = crypto.randomUUID()
   const hold = { cart: cart.id, lease }
-  const response = await stock("reserve", { ...hold, lines }).catch(() => null)
-  if (!response?.ok) {
+  const status = await stock("reserve", { ...hold, lines }).catch(() => 503)
+  if (status !== 200) {
     throw new MedusaError(MedusaError.Types.NOT_ALLOWED,
-      response?.status === 409 ? "Stock has changed. Review your cart." :
+      status === 409 ? "Stock has changed. Review your cart." :
       "Stock verification is unavailable. Please try again shortly.")
   }
   return new StepResponse(undefined, hold)
 }, async (hold: Hold | null) => {
-  if (hold && !(await stock("release", hold)).ok) throw Error("Unable to release checkout hold")
+  if (hold && await stock("release", hold) !== 200) throw Error("Unable to release checkout hold")
 })

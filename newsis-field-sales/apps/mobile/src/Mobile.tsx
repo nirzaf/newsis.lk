@@ -1,3 +1,4 @@
+import { displayError, rowError, syncStatus } from "../../../packages/sync-status";
 import { useInstalledVersion } from "../../../src/AndroidRelease";
 import { production } from "../../../packages/environment";
 import { App } from "@capacitor/app";
@@ -195,6 +196,7 @@ function More() {
 }
 function Sync() {
 	const {
+		syncHealth,
 		state,
 		queue,
 		sync,
@@ -208,6 +210,9 @@ function Sync() {
 		update,
 		done,
 	} = useDesk();
+	const counts = syncStatus(queue, syncHealth);
+	const limited = !!syncHealth?.serverLimit && syncHealth.retryAt > Date.now();
+	const events = useMemo(() => new Map(state.events.map(e => [e.id, e])), [state.events]);
 	const movement = state.policy?.returnStock;
 	const transfers = movement?.sessionId === state.sessionId ? movement?.transfers : undefined;
 	return (
@@ -226,7 +231,7 @@ function Sync() {
 				<button
 					type="button"
 					className="nf-primary"
-					disabled={busy || syncing || !online}
+					disabled={busy || syncing || !online || limited}
 					onClick={() => run(sync)}
 				>
 					<RefreshCw size={19} />
@@ -236,6 +241,18 @@ function Sync() {
 							? "Sync & retry"
 							: "Waiting for connection"}
 				</button>
+				<section className="nf-card nf-stack" aria-label="Queue summary">
+					<dl className="nf-sync-counts">
+						<div><dt>Total pending</dt><dd>{counts.pending}</dd></div>
+						<div><dt>Synced</dt><dd>{counts.synced}</dd></div>
+						<div className={counts.approval ? "needs-review" : ""}><dt>Awaiting approval</dt><dd>{counts.approval}</dd></div>
+						<div className={counts.attention ? "needs-review" : ""}><dt>Needs attention</dt><dd>{counts.attention}</dd></div>
+					</dl>
+					{!!counts.last && <small>Last attempt · {when(counts.last)}</small>}
+					{!!counts.next && <small>Next retry when online · {when(counts.next)}</small>}
+					{!online && !!counts.pending && <small>Saved on this device. Sync resumes when connected.</small>}
+					{state.readOnly && <small>Posting paused. Ask your manager to restore access.</small>}
+				</section>
 				<section className="nf-card nf-stack">
 					<h2>Route data</h2>
 					{state.policy?.version !== undefined && (
@@ -272,7 +289,7 @@ function Sync() {
 						type="button"
 						className="nf-secondary"
 						disabled={
-							busy ||
+							limited || busy ||
 							syncing ||
 							!online ||
 							!!state.draft ||
@@ -354,7 +371,7 @@ function Sync() {
 				)}
 				<section className="nf-list">
 					{[...queue].reverse().map((q) => {
-						const e = state.events.find((row) => row.id === q.id);
+						const e = events.get(q.id);
 						const label = e?.type === "order" && e.payload.special
 							? "Legacy Special Order"
 							: e?.type === "order" && e.payload.review
@@ -386,7 +403,7 @@ function Sync() {
 										{customer && `${customer.name} · `}
 										{e && `${when(e.createdAt)} · `}
 										{shortRef(q.reference || q.id)}
-										{q.error && <span role="alert" style={{ display: "block", marginTop: 4 }}>{q.error}</span>}
+										{q.error && <span role="alert" style={{ display: "block", marginTop: 4 }}>{rowError(q)}</span>}
 									</>
 								}
 							/>
@@ -674,10 +691,7 @@ export default function Mobile(props: MobileProps) {
 		} catch (err) {
 			inform({
 				error: true,
-				text:
-					err instanceof Error
-						? err.message
-						: "Unable to save. Review your entries and try again.",
+				text: displayError(err, "Unable to confirm this action. Check Sync activity before retrying."),
 			});
 		} finally {
 			task.current = false;

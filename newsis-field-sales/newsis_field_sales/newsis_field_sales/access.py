@@ -34,7 +34,7 @@ def consistent(condition, message):
 
 def authorized(*roles, restricted=False):
     user = frappe.session.user
-    if not user or user == "Guest":
+    if not user or user == "Guest" or not frappe.db.get_value("User", user, "enabled"):
         raise frappe.PermissionError(_("Field sales access denied"))
     assigned = set(frappe.get_roles(user))
     if frappe.conf.field_sales_pilot:
@@ -219,7 +219,7 @@ def scope(device, lock=False, selected=None, *, preview=False):
     if not frappe.db.exists("Registered Mobile Device", device):
         raise frappe.PermissionError(_("Unknown device"))
     mobile = frappe.get_doc("Registered Mobile Device", device, for_update=lock)
-    if mobile.agent != user or mobile.state != "Active":
+    if mobile.name != device or mobile.agent != user or mobile.state != "Active":
         raise frappe.PermissionError(_("Device must be approved"))
     settings = configuration()
     route = frappe.get_doc("Route Assignment", user, for_update=lock)
@@ -259,6 +259,7 @@ def scope(device, lock=False, selected=None, *, preview=False):
         {"active_agent": user},
         ["route", "pending_route", "device", "warehouse", "state"],
         as_dict=True,
+        for_update=lock,
     )
     # A download may offer the approved destination. Uploads continue under
     # the original route until the device acknowledges it with a new event.

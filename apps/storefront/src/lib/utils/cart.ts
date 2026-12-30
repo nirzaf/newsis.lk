@@ -41,21 +41,36 @@ type Receipt = { order: string; cart: string; expires: number }
 let receipt: Receipt | undefined
 
 export function finishCheckout(order: string, cart: string) {
-  receipt = localStorage.getItem("medusa_auth_token")
-    ? undefined
-    : { order, cart, expires: Date.now() + 3600000 }
+  if (typeof order !== "string" || !order.trim()) {
+    throw new Error("Couldn’t confirm the order. Check your order history before retrying.")
+  }
+  receipt = undefined
   try {
+    if (!localStorage.getItem("medusa_auth_token")) {
+      receipt = { order, cart, expires: Date.now() + 3600000 }
+    }
     if (receipt) sessionStorage.setItem(RECEIPT_KEY, JSON.stringify(receipt))
     else sessionStorage.removeItem(RECEIPT_KEY)
   } catch {
-    // Storage restrictions must never cause a second checkout attempt.
+    console.warn("Order confirmed. Receipt storage is unavailable in this browser.")
   }
-  removeStoredCart()
+  // Another tab may already have started a new cart while Medusa was replying.
+  // Cleanup failures must not turn a confirmed order into a failed checkout.
+  try {
+    if (localStorage.getItem(CART_KEY) === cart) localStorage.removeItem(CART_KEY)
+  } catch {
+    console.warn("Order confirmed. Could not clear the saved cart.")
+  }
+  try {
+    if (readCartCookie() === cart) document.cookie = `${CART_KEY}=; path=/; max-age=0; SameSite=Lax`
+  } catch {
+    console.warn("Order confirmed. Could not clear the cart cookie.")
+  }
 }
 
 export function receiptHeaders(order: string): Record<string, string> {
-  if (typeof window === "undefined" || localStorage.getItem("medusa_auth_token")) return {}
   try {
+    if (typeof window === "undefined" || localStorage.getItem("medusa_auth_token")) return {}
     receipt ??= JSON.parse(sessionStorage.getItem(RECEIPT_KEY) || "null")
   } catch {
     return {}

@@ -57,7 +57,9 @@ def request(kind, subject, reason, data, *, key=None):
     key = text(key or str(uuid4()))
     subject = text(subject)
     reason = text(reason, 1000)
-    if frappe.db.exists(DT, key):
+    # Compare canonical JSON: Python treats True and 1 as equal.
+    encoded = frappe.as_json(data)
+    if frappe.db.get_value(DT, key, for_update=True):
         prev = frappe.get_doc(DT, key, for_update=True)
         require(
             (
@@ -65,9 +67,9 @@ def request(kind, subject, reason, data, *, key=None):
                 prev.kind,
                 prev.subject,
                 prev.reason,
-                json.loads(prev.data),
+                frappe.as_json(json.loads(prev.data)),
             )
-            == (user, kind, subject, reason, data),
+            == (user, kind, subject, reason, encoded),
             "Approval reference already in use",
         )
         return prev.name
@@ -79,7 +81,7 @@ def request(kind, subject, reason, data, *, key=None):
         reason=reason,
         requester=user,
         state="Pending",
-        data=frappe.as_json(data),
+        data=encoded,
         history=frappe.as_json([_log(user, "Pending", reason)]),
     )
     # Persisted inbox is authoritative. This message contains no customer or document details.

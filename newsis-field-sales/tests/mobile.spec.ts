@@ -32,6 +32,47 @@ const responsive = async (page: Page) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
+test('rapid offline submissions across midnight retain one sale and collection after a timezone change', async ({ page, context }) => {
+  const click = (name: RegExp) => button(page, name).click()
+  const rapid = (name: RegExp) => button(page, name).evaluate((element: HTMLButtonElement) => {
+    for (let i = 0; i < 5; i++) element.click()
+  })
+  const browser = await context.newCDPSession(page)
+  await browser.send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Colombo' })
+  await page.clock.setFixedTime(new Date('2026-03-31T18:29:00Z'))
+  await demo(page)
+  await click(/^Check in$/)
+  await attendance(page)
+  await click(/^Sell$/)
+  await click(/Hilltop Salon/)
+  await click(/Add Safe Hair Oil/)
+  await context.setOffline(true)
+  try {
+    await click(/Review ·/)
+    await click(/^Mixed$/)
+    await page.getByLabel(/Cash received/).fill('175')
+    await rapid(/Confirm sale/)
+    await expect(button(page, /Offline · 2 pending/)).toBeVisible()
+    await page.clock.setFixedTime(new Date('2026-03-31T18:31:00Z'))
+    await click(/Collect payment/)
+    await click(/275.00 due/)
+    page.on('dialog', dialog => dialog.accept())
+    await rapid(/Record payment/)
+    await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible()
+    await expect(button(page, /Offline · 3 pending/)).toBeVisible()
+  } finally {
+    await context.setOffline(false)
+  }
+  await browser.send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' })
+  await demo(page)
+  await expect(page.getByText('On duty')).toBeVisible()
+  await click(/Vehicle stock/)
+  await expect(page.getByText(/N045 · 17 Pcs/)).toBeVisible()
+  await click(/3 pending/)
+  await expect(page.getByText('Sales Invoice · Pending')).toHaveCount(1)
+  await expect(page.getByText('Collection · Pending')).toHaveCount(1)
+})
+
 test('phone rep checks in, bills offline, collects and reconciles the vehicle', async ({ page, context }) => {
   await page.setViewportSize({ width: 393, height: 852 })
   const click = async (name: RegExp) => button(page, name).click()

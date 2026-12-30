@@ -228,6 +228,11 @@ export type QueueRow = {
   status: 'Pending' | 'Syncing' | 'Synced' | 'Failed' | 'Conflict'
   error?: string
   reference?: string
+  backedUp?: boolean
+  attempts?: number
+  lastAttempt?: number
+  retryAt?: number
+  issue?: 'review' | 'rejected' | 'validation' | 'backup' | 'damaged' | 'temporary' | 'auth' | 'dependency'
 }
 export interface State extends Bootstrap {
   online?: boolean
@@ -248,12 +253,19 @@ export interface State extends Bootstrap {
     order?: Pick<Payloads['order'], 'special' | 'delivery' | 'reason' | 'replaces'>
   }
 }
+export type SyncHealth = {
+  lastAttempt: number
+  retryAt: number
+  attempts: number
+  serverLimit: boolean
+}
 export interface MobileProps {
   printerSettings?: import('react').ReactNode
   state: State
   queue: QueueRow[]
   online: boolean
   lastSync?: number
+  syncHealth?: SyncHealth
   syncing: boolean
   demo: boolean
   dispatch: <K extends Kind>(type: K, payload: Payloads[K]) => Promise<Extract<FieldEvent, { type: K }>>

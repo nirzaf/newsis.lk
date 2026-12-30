@@ -403,6 +403,7 @@ def enrich(ctx, result):
             "method": ["in", ["Cheque", "Bank"]],
         },
         fields=["customer", "method", "amount", "allocations"],
+        order_by="creation asc, name asc",
     ):
         shop = customers[row.customer]
         key = "pendingCheque" if row.method == "Cheque" else "pendingBank"
@@ -410,6 +411,14 @@ def enrich(ctx, result):
         for name, part in allocations.items():
             invoice = invoices.get(name)
             if invoice is not None and invoice["customerId"] == row.customer:
+                # A back-office collection may have settled some or all of
+                # this bill since intake. Keep the full evidence for Finance,
+                # but never apply the excess to a different invoice.
+                if "outstanding" in invoice:
+                    held = invoice.get("pendingCheque", 0) + invoice.get("pendingBank", 0)
+                    part = min(part, invoice["outstanding"] - held)
+                    if part <= 0:
+                        continue
                 invoice[key] = invoice.get(key, 0) + part
                 # A cancelled invoice cannot reserve payment against another bill.
                 shop[key] = shop.get(key, 0) + part
@@ -528,6 +537,10 @@ def verify(settings, officer, key, status, *, reference="", prior="", reason="")
             not row.cheque_no or reference == row.cheque_no,
             "Transfer reference cannot change",
         )
+    if status == row.state == "Cleared":
+        # A lost acknowledgement can arrive after a native cancellation.
+        # Do not confirm a cancelled voucher or post another one.
+        _entry(settings, row)
     if status != row.state:
         allowed = {
             "Received": ["Pending deposit", "Cancelled"],

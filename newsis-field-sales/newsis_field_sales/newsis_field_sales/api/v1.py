@@ -20,7 +20,7 @@ from ..access import (
     cents,
     consistent,
 )
-from ..customer_scope import field_only, require_field_customer, route_stops
+from ..customer_scope import field_only, route_stops
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
 from .. import catalog, operations, finance, notifications, policy, reporting, tour
 
@@ -86,9 +86,9 @@ def register(deviceId: str):
 
     user = authorized(REP)
     key = device_id(deviceId)
-    if frappe.db.exists("Registered Mobile Device", key):
+    if frappe.db.get_value("Registered Mobile Device", key, for_update=True):
         doc = frappe.get_doc("Registered Mobile Device", key, for_update=True)
-        if doc.agent != user:
+        if doc.name != key or doc.agent != user:
             raise frappe.PermissionError
     else:
         doc = insert(
@@ -115,7 +115,7 @@ def device_status(deviceId: str, status: str, reapproveRevision: str = ""):
     doc = frappe.get_doc(
         "Registered Mobile Device", device_id(deviceId), for_update=True
     )
-    require(status in ("Active", "Revoked") and manager != doc.agent)
+    require(doc.name == deviceId and status in ("Active", "Revoked") and manager != doc.agent)
     if doc.state != status:
         if status == "Active":
             frappe.get_doc("Route Assignment", doc.agent, for_update=True)
@@ -223,9 +223,14 @@ def push(event: dict):
     try:
         from .. import recovery
 
-        return recovery.deliver(
+        result = recovery.deliver(
             ctx, event, lambda: _apply_event(ctx, event, key, session_id, kind)
         )
+        # Bind both new and replayed HTTP receipts to the exact outbox event.
+        # Keep the return shape of direct Python callers and conflicts intact.
+        if getattr(frappe.local, "request", None) and result.get("reference"):
+            return {**result, "eventId": key}
+        return result
     except frappe.ValidationError:
         # Keep only a short-lived incident pointer outside the rolled-back ledger.
         frappe.cache.set_value(
@@ -242,23 +247,9 @@ def push(event: dict):
 
 
 def _apply_event(ctx, event, key, session_id, kind):
-    canonical = json.dumps(
-        event, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    require(len(canonical) <= 6000000)
-    digest = hashlib.sha256(canonical.encode()).hexdigest()
-    if frappe.db.exists("Mobile Sync Transaction", key):
-        existing = frappe.get_doc("Mobile Sync Transaction", key, for_update=True)
-        consistent(
-            existing.digest == digest
-            and existing.agent == ctx.user
-            and existing.device == ctx.device
-            and existing.state == "Synced",
-            "Transaction ID conflict",
-        )
-        if existing.customer:
-            require_field_customer(existing.customer)
-        return {"reference": existing.reference}
+    from ..recovery import event_digest
+
+    digest = event_digest(event)
     # Replay legacy receipts before enforcing new evidence requirements. An unsent
     # legacy transaction stays in the queue for review, never invent a GPS fix.
     payload = event["payload"]
@@ -344,6 +335,7 @@ def _apply_event(ctx, event, key, session_id, kind):
         details = json.loads(record.details or "{}")
         details.update(latitude=lat, longitude=lng, accuracy=point["accuracy"])
         record.details = frappe.as_json(details)
+    require(isinstance(record.reference, str) and record.reference.strip(), "Missing ERPNext receipt")
     record.state = "Synced"
     record.save(ignore_permissions=True)
     if kind == "sale":

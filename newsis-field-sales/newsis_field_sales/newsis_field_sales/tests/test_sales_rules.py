@@ -676,6 +676,25 @@ class TestApprovedSales(IntegrationTestCase):
                               browse="1", invoiceChanges="1")
         self.assertEqual(catalog.balances(pilot.COMPANY, [self.customer])[self.customer], self.rate)
 
+    def test_lost_receipt_and_late_backup_after_external_invoice_cancellation(self):
+        event = self.event("sale", self.sale(1) | dict(cash=0))
+        original = v1.push(event)
+        frappe.set_user("Administrator")
+        frappe.get_doc("Sales Invoice", original["reference"]).cancel()
+        frappe.set_user(pilot.REP_USER)
+        self.assertEqual(recovery.backup_pending(event, conflict=True)["state"], "Recorded")
+        # Replay restores the receipt, never a new invoice. A separate cancellation
+        # poll must still retire the local projection without touching stock.
+        with patch.object(catalog, "inventory", side_effect=AssertionError("stock unavailable")):
+            for _ in range(2):
+                self.assertEqual(v1.push(event), original)
+                changes = v1.bootstrap(self.device, "2", route=self.data["route"], invoiceChanges="1")
+                self.assertIn(dict(reference=original["reference"], customerId=self.customer), changes["cancelled"])
+        self.assertEqual(frappe.db.count("Sales Invoice"), 1)
+        self.assertEqual(frappe.db.count("Payment Entry"), 0)
+        self.assertEqual(catalog.balances(pilot.COMPANY, [self.customer])[self.customer], 0)
+        self.assertEqual(catalog.inventory(pilot.WAREHOUSE)[self.sku], self.stock[self.sku])
+
     def test_invoice_cancellation_reverses_stock_once(self):
         event, invoice = self.send("sale", self.sale(1) | dict(cash=0))
         p = self.order(

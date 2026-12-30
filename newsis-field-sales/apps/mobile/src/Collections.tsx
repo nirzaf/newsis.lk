@@ -1,3 +1,4 @@
+import { validAllocations } from '../../../packages/invoice-holds'
 import { collectable, operatingBalance } from '../../../packages/payments'
 import { balance } from '../../../packages/engine'
 import { useState } from 'react'
@@ -268,7 +269,7 @@ export function Collections({ initial }: { initial?: string }) {
                       e.type === 'payment' && (
                         <Row
                           key={e.id}
-                          label={`${e.payload.amount > e.payload.allocations.reduce((sum, a) => sum + a.amount, 0) ? 'Advance · ' : ''}${e.payload.method} · ${money(e.payload.amount)}`}
+                          label={`${!validAllocations(e.payload) ? 'Review required · ' : e.payload.amount > e.payload.allocations.reduce((sum, a) => sum + a.amount, 0) ? 'Advance · ' : ''}${e.payload.method} · ${money(e.payload.amount)}`}
                           detail={
                             when(e.createdAt) +
                             ' · ' +

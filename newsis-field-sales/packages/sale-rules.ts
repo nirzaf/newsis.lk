@@ -26,6 +26,8 @@ export function needsDiscount(line: Line, item: Product) {
 }
 
 export function stockLimit(product: Product, other: number, free = false) {
+  if (product.catalogOnly || (free && !product.freeIssueAllowed) ||
+    !Number.isSafeInteger(other) || other < 0 || !Number.isSafeInteger(product.stock)) return 0
   const available = Math.max(0, product.stock - other)
   return Math.min(100000, available, free ? (product.freeLimit ?? 100000) : 100000)
 }

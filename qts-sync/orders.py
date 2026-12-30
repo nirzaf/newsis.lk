@@ -51,6 +51,7 @@ WAKE = "qts:wake"
 def pages(session, resource, fields):
     offset = 0
     seen = set()
+    count = None
     while True:
         response = session.get(
             API + resource,
@@ -60,15 +61,21 @@ def pages(session, resource, fields):
         )
         response.raise_for_status()
         data = response.json()
-        for row in data[resource]:
+        rows = data[resource]
+        if count is None:
+            count = data["count"]
+        if (type(count) is not int or count != data["count"] or not isinstance(rows, list)
+                or offset + len(rows) > count or data.get("offset", offset) != offset):
+            raise ValueError("Unstable source page")
+        for row in rows:
             if row["id"] in seen:
                 raise ValueError("Unstable source page")
             seen.add(row["id"])
             yield row
-        offset += len(data[resource])
-        if offset >= data["count"]:
+        offset += len(rows)
+        if offset == count:
             break
-        if not data[resource]:
+        if not rows:
             raise ValueError("Incomplete page")
 
 
@@ -93,13 +100,17 @@ def process(kind, obj, action):
                 "commerce.py"
             ):
                 reason = str(exc)[:100]
-        record(
-            key, kind + " error", obj["id"], "Needs review", details={"error": reason}
-        )
-        frappe.db.commit()
-        print(kind, obj["id"], reason, flush=True)
+        record_failure(kind, obj["id"], reason)
+        print(kind, type(exc).__name__, flush=True)
         emit("sync-orders", op, 500, span)
         return False
+
+
+def record_failure(kind, source_id, reason):
+    # The standalone worker must retain the incident across a later rollback.
+    record("failure-" + kind + "-" + source_id, kind + " error", source_id,
+           "Needs review", details={"error": reason})
+    frappe.db.commit()
 
 
 def events(payment):
@@ -108,6 +119,22 @@ def events(payment):
         for kind in ("captures", "refunds")
         for event in payment.get(kind) or []
     )
+
+
+def sync_settlements(order, payments):
+    """Validate evidence inside this order's transaction, never across the full sweep."""
+    pairs = [
+        (payment, payments.pop(payment["id"], None))
+        for collection in order.get("payment_collections") or []
+        for payment in collection.get("payments") or []
+    ]
+    for payment, source in pairs:
+        if events(source or {}) != events(payment):
+            raise ValueError("Inconsistent payment events")
+        key = "unlinked-" + payment["id"]
+        if source and lookup(key):
+            record(key, "Unlinked payment", payment["id"], "Resolved", order["id"])
+    payment_events(order)
 
 
 def reconcile(session, queue=None):
@@ -132,6 +159,7 @@ def reconcile(session, queue=None):
     returns = defaultdict(list)
     for r in pages(session, "returns", "+order_id,*items"):
         returns[r["order_id"]].append(r)
+    incomplete = False
     for row in pages(session, "orders", "id,status"):
         resp = session.get(
             API + "orders/" + row["id"],
@@ -139,27 +167,26 @@ def reconcile(session, queue=None):
             timeout=30,
             allow_redirects=False,
         )
-        resp.raise_for_status()
-        order = resp.json()["order"]
-        if order["id"] != row["id"]:
-            raise ValueError("Mismatched order response")
+        # Authentication, overload and transport problems are sweep-wide.
+        # A bad individual record must not starve unrelated later orders.
+        if resp.status_code not in (404, 410):
+            resp.raise_for_status()
+        try:
+            if resp.status_code in (404, 410):
+                raise ValueError("Missing order")
+            order = resp.json()["order"]
+            if (not isinstance(order, dict) or order.get("id") != row["id"]
+                    or not isinstance(order.get("status"), str) or not order["status"]
+                    or not isinstance(order.get("items"), list)
+                    or any(not isinstance(item, dict) for item in order["items"])):
+                raise ValueError("Incomplete order")
+        except (ValueError, KeyError, TypeError):
+            if not incomplete and queue is not None:
+                queue.delete(CACHE)
+            incomplete = True
+            record_failure("Order", row["id"], "Incomplete order response")
+            continue
         related = returns.pop(row["id"], [])
-        consistent = True
-        for collection in order.get("payment_collections") or []:
-            for payment in collection.get("payments") or []:
-                source = payments.pop(payment["id"], None)
-                if events(source or {}) != events(payment):
-                    consistent = False
-                if source:
-                    key = "unlinked-" + payment["id"]
-                    if lookup(key):
-                        record(
-                            key,
-                            "Unlinked payment",
-                            payment["id"],
-                            "Resolved",
-                            order["id"],
-                        )
         enabled = os.getenv("QTS_AUTO_POST") == "1"
         # Keep even a failed first projection out of a later automated backfill.
         key = "finance-" + order["id"]
@@ -174,15 +201,13 @@ def reconcile(session, queue=None):
             )
             # The manual-only decision must survive downstream transaction failures.
             frappe.db.commit()  # nosemgrep: frappe-manual-commit
-        settlements = process("Settlement", order, lambda: payment_events(order))
+        settlements = process("Settlement", order, lambda: sync_settlements(order, payments))
         placed = process("Order", order, lambda: sync_order(order, related))
         errors += not settlements
         errors += not process(
             "Finance",
             order,
-            lambda: reconcile_finance(
-                order, placed, settlements and consistent, enabled
-            ),
+            lambda: reconcile_finance(order, placed, settlements, enabled),
         )
         if not placed:
             errors += 1
@@ -227,6 +252,9 @@ def reconcile(session, queue=None):
                     pending[res["inventory_item_id"]][res["location_id"]] += overlap
                     units -= overlap
         frappe.db.rollback()
+    if incomplete:
+        # Missing lines cannot be used for availability or orphan classification.
+        raise ValueError("Incomplete order projection")
     for payment in payments.values():
         record(
             "unlinked-" + payment["id"],

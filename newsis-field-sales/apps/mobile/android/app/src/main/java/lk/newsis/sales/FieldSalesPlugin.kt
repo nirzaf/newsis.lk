@@ -31,6 +31,7 @@ class FieldSalesPlugin : Plugin() {
     private val isProtected get() = preferences.getBoolean("biometric",false)
     @Volatile private var unlockedSession: String? = null
     private var prompting = false
+    @Volatile private var download: Ledger.Download? = null
 
     // Restrict interactive methods, independently from native background delivery.
     private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, printerJob: Boolean = false, action: (Ledger) -> JSONObject?) {
@@ -48,11 +49,14 @@ class FieldSalesPlugin : Plugin() {
             } catch (e: ApiFailure) {
                 if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
                 else if (e.code == 409) call.reject(e.detail ?: ConflictMessage.http("", ""), "ERP_CONFLICT")
-                else call.reject("ERP request failed (HTTP ${e.code}).")
+                else if (e.retryable) call.reject("Service temporarily unavailable. Saved records will retry automatically.", "NETWORK_UNAVAILABLE")
+                else call.reject("Request rejected. Keep your records and contact your supervisor.")
+            } catch (_: UnconfirmedReceipt) {
+                call.reject("Response incomplete. Check Sync activity before retrying.", "NETWORK_UNAVAILABLE")
             } catch (_: IOException) {
                 call.reject("Connection failed. Check your network or printer and try again.", "NETWORK_UNAVAILABLE")
             } catch (_: Exception) {
-                call.reject("Operation failed. Reopen the app and review pending records before retrying.")
+                call.reject("Could not verify saved records. Keep app data and check Sync activity with support.")
             }
         }
     }
@@ -62,6 +66,7 @@ class FieldSalesPlugin : Plugin() {
         require(id.matches(Regex("[A-Za-z0-9_-]{8,100}")))
         val s = SalesApi.login(requireNotNull(call.data.getString("username")),requireNotNull(call.data.getString("password")),id)
         db.activate(s)
+        download = null
         unlockedSession = s.sid
         OutboxWorker.request(context)
         s.publicView()
@@ -134,18 +139,33 @@ class FieldSalesPlugin : Plugin() {
     @PluginMethod fun logout(call: PluginCall) = run(call,allowLocked=true) { db ->
         val session = runCatching { db.session() }.getOrNull()
         db.logout()
+        download = null
         unlockedSession = null
         if (session != null) network.execute { runCatching { SalesApi.logout(session) } }
         null
     }
 
+    private fun <T> online(db: Ledger, s: Session, request: () -> T): T {
+        if (db.paused(s,true)) throw ApiFailure(429)
+        val value = try { request() } catch (failure: ApiFailure) {
+            if (failure.denied) db.logout(s.sid)
+            else if (failure.limited) db.pause(s,true,failure.serverRetryAt)
+            throw failure
+        }
+        if (s.sid != db.session().sid) throw FieldError("Session changed. Sign in again.", "AUTH_REQUIRED")
+        return value
+    }
+
     @PluginMethod fun bootstrap(call: PluginCall) = run(call, true) { db ->
         val s = db.session()
         require(requireNotNull(call.data.getString("deviceId"))==s.device)
-        try {
+        online(db,s) {
             val data = SalesApi.bootstrap(s, route = call.getString("route"), revisions = call.getString("revisions") ?: "full")
             // Bank master edits need not create a new Field Sales policy revision.
-            JSONObject(data).optJSONObject("policy")?.let { policy ->
+            val route = JSONObject(data)
+            if (route.opt("user") != s.user || route.optString("route").isBlank() || route.optString("warehouse").isBlank())
+                throw UnconfirmedReceipt()
+            route.optJSONObject("policy")?.let { policy ->
                 if (policy.has("chequeBanks") && policy.has("version")) {
                     db.cacheBanks(s, JSONObject().put("bankRevision", policy.getLong("version"))
                         .put("banks", policy.optJSONArray("banks"))
@@ -153,29 +173,27 @@ class FieldSalesPlugin : Plugin() {
                         .put("checkoutMethods", policy.optJSONArray("checkoutMethods")))
                 }
             }
-            db.recordDownload(s)
+            // Only the later successful, validated snapshot commit advances lastSync.
+            download = Ledger.Download(s.sid, route.getString("route"), route.getString("warehouse"), System.currentTimeMillis())
             JSONObject().put("data",data)
-        } catch (e: ApiFailure) {
-            if (e.denied) db.logout(s.sid)
-            throw e
         }
     }
 
     @PluginMethod fun invoiceChanges(call: PluginCall) = run(call, true) { db ->
-        SalesApi.invoiceChanges(db.session(), requireNotNull(call.getString("route")))
+        val s = db.session()
+        online(db,s) { SalesApi.invoiceChanges(s, requireNotNull(call.getString("route"))) }
     }
 
     @PluginMethod fun registration(call: PluginCall) = run(call, true) { db ->
         val s = db.session()
-        SalesApi.registration(s).also { access ->
-            access.optJSONObject("bankDirectory")?.let { db.cacheBanks(s, it) }
-        }
+        if (db.paused(s)) throw ApiFailure(429)
+        OutboxWorker.registration(db,s)
     }
 
     @PluginMethod fun restorePending(call: PluginCall) = run(call, true) { db ->
         val s = db.session()
         val id = requireNotNull(call.getString("eventId"))
-        db.restore(s, call.data.getLong("version"), id, SalesApi.restore(s, id))
+        db.restore(s,call.data.getLong("version"),id,online(db,s) { SalesApi.restore(s,id) })
         null
     }
 
@@ -185,9 +203,10 @@ class FieldSalesPlugin : Plugin() {
     }
 
     @PluginMethod fun commit(call: PluginCall) = run(call) { db ->
-        val version = db.commit(call.data.getLong("version"),requireNotNull(call.data.getString("state")),call.data.getJSONArray("events"))
+        val version = db.commit(call.data.getLong("version"),requireNotNull(call.data.getString("state")),
+            call.data.getJSONArray("events"),download)
         // A scheduler failure after commit must not tell the UI that the sale failed.
-        runCatching { OutboxWorker.request(context) }
+        OutboxWorker.request(context)
         JSONObject().put("version",version)
     }
 
@@ -203,7 +222,7 @@ class FieldSalesPlugin : Plugin() {
         val id = requireNotNull(call.getString("id"))
         val queue = saved.getJSONArray("queue")
         val synced = (0 until queue.length()).map { queue.getJSONObject(it) }
-            .single { it.getString("id") == id && it.getString("status") == "Synced" }
+            .single { it.getString("id") == id && it.getString("status") == "Synced" && validReference(it.opt("reference")) }
         val events = state.getJSONArray("events")
         val payment = (0 until events.length()).map { events.getJSONObject(it) }
             .single { it.getString("id") == id && it.getString("type") == "payment" }.getJSONObject("payload")

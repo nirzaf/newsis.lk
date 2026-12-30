@@ -78,6 +78,10 @@ export function distributePayment(p: Payloads['payment'], customer: Customer) {
         if (!amount || !line.amount) continue
         const part = Math.min(line.amount, amount)
         if (line.method === 'Cash') {
+          // A stale or damaged snapshot must not turn an allocation into
+          // negative receivables and unintentionally release offline credit.
+          if (!Number.isSafeInteger(customer.outstanding) || part > customer.outstanding)
+            throw new Error('Customer balance changed. Sync and check the invoice before collecting.')
           invoice.paid += part
           if (invoice.outstanding != null) invoice.outstanding -= part
           customer.outstanding -= part

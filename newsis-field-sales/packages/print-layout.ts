@@ -1,5 +1,6 @@
+import { validAllocations } from './invoice-holds'
 import { BarcodeFormat, QRCodeWriter } from '@zxing/library'
-import { projectedInvoices } from './confirmation'
+import { confirmedReference, projectedInvoices } from './confirmation'
 import { calculate, lineKey, requireRule } from './engine'
 import { production } from './environment'
 import type { Snapshot } from './store'
@@ -61,7 +62,12 @@ function record({ state, queue }: Snapshot, id: string) {
   const code = event.payload.customerId
   const customer = state.customers.find((c) => c.id === code)
   requireRule(customer, 'Document is outside the assigned route')
-  const official = queue.find((q) => q.id === id && q.status === 'Synced')?.reference
+  requireRule(!state.cancelledSales?.includes(id) && !state.policy?.returnStock?.cancelledSales?.includes(id),
+    'This invoice was cancelled. Check the customer history.')
+  const row = queue.find(q => q.id === id)
+  requireRule(row?.issue !== 'damaged' && (event.type !== 'payment' || validAllocations(event.payload)),
+    'Keep this record. Contact support before printing.')
+  const official = confirmedReference(row)
   const pending = projectedInvoices(state, queue)
   const projected = !official || pending.has(id) || pending.has(official)
   const local = event.type === 'sale' ? event.payload.reference : id
@@ -417,7 +423,7 @@ export function preOrderReceipt({ state, queue }: Snapshot, id: string, copy: bo
   const row = queue.find((q) => q.id === id)
   const decision = customer.saleReviews?.find((entry) => entry.id === id)
   const status = decision?.status || state.report?.orders?.[id]
-  const reference = decision?.reference || (row?.status === 'Synced' && row.reference)
+  const reference = decision?.reference || confirmedReference(row)
   const sync = row?.status ?? (status ? 'Synced' : 'Saved locally')
   const columns = width === 58 ? 30 : 42
   const rule = '-'.repeat(columns)

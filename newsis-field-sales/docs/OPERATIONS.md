@@ -117,6 +117,12 @@ See [transaction settings, compatibility and recovery](TRANSACTIONS.md) and the 
 - From Live 2.7.3 and on the web, a failed invoice stays on the device. Independent transactions in the same shift continue to upload. The same stop, linked payments, returns, cancellation requests and shift closing wait. You can still close locally. A new shift cannot post ahead of the previous one.
 - Correct the cause in ERPNext, then review the exact **Sync conflict** in **Approval centre**. After approval the online app retries the original transaction on the next check (every 15 seconds while open, on return or reconnect, or on the next scheduled Android worker run). ERPNext checks stock, valuation and permissions again. A new conflict needs a new review. Rejected records stay saved. **Sync & retry** checks immediately and cannot override a review. Never enter a second copy.
 
+## Field Sales 2.8.0
+
+Install the signed Live update over the existing app. Keep the same account and device. Do not uninstall or clear storage. The first launch upgrades the encrypted queue in place. After upgrading, check **Sync activity** for pending transactions, reviews, the last attempt and the next scheduled retry.
+
+Leave a saved transaction on the device if its confirmation is missing. The app retries its original ID and checks for an existing ERPNext receipt. Independent visits can sync while linked work waits for its prerequisite. After a supervisor approves the current conflict, the original transaction retries automatically and ERPNext rechecks its terms. See the [recovery guide](../SYNC_RECOVERY_GUIDE.md) for storage problems, interruptions and device replacement.
+
 ## Field Sales 2.7.4
 
 Keep the app open and online. It checks for ERPNext invoice cancellations on reconnect, on return to the app and during regular sync (normally every 15 seconds). The check also runs before an online collection. Cancelled bills leave Collections and customer balances even when a draft or a vehicle stock discrepancy prevents a route refresh. Review stock warnings separately.

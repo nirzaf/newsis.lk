@@ -1,3 +1,4 @@
+import { validReference } from './confirmation'
 import { production } from './environment'
 const deviceKey = production ? 'newsis-live-device' : 'newsis-device'
 import type { Bootstrap, FieldEvent } from './contracts'
@@ -7,6 +8,8 @@ export class ApiError extends Error {
   constructor(
     public code: number,
     message: string,
+    public retryAt?: number,
+    public needsReview = false,
   ) {
     super(message)
   }
@@ -24,6 +27,42 @@ export type Session = NativeSession & {
   demo?: boolean
 }
 const base = '/api/method/'
+
+function retryAfter(res: Response) {
+  const value = res.headers.get('Retry-After')?.trim()
+  if (!value) return
+  const now = Date.now()
+  if (/^\d+$/.test(value)) {
+    const deadline = now + Number(value) * 1000
+    if (Number.isSafeInteger(deadline) && deadline <= 8640000000000000) return deadline
+    return
+  }
+  const sourceTime = Date.parse(res.headers.get('Date') ?? '')
+  const delay = Date.parse(value) - (Number.isFinite(sourceTime) ? sourceTime : now)
+  if (delay > 0 && now + delay <= 8640000000000000) return now + delay
+}
+
+function incomplete() {
+  return new ApiError(502, 'The server did not confirm the request. Please try again later.')
+}
+
+function conflictReason(raw: unknown) {
+  const reason = typeof raw === 'string' ? raw.split(' Review the ')[0].trim() : ''
+  if (reason.startsWith('Missing vehicle valuation for ')) return 'Ask Accounts to check the vehicle item cost.'
+  switch (reason) {
+    case 'Stock changed.':
+    case 'Replenish vehicle stock before retrying.':
+    case 'Return exceeds remaining quantity':
+    case 'Pricing changed or requires review':
+    case 'Invoice balance changed or a payment is pending finance review':
+    case 'Invoice balance changed or pending finance review':
+    case 'ERP invoice differs from submitted pricing':
+    case 'Credit sales are disabled. Cover the full invoice amount.':
+      return reason.endsWith('.') ? reason : reason + '.'
+    default:
+      return 'ERPNext flagged this record for supervisor review.'
+  }
+}
 async function request<T>(path: string, post?: object, csrf?: string): Promise<T> {
   const res = await fetch(base + path, {
     method: post ? 'POST' : 'GET',
@@ -44,7 +83,12 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
     if (res.status === 403) throw new ApiError(403, 'Sign-in denied. Check your account with your manager.')
     if (res.status >= 500) throw new ApiError(res.status, 'Sign-in service unavailable. Try again later.')
   }
-  if (!res.ok)
+  if (!res.ok) {
+    // Frappe may report a stale CSRF token as a validation error.
+    if (csrf && [400, 417].includes(res.status)) {
+      const body = await res.json().catch(() => null)
+      if (body?.exc_type === 'CSRFTokenError') throw new ApiError(401, 'Sign in again to resume sync.')
+    }
     throw new ApiError(
       res.status,
       res.status === 401
@@ -58,9 +102,13 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
               : res.status >= 500
                 ? 'Service unavailable. Changes are queued.'
                 : 'Request rejected. Review the record before retrying.',
+      retryAfter(res),
+      res.status === 409,
     )
-  const response = await res.json()
-  if (!('message' in response)) throw new Error('Missing server response')
+  }
+  const response = await res.json().catch(() => null)
+  if (!response || typeof response !== 'object' || !('message' in response) || response.exc || response.exc_type || response.error || response.exception)
+    throw incomplete()
   return response.message as T
 }
 export function rpc<T>(name: string, s: Session, body?: object) {
@@ -177,20 +225,23 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
   return merged
 }
 export async function push(s: Session, event: FieldEvent) {
-  const result = await rpc<{ reference: string; conflict?: string; state?: string; reason?: string }>(
+  const result = await rpc<{ eventId?: string; reference: string; conflict?: string; state?: string; reason?: string }>(
     'push',
     s,
     { event },
   )
-  if (result.conflict)
+  if (!result || typeof result !== 'object' || (result.eventId !== undefined && result.eventId !== event.id))
+    throw incomplete()
+  if (typeof result.conflict === 'string' && result.conflict.trim() &&
+      (result.state === 'Pending' || result.state === 'Rejected') && !result.reference)
     throw new ApiError(
       409,
       result.state === 'Rejected'
         ? 'Supervisor rejected this record. Contact support with the original transaction.'
-        : [result.reason, 'Sync retries automatically when online after supervisor approval. Do not re-enter the record.']
-            .filter(Boolean)
-            .join(' '),
+        : conflictReason(result.reason) + ' Sync retries automatically when online after supervisor approval. Do not re-enter the record.',
     )
+  if (['conflict','error','exception','exc','exc_type'].some(key => key in result) || (result.state !== undefined && result.state !== 'Synced') ||
+      !validReference(result.reference)) throw incomplete()
   return result
 }
 export function sample(withHistory = false): Bootstrap {
