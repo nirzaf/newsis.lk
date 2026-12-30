@@ -1,5 +1,19 @@
 # Configuration
 
+The relay uses a fixed address of `172.30.109.2`. Keep the dynamic pool on
+`newsis-signals` at `172.30.109.128/25` within the /24 subnet so producers
+can start first without claiming the relay address. The relay uses
+`unless-stopped` for automatic recovery after Docker restarts and an init
+process to forward termination signals. A deliberate stop persists across boots.
+
+Existing networks require a one-time migration. Record each producer's
+monitoring aliases and confirm it has a separate application network. Detach
+only the monitoring connections, stop the relay, and recreate the isolated
+signals network through Compose with the updated IP range. Reconnect each
+producer using its original aliases. Verify the pool and membership with
+`docker network inspect newsis-signals`, then confirm fresh `last_sync`
+readings and two healthy evaluations in Loglane.
+
 The files under ops/observability are additional operator-controlled Compose files. Keep them separate from the automated base release. Use a separate deployment network, relay, workspace and credentials per stage. The example uses 172.30.109.0/24 for one environment on one host. Check route conflicts and change all matching addresses before co-location.
 
 Create /etc/newsis-observability/control and a root-only relay.env from relay.env.example. Fill service.version with the deployment tag and git.commit.sha with the exact revision. Set NEWSIS_ENV to development, staging, training or production and use the corresponding newsis-ENV dataset. Set NEWSIS_TELEMETRY=1 only after review. Use OTEL_EXPORTER_OTLP_HEADERS with the write-only x-loglane-token and x-loglane-dataset pair. OTEL_EXPORTER_OTLP_ENDPOINT must equal https://otel.newsis.lk with protocol http/protobuf. The relay generates service.name per producer, overriding any generic OTEL_SERVICE_NAME.

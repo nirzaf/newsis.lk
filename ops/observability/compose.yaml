@@ -2,7 +2,8 @@ name: newsis-observability
 services:
   relay:
     build: .
-    restart: on-failure:3
+    init: true
+    restart: unless-stopped
     env_file: ${NEWSIS_RELAY_ENV:-/etc/newsis-observability/relay.env}
     read_only: true
     cap_drop: [ALL]
@@ -22,3 +23,5 @@ networks:
     ipam:
       config:
         - subnet: 172.30.109.0/24
+          # Keep the relay's fixed .2 out of the dynamic pool, even during boot.
+          ip_range: 172.30.109.128/25
