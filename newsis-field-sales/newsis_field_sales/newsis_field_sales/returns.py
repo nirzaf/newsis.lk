@@ -5,6 +5,7 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 import frappe
+from . import item_codes
 from frappe.utils import get_system_timezone, today
 
 from . import approvals, catalog, stock
@@ -291,8 +292,9 @@ def vehicle_movements(ctx):
     # A single approved voucher can restore several distinct paid or free lines.
     posted = {}
     replacements = {}
+    codes = item_codes.aliases((note.item_code for note in notes), reverse=True)
     for note in notes:
-        data = json.loads(note.data)
+        data = item_codes.normalize(json.loads(note.data), codes)
         part = next((i for i in _items(data) if i["sku"] == note.item_code
                      and i["freeIssue"] == bool(note.is_free_item)), None)
         if (
@@ -644,7 +646,7 @@ def request(ctx, p, record):
     data["warehouse"] = _warehouse(ctx.settings, ctx.warehouse, "Damaged" if data.get("inspectionOnly") else condition)
     if "warehouse" in p:
         require(p["warehouse"] == data["warehouse"], "Check the authorized return warehouse")
-    held = [json.loads(raw) for _, raw in _pending([customer], lock=True)]
+    held = [item_codes.normalize(json.loads(raw)) for _, raw in _pending([customer], lock=True)]
     _reserve(ctx, doc, data, held)
     seen = {(data["sku"], free)}
     for part in extra:
@@ -954,7 +956,7 @@ def _approved_item(row, tx, settings, original, data):
 
 def decide(row, approved, reason):
     """The approval router owns role checks, segregation of duties and the decision lock."""
-    data = json.loads(row.data)
+    data = item_codes.normalize(json.loads(row.data))
     tx = frappe.get_doc("Mobile Sync Transaction", row.subject, for_update=True)
     if row.kind == "return_disbursement":
         return _disburse(row, tx, approved, reason)
@@ -969,7 +971,8 @@ def decide(row, approved, reason):
         "Invalid or previously processed return",
     )
     details = json.loads(tx.details)
-    require(details.get("inspection") == "Pending" and all(details.get(k) == v for k, v in data.items()))
+    prior = item_codes.normalize(details)
+    require(prior.get("inspection") == "Pending" and all(prior.get(k) == v for k, v in data.items()))
     if not approved:
         tx.details = frappe.as_json({**details, "inspection": "Rejected", "rejection": reason})
         tx.save(ignore_permissions=True)

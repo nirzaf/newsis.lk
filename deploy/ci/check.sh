@@ -5,6 +5,8 @@ node --check deploy/ci/centre-schema.cjs
 shellcheck deploy/ci/*.sh
 python3 -m compileall -q qts-sync newsis_sidebar apps/mail deploy/ci
 python3 -B -m unittest discover -s deploy/ci -v
+python3 -B -m unittest newsis_sidebar/tests/test_product_skus.py
+PYTHONPATH=newsis-field-sales/newsis_field_sales python3 -B -m unittest discover -s newsis-field-sales/newsis_field_sales/newsis_field_sales/tests -p test_item_codes.py
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_pack_units.py
 python3 -B -m unittest discover -s newsis_sidebar/tests -p test_stock_approval.py
 node --check newsis_sidebar/newsis_sidebar/public/js/stock-approval.js

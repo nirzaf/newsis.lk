@@ -9,6 +9,8 @@ from decimal import Decimal
 import frappe
 from frappe.utils import today
 
+from .raw_material import validate_new_sku
+
 
 def authorize():
     if frappe.session.user == "Guest" or not set(frappe.get_roles()).intersection(
@@ -97,8 +99,7 @@ def validate_rows(rows, options, existing):
         if sku in existing:
             require(existing[sku][0].attributes[0].attribute_value == size, "Existing sizes cannot be reassigned.")
         else:
-            require(re.fullmatch(r"[NT][0-9]{3}", sku) and not frappe.db.exists("Item", sku),
-                    "Choose an unused N or T code with three digits.")
+            validate_new_sku(sku)
         amount = text(row.get("price"), 20)
         require(re.fullmatch(r"[0-9]{1,9}(?:[.][0-9]{1,2})?", amount) and Decimal(amount) > 0,
                 "Enter a positive RETAIL price with at most two decimal places.")

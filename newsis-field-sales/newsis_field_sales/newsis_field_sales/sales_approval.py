@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 
 import frappe
+from . import item_codes
 
 from . import approvals
 from .access import (
@@ -104,7 +105,7 @@ def _claim(ctx, p, customer, record, kind):
         "Request approval for this customer",
     )
     grant = frappe.get_doc(TX, key, for_update=True)
-    details = json.loads(grant.details)
+    details = item_codes.normalize(json.loads(grant.details))
     consistent(
         grant.agent == ctx.user
         and grant.state == "Synced"

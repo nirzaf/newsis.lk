@@ -5,6 +5,7 @@ import hashlib
 import json
 
 import frappe
+from .. import item_codes
 from frappe.sessions import get_csrf_token
 
 from ..access import (
@@ -195,6 +196,7 @@ def bootstrap(
         if movements is not None:
             result["policy"]["returnStock"] = movements
         result["report"] = reporting.download(ctx, result)
+    item_codes.bootstrap(ctx, result)
     if revisions:
         require(pricingVersion == "2" and len(revisions) <= 194)
         previous = revisions.split(".")
@@ -252,7 +254,9 @@ def _apply_event(ctx, event, key, session_id, kind):
     digest = event_digest(event)
     # Replay legacy receipts before enforcing new evidence requirements. An unsent
     # legacy transaction stays in the queue for review, never invent a GPS fix.
-    payload = event["payload"]
+    # Keep the original check-in count as opening evidence. The check-in
+    # handler resolves it against live stock inside the warehouse lock.
+    payload = event["payload"] if kind == "checkin" else item_codes.normalize(event["payload"])
     if kind in ("checkin", "checkout"):
         consistent(payload.get("photo"), "Attendance requires a selfie")
     point = None

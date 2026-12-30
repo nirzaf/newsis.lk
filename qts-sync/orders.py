@@ -21,11 +21,13 @@ except ImportError:  # Older ERP worker images
 from newsis_sidebar.commerce import (
     WAREHOUSE,
     WEB_PARTY,
+    item_code_aliases,
     money,
     payment_events,
     reconcile_finance,
     lookup,
     record,
+    remap_counts,
     sync_order,
     qty,
 )
@@ -279,11 +281,12 @@ def reconcile(session, queue=None):
         frappe.db.commit()  # nosemgrep: frappe-manual-commit
     if returns:
         raise ValueError("Unlinked returns")
+    aliases = item_code_aliases(blocked.union(returned))
     print("Reconciled", orders, "orders,", errors, "exceptions", flush=True)
     return dict(
         pending=pending,
-        returned=returned,
-        blocked=sorted(blocked),
+        returned=remap_counts(returned, aliases),
+        blocked=sorted({aliases.get(code, code) for code in blocked}),
         errors=errors,
         orders=orders,
     )

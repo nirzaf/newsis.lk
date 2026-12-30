@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import frappe
 import redis
-from newsis_sidebar.commerce import WAREHOUSE, qty
+from newsis_sidebar.commerce import WAREHOUSE, item_code_aliases, qty, remap_counts
 try:
     from newsis_sidebar.observability import begin, emit
 except ImportError:
@@ -44,7 +44,7 @@ def reserve(queue, request, release=False):
         needed = Counter()
         for line in request["lines"]:
             sku, count = line["sku"], qty(line["quantity"])
-            if not sku or not count or sku in projection["blocked"]:
+            if not isinstance(sku, str) or not sku or not count:
                 return 409
             needed[sku] += count
         if not needed:
@@ -54,6 +54,15 @@ def reserve(queue, request, release=False):
             value = queue.get(other)
             if value and other.decode() != key:
                 held.update(json.loads(value)["lines"])
+        # A reservation and the projection can both predate the Item rename.
+        aliases = item_code_aliases(
+            set(needed).union(held, projection["blocked"], projection["returned"])
+        )
+        needed = remap_counts(needed, aliases)
+        if any(aliases.get(code, code) in needed for code in projection["blocked"]):
+            return 409
+        held = remap_counts(held, aliases)
+        returned = remap_counts(projection["returned"], aliases)
         for sku in sorted(needed):
             item = frappe.db.get_value(
                 "Item",
@@ -83,7 +92,7 @@ def reserve(queue, request, release=False):
             if not row:
                 return 409
             # ERP commitments already include converted sales orders.
-            demand = max(0, row.reserved_qty - projection["returned"].get(sku, 0))
+            demand = max(0, row.reserved_qty - returned[sku])
             demand += sum(
                 max(0, row[k] or 0)
                 for k in (

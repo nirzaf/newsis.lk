@@ -4,6 +4,7 @@ from collections import Counter
 from decimal import Decimal
 import hashlib
 import json
+import re
 
 import frappe
 from frappe.utils import today
@@ -220,6 +221,36 @@ def qty(x):
     return int(n)
 
 
+def item_code_aliases(codes):
+    """Resolve historical Medusa SKUs only after the ERP Item rename."""
+    candidates = {
+        code: code[0] + "0" + code[1:]
+        for code in codes
+        if isinstance(code, str) and re.fullmatch(r"[NT][0-9]{3}", code)
+    }
+    if not candidates:
+        return {}
+    # Include disabled items too. An existing old name must never be redirected.
+    names = set(
+        frappe.get_all(
+            "Item",
+            filters={"name": ["in", [*candidates, *candidates.values()]]},
+            pluck="name",
+        )
+    )
+    return {
+        old: new for old, new in candidates.items() if old not in names and new in names
+    }
+
+
+def remap_counts(counts, aliases):
+    """Combine old and current keys without discarding either quantity."""
+    result = Counter()
+    for code, count in counts.items():
+        result[aliases.get(code, code)] += count
+    return result
+
+
 def payment_events(o):
     for collection in o.get("payment_collections") or []:
         for p in collection.get("payments") or []:
@@ -274,7 +305,7 @@ def payment_events(o):
             )
 
 
-def new_sale(o, buyer):
+def new_sale(o, buyer, aliases=None):
     check_buyer(buyer)
     company = frappe.db.get_value("Company", {"abbr": "NCH"}, "name")
     original = o.get("summary", {}).get("original_order_total", o["total"])
@@ -298,9 +329,11 @@ def new_sale(o, buyer):
         raise ValueError("Existing unlinked order")
     if money(o.get("tax_total", 0)) or o.get("credit_lines"):
         raise ValueError("Tax or credit allocation requires review")
+    if aliases is None:
+        aliases = item_code_aliases(x["variant_sku"] for x in o["items"])
     for x in o["items"]:
         count = qty(x["quantity"])
-        sku = x["variant_sku"]
+        sku = aliases.get(x["variant_sku"], x["variant_sku"])
         if (
             not count
             or not sku
@@ -402,8 +435,9 @@ def sync_order(o, returns):
     address = o.get("shipping_address") or {}
     if address.get("country_code") not in (None, "lk"):
         raise ValueError("Destination requires review")
+    aliases = item_code_aliases(x["variant_sku"] for x in o["items"])
     if not prior:
-        so = new_sale(o, website_party())
+        so = new_sale(o, website_party(), aliases)
     if not so or so.docstatus != 1:
         raise ValueError("Order state conflict")
     items = {x["id"]: x for x in o["items"]}
@@ -415,9 +449,12 @@ def sync_order(o, returns):
         else dict(zip(items, [i.name for i in so.items]))
     )
     index = {row.name: row for row in so.items}
+    if mapping.keys() != items.keys() or set(mapping.values()) != index.keys():
+        raise ValueError("Order line mapping changed")
     for line, x in items.items():
         row = index[mapping[line]]
-        if row.item_code != x["variant_sku"] or qty(row.qty) != qty(x["quantity"]):
+        sku = aliases.get(x["variant_sku"], x["variant_sku"])
+        if row.item_code != sku or qty(row.qty) != qty(x["quantity"]):
             raise ValueError("Order amendment requires review")
     if not returns and money(o["total"]) != money(so.grand_total):
         raise ValueError("Order value change requires review")

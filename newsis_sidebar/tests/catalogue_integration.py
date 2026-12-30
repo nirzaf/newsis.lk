@@ -52,7 +52,7 @@ try:
     picture.seek(0)
     photo = base64.b64encode(picture.getvalue()).decode()
     frappe.local.request = EnvironBuilder(method="POST", data={"photo": FileStorage(stream=picture, filename="test.png")}).get_request()
-    row = dict(sku="N999", size=size, price="12.50")
+    row = dict(sku="N0999", size=size, price="12.50")
     data = dict(title="Fixture", group=group, handle="fixture", description="Sample", variants=[row])
     for bad in ("0", "-1", "12.345", "NaN"):
         rejected(lambda: save_product(json.dumps(dict(data, variants=[dict(row, price=bad)]))))
@@ -79,7 +79,7 @@ try:
     assert frappe.db.count("Item Price") == 1 and not frappe.db.count("Stock Ledger Entry")
     print("ERPNext creation, edit, ERP refresh, permissions, duplicate and stale protection passed")
     job = dict(actor="user_fixture", requestId="demo", fingerprint="1" * 64,
-               product=dict(data, title="Background", handle="background", variants=[dict(row, sku="T998")]),
+               product=dict(data, title="Background", handle="background", variants=[dict(row, sku="T0998")]),
                photo=photo)
     created = process_job("a" * 64, job)
     assert created == process_job("a" * 64, job)
