@@ -146,7 +146,9 @@ function ProductForm({ choices, disabled, saving, submit }: {
       {product.variants.map((row, i) => {
         const fixed = !!id && i < (choices.product?.variants.length ?? 0)
         return <div key={i} className="flex flex-wrap items-end gap-3">
-          <Label>SKU<Input required disabled={fixed} pattern="[NT][0-9]{3}" placeholder="N123" value={row.sku} onChange={e => update(i, { sku: e.target.value.toUpperCase() })} /></Label>
+          <Label>SKU<Input required disabled={fixed} pattern="[NT](?!0000)[0-9]{4}"
+            placeholder="N0028" title={fixed ? undefined : "Use N or T followed by 0001–9999, e.g. N0028 or T0011."}
+            value={row.sku} onChange={e => update(i, { sku: e.target.value.toUpperCase() })} /></Label>
           <Label>Size<select required className={selectStyle} disabled={fixed} value={row.size} onChange={e => update(i, { size: e.target.value })}>
             <option value="">Select size</option>{choices.sizes.map(s => <option key={s}>{s}</option>)}
           </select></Label>

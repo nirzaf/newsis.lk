@@ -41,7 +41,11 @@ def checkin(ctx, p, record):
     record_attendance(ctx, p, record)
     frappe.get_doc("Warehouse", ctx.warehouse, for_update=True)
     opening = inventory(ctx.warehouse, True, physical=True)
-    counts = p.get("stock")
+    from . import item_codes
+
+    raw = p.get("stock")
+    mapping = item_codes.aliases(raw) if isinstance(raw, dict) else {}
+    counts = item_codes.keyed(raw, mapping)
     require(
         isinstance(counts, dict)
         and all(integer(q) >= 0 for q in counts.values())
@@ -65,7 +69,9 @@ def checkin(ctx, p, record):
         state="Open",
         active_vehicle=ctx.warehouse,
         active_agent=ctx.user,
-        opening=frappe.as_json(opening),
+        # An offline check-in can reach ERP after a rename. Keep the device's
+        # original codes for this shift, without changing any physical quantities.
+        opening=frappe.as_json(item_codes.keyed(opening, {v: k for k, v in mapping.items()})),
         hr_employee=frappe.db.get_value("Route Assignment", ctx.user, "employee"),
         hr_sync="Pending",
     )

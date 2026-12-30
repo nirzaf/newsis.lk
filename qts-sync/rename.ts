@@ -5,11 +5,14 @@ import pg from 'pg'
 
 const mode = process.argv[3] ?? 'check'
 if (!['check','apply','reverse'].includes(mode)) throw Error('Expected check, apply or reverse')
-const rows = JSON.parse(readFileSync(process.argv[2], 'utf8'))
-  .filter(r => r.action === 'rename' && r.commerce === true)
+const plan = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+const widen = plan.length === 102 && plan.every(r => r.action === 'rename' &&
+  /^[NT][0-9]{3}$/.test(r.old) && !r.old.endsWith('000') &&
+  r.code === r.old[0] + '0' + r.old.slice(1))
+const rows = plan.filter(r => r.action === 'rename' && r.commerce === true)
 if (rows.length !== 27 || new Set(rows.map(r => r.code)).size !== rows.length ||
     new Set(rows.map(r => r.old)).size !== rows.length ||
-    rows.some(r => !/^N[0-9]{3}$/.test(r.code) || !/^NEWSIS-[A-Z0-9-]+$/.test(r.old))) {
+    !widen && rows.some(r => !/^N[0-9]{3}$/.test(r.code) || !/^NEWSIS-[A-Z0-9-]+$/.test(r.old))) {
   throw Error('Unexpected variant plan')
 }
 

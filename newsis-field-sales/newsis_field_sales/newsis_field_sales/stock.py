@@ -3,6 +3,7 @@
 import hashlib
 import json
 import frappe
+from . import item_codes
 
 from .access import (
     check_vehicle,
@@ -144,6 +145,7 @@ def transfer(officer, key, vehicle, direction, quantities):
     require(direction in ("Load", "Unload") and 0 < len(quantities) <= 200)
     counts = {text(sku): integer(qty, 1, 100000) for sku, qty in quantities.items()}
     require(len(counts) == len(quantities))
+    counts = item_codes.keyed(counts)
     check_vehicle(settings, vehicle)
     # Use current reads even if configuration established an earlier snapshot.
     if frappe.db.get_value("Vehicle Loading Sheet", key, for_update=True):
@@ -241,10 +243,10 @@ def correct(manager, session, reason):
         ),
         "A newer session requires review",
     )
-    variance = json.loads(row.variance)
+    variance = item_codes.keyed(json.loads(row.variance))
     stock = inventory(day.warehouse, True, physical=True)
     require(
-        variance and stock == json.loads(row.expected_stock), "Recount vehicle stock"
+        variance and stock == item_codes.keyed(json.loads(row.expected_stock)), "Recount vehicle stock"
     )
     available = inventory(day.warehouse, True)
     lines = []
@@ -341,7 +343,7 @@ def request_transfer(
 def decide(row, approved, reason):
     if not approved:
         return ""
-    data = json.loads(row.data)
+    data = item_codes.normalize(json.loads(row.data))
     if row.kind == "vehicle_load":
         return _load(configuration(), row.requester, row.name, data, post=True)
     if row.kind == "stock_discrepancy":

@@ -11,6 +11,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import frappe
+from . import item_codes
 from frappe.utils import getdate, today
 from .access import cents, require
 from .customer_scope import field_only
@@ -735,7 +736,7 @@ def load_depot(ctx, products):
         filters=dict(kind="vehicle_load", requester=ctx.user, state="Pending", subject=ctx.warehouse),
         pluck="data",
     ):
-        data = json.loads(raw)
+        data = item_codes.normalize(json.loads(raw))
         if data["source"] == source:
             for line in data["lines"]:
                 sku = line["sku"]

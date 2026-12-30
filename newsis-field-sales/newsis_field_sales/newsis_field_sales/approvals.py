@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 import frappe
+from . import item_codes
 
 from .access import authorized, configuration, insert, require, text
 from .customer_scope import website_customers
@@ -58,7 +59,7 @@ def request(kind, subject, reason, data, *, key=None):
     subject = text(subject)
     reason = text(reason, 1000)
     # Compare canonical JSON: Python treats True and 1 as equal.
-    encoded = frappe.as_json(data)
+    encoded = frappe.as_json(item_codes.normalize(data))
     if frappe.db.get_value(DT, key, for_update=True):
         prev = frappe.get_doc(DT, key, for_update=True)
         require(
@@ -67,7 +68,7 @@ def request(kind, subject, reason, data, *, key=None):
                 prev.kind,
                 prev.subject,
                 prev.reason,
-                frappe.as_json(json.loads(prev.data)),
+                frappe.as_json(item_codes.normalize(json.loads(prev.data))),
             )
             == (user, kind, subject, reason, encoded),
             "Approval reference already in use",

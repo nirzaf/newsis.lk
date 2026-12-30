@@ -37,7 +37,7 @@ successful bridge run. Never log job payloads, image data or credentials.
 
 ## Product codes
 
-Use `N` and three digits for a NEWSIS SKU and `T` and three digits for a Trade SKU. Keep the original workbook number, including leading zeroes. The NEWSIS workbook reserves N001–N060. The 19 other existing variants use N061–N079 in order of their previous SKU. The Trade workbook reserves T001–T072. Held and duplicate rows keep their numbers unused. Parent template IDs and public handles stay unchanged.
+Use `N` and four digits for a NEWSIS SKU and `T` and four digits for a Trade SKU. For example, N028 becomes N0028 and T011 becomes T0011. Reserve 0000. Keep the original workbook number, including leading zeroes. The NEWSIS workbook reserves N001–N060. The 19 other existing variants use N061–N079 in order of their previous SKU. The Trade workbook reserves T001–T072. Held and duplicate rows keep their numbers unused. Parent template IDs and public handles stay unchanged.
 
 The reviewed workbook import is in [catalog_plan.py](../deploy/erpnext/catalog_plan.py). Run `python3 -B deploy/erpnext/test_catalog_plan.py WORKBOOK_FOLDER` to check the original inputs. The planner's `--existing` mode produces a rename-only plan for the long codes. The default plan is for the earlier bootstrap catalogue.
 
@@ -102,3 +102,9 @@ docker compose exec -T bridge node --input-type=module -e "import {Queue} from '
 If a discrepancy is detected, pause with `docker compose stop bridge`. Review the last report, correct the ERPNext record, then use `docker compose start bridge`. To deploy source changes use `docker compose up -d --build bridge`. Keep the existing .env, secrets directory, external networks, named volumes and nginx ownership rule. The internal QTS API secret has admin privileges. The ERPNext account has read-only catalog permissions. Keep both credentials on the VPS. The images.json mapping reuses the original byte-verified QTS URLs. For replacements, upload a new public ERPNext file with a new URL.
 
 The first-import report is a baseline and expects 27 variants and zero stock. test-isolated.mjs is for the disposable test network only, never the live network. The backup directory contains the pre-sync database snapshot and original proxy configuration. Restoring a database can discard subsequent business changes, so restore only under a separate approved recovery plan.
+
+### Four-digit conversion
+
+Deploy compatibility before the operator cutover. Run `renumber.py SITE plan PLAN` from the bench, preserve the resulting code-only file privately, then run `renumber.py SITE check PLAN` and `node --import tsx rename.ts PLAN check` in their respective environments. Only the reviewed 60 N and 42 T stock items, including 27 website variants, are eligible. Never run the historical workbook import as a conversion.
+
+Pause writes, checkout and both synchronisation workers. Verify no holds or jobs in flight and back up ERPNext, Medusa and the bridge. Apply the ERP plan with `renumber.py SITE apply PLAN` before the bridge with `node --import tsx rename.ts PLAN apply`. Recheck both for zero pending, identical variant and inventory links, stock, order and price values. Restart orders before the bridge. Verify a clean reconciliation before reopening. On failure keep writes paused, inspect progress, then complete the same plan or use reverse in both tools before reopening. Never merge items or change past order payloads. A device with legacy opening counts retains its old view through shift closure. New downloads outside that shift use the new IDs.

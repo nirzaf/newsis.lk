@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 import frappe
+from . import item_codes
 
 from .access import authorized, configuration, insert, integer, require, text
 from .install import MANAGER
@@ -156,6 +157,15 @@ def effective(row):
     result = {**DEFAULTS, **(original if isinstance(original, dict) else {})}
     if row:
         result.update(json.loads(row.policy_values))
+    for field in ("discountLimits", "freeLimits"):
+        result[field] = item_codes.keyed(result[field])
+    targets = result.get("monthlyTargets", [])
+    mapping = item_codes.aliases(t.get("product") for t in targets)
+    if mapping:
+        result["monthlyTargets"] = [
+            {**t, "product": mapping[t["product"]]} if t.get("product") in mapping else t
+            for t in targets
+        ]
     result["version"] = row.revision if row else 0
     result["checkoutMethods"] = [
         m for m in ("Bank", "Cheque") if m in (result.get("checkoutMethods") or [])
