@@ -1,0 +1,56 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Transfer Item",
+ "module": "Field Sales",
+ "istable": 1,
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Bottle Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sent_qty",
+   "label": "Sent",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "received_qty",
+   "label": "Received",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "accepted_qty",
+   "label": "Accepted",
+   "fieldtype": "Int"
+  },
+  {
+   "fieldname": "shortage_qty",
+   "label": "Shortage",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "excess_qty",
+   "label": "Excess",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  }
+ ],
+ "field_order": [
+  "item_code",
+  "sent_qty",
+  "received_qty",
+  "accepted_qty",
+  "shortage_qty",
+  "excess_qty"
+ ],
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000"
+}

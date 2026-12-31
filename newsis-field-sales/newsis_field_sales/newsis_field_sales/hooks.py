@@ -8,8 +8,17 @@ required_apps = ["erpnext"]
 after_install = "newsis_field_sales.install.configure_roles"
 after_migrate = "newsis_field_sales.install.configure_roles"
 doc_events = {
-    "Sales Invoice": {"on_submit": "newsis_field_sales.customer_sms.invoice_submitted"},
-    "Payment Entry": {"on_submit": "newsis_field_sales.customer_sms.payment_received"}
+    "Sales Invoice": {
+        "on_submit": "newsis_field_sales.customer_sms.invoice_submitted",
+        "before_cancel": "newsis_field_sales.bottles.invoice_cancelled",
+    },
+    "Payment Entry": {"on_submit": "newsis_field_sales.customer_sms.payment_received"},
+    "Stock Entry": {
+        "validate": "newsis_field_sales.bottles.guard_stock_entry",
+        "before_cancel": "newsis_field_sales.bottles.guard_stock_entry",
+    },
+    "Journal Entry": {"before_cancel": "newsis_field_sales.bottles.guard_journal_entry"},
+    "Work Order": {"validate": "newsis_field_sales.bottles.guard_work_order"},
 }
 scheduler_events = {
     "hourly": [

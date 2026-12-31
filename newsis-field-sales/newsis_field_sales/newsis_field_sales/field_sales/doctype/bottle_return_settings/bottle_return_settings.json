@@ -1,0 +1,93 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Return Settings",
+ "module": "Field Sales",
+ "issingle": 1,
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "vehicles",
+   "label": "Vehicle Empty Bottle Warehouses",
+   "fieldtype": "Table",
+   "options": "Bottle Vehicle Warehouse"
+  },
+  {
+   "fieldname": "transit_warehouse",
+   "label": "Bottles In Transit Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "quarantine_warehouse",
+   "label": "Bottle Store Awaiting Inspection",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "bottle_store",
+   "label": "Bottle Store (Approved for Reuse)",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "rejected_warehouse",
+   "label": "Rejected Bottle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "description": "Leave blank to write rejected bottles off to the adjustment account."
+  },
+  {
+   "fieldname": "credit_account",
+   "label": "Bottle Return Credit Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "adjustment_account",
+   "label": "Bottle Stock Adjustment Account",
+   "fieldtype": "Link",
+   "options": "Account"
+  },
+  {
+   "fieldname": "cost_center",
+   "label": "Cost Center",
+   "fieldtype": "Link",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "valuation_mode",
+   "label": "Returned Bottle Valuation",
+   "fieldtype": "Select",
+   "options": "Zero\nFixed rate per bottle type",
+   "default": "Zero"
+  }
+ ],
+ "field_order": [
+  "enabled",
+  "vehicles",
+  "transit_warehouse",
+  "quarantine_warehouse",
+  "bottle_store",
+  "rejected_warehouse",
+  "credit_account",
+  "adjustment_account",
+  "cost_center",
+  "valuation_mode"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000"
+}

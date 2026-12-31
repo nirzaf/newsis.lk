@@ -1,0 +1,36 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Inspection Item",
+ "module": "Field Sales",
+ "istable": 1,
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Bottle Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "approved_qty",
+   "label": "Approved For Reuse",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rejected_qty",
+   "label": "Rejected",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  }
+ ],
+ "field_order": [
+  "item_code",
+  "approved_qty",
+  "rejected_qty"
+ ],
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000"
+}

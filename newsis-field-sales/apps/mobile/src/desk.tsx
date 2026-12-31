@@ -37,6 +37,7 @@ export type Page =
 	| "Receipt"
 	| "Return"
 	| "Sync"
+	| "Bottles"
 	| "Printer";
 export type Cart = NonNullable<State["draft"]>;
 export type Desk = MobileProps & {

@@ -341,6 +341,30 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
         return net + (net * tax + 5000) / 10000
     }
 
+    private fun bottleCredit(before: JSONObject, sale: JSONObject): Long {
+        if (!sale.has("bottleReturns")) return 0
+        val rows = sale.getJSONArray("bottleReturns")
+        val types = before.optJSONObject("policy")?.optJSONArray("bottleTypes")
+            ?: throw FieldError("Bottle returns are not enabled for this vehicle.")
+        val base = (0 until types.length()).map { types.getJSONObject(it) }
+            .associate { it.getString("sku") to it.units("baseValue", 10_000_000L) }
+        require(rows.length() in 1..20)
+        val allowed = setOf("sku", "qty", "baseValue", "value", "reason")
+        val seen = mutableSetOf<String>()
+        var credit = 0L
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            require(row.keys().asSequence().all { it in allowed })
+            val sku = row.getString("sku")
+            require(seen.add(sku) && base.containsKey(sku) && base[sku] == row.units("baseValue", 10_000_000L))
+            val qty = row.units("qty", 100_000L)
+            require(qty >= 1)
+            if (row.has("reason")) require(row.get("reason") is String && row.getString("reason").length <= 140)
+            credit += qty * row.units("value", 10_000_000L)
+        }
+        return credit
+    }
+
     private fun verifySales(before: JSONObject, after: JSONObject, sales: List<JSONObject>) {
         fun objects(rows: JSONArray) = (0 until rows.length()).map { rows.getJSONObject(it) }
         fun catalogue(data: JSONObject): Map<String, JSONObject> {
@@ -378,7 +402,9 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
             }
             val cash = sale.units("cash")
             val credit = sale.optJSONObject("returnCredit")?.units("amount") ?: 0
-            require(cash + credit <= total && invoice.units("paid") == cash + credit)
+            // Empty bottle credit is quantity x the value edited for this sale only.
+            val bottles = bottleCredit(before, sale)
+            require(cash + credit + bottles <= total && invoice.units("paid") == cash + credit + bottles)
             require(total == sale.units("total") && total == invoice.units("total"))
         }
         require(available == catalogue(after).mapValues { it.value.stockBalance() })
@@ -596,7 +622,7 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
         if (!event.has("type")) return !event.has("payload")
         val payload = event.optJSONObject("payload") ?: return false
         if (event.opt("type") !in setOf("sale","payment","return","order","customer","visit",
-                "transfer","load","checkin","checkout")) return false
+                "transfer","load","checkin","checkout","bottle_transfer")) return false
         if (event.optString("type") == "payment") {
             val lines = payload.optJSONArray("allocations") ?: return false
             for (i in 0 until lines.length())

@@ -1,0 +1,76 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Return Item",
+ "module": "Field Sales",
+ "istable": 1,
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Bottle Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bottle_size_ml",
+   "label": "Bottle Size (ml)",
+   "fieldtype": "Int",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "qty",
+   "label": "Qty",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "base_value",
+   "label": "Base Value Shown",
+   "fieldtype": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "master_value",
+   "label": "Master Value At Posting",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "return_value",
+   "label": "Edited Return Value",
+   "fieldtype": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "difference",
+   "label": "Difference Per Bottle",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "credit",
+   "label": "Return Credit",
+   "fieldtype": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Override Reason",
+   "fieldtype": "Data"
+  }
+ ],
+ "field_order": [
+  "item_code",
+  "bottle_size_ml",
+  "qty",
+  "base_value",
+  "master_value",
+  "return_value",
+  "difference",
+  "credit",
+  "reason"
+ ],
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000"
+}

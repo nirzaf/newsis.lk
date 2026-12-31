@@ -286,6 +286,16 @@ export function sample(withHistory = false): Bootstrap {
       qr: false,
       target: 10000000,
       share: false,
+      // Synthetic training bottle types and values. Live values come from ERPNext.
+      bottleTypes: [
+        { sku: 'PKG-BTL-005', name: 'Empty Bottle 5 ml', sizeMl: 5, baseValue: 200 },
+        { sku: 'PKG-BTL-010', name: 'Empty Bottle 10 ml', sizeMl: 10, baseValue: 300 },
+        { sku: 'PKG-BTL-060', name: 'Empty Bottle 60 ml', sizeMl: 60, baseValue: 800 },
+        { sku: 'PKG-BTL-100', name: 'Empty Bottle 100 ml', sizeMl: 100, baseValue: 1200 },
+        { sku: 'PKG-BTL-200', name: 'Empty Bottle 200 ml', sizeMl: 200, baseValue: 1800 },
+      ],
+      bottleStock: {},
+      bottleTransfers: [],
     },
     user: 'training',
     salesperson: 'Training rep',

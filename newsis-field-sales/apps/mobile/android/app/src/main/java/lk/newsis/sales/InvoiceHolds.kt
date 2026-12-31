@@ -65,7 +65,7 @@ internal class InvoiceHolds {
         if (!active) return Action.READY
         if (session.isEmpty() || event.optString("sessionId") != session) return Action.STOP
         when (event.optString("type")) {
-            "sale", "order", "payment", "return", "visit", "customer", "load", "transfer" -> Unit
+            "sale", "order", "payment", "return", "visit", "customer", "load", "transfer", "bottle_transfer" -> Unit
             else -> return Action.STOP
         }
         val customer = event.optJSONObject("payload")?.optString("customerId")
