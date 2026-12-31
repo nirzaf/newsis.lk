@@ -228,7 +228,17 @@ try:
         actual = {(p.role, int(p.permlevel or 0)): tuple(bool(p.get(f)) for f in flags) for p in meta.permissions}
         ready &= actual == expected and len(meta.permissions) == len(expected)
     if ready:
-        ready &= not bool(frappe.get_single("Field Expense Settings").enabled)
+        # The installed backend still has the previous app image before
+        # activation. Do not import a not-yet-deployed DocType controller.
+        # Read actual persisted Single rows, fail on absent/duplicate values,
+        # and require explicit disabled state (not a cast default).
+        expected_single = {"enabled": "0"}
+        if any(f["fieldname"] == "pause_new_entries" for f in definitions[0]["fields"]):
+            expected_single["pause_new_entries"] = "0"
+        values = frappe.db.sql(
+            "SELECT field,value FROM tabSingles WHERE doctype=%s AND field IN (%s,%s)",
+            ("Field Expense Settings", "enabled", "pause_new_entries"))
+        ready &= len(values) == len(expected_single) and dict(values) == expected_single
     print("t" if ready else "f")
 finally:
     frappe.destroy()
@@ -604,6 +614,12 @@ def expense_adopted(src):
             return False
         evidence = receipt.get("evidence")
         deferred = receipt["scope"] == EXPENSE_DEFERRED_SCOPE
+        if deferred:
+            # The alternative specifically depends on the independently
+            # verified new-entry-only pause capability, not global disable.
+            pause = [f for f in definitions[0]["fields"] if f.get("fieldname") == "pause_new_entries"]
+            if (len(pause) != 1 or pause[0].get("fieldtype") != "Check" or str(pause[0].get("default")) != "0"):
+                return False
         required = {"live_backup_restore", "training_backup_restore",
                     "isolated_acceptance", "gateway_acceptance",
                     "deferred_android" if deferred else "physical_android"}

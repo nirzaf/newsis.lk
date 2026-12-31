@@ -168,7 +168,10 @@ class Delivery(unittest.TestCase):
                     for base in (src, root / "verified-schema"):
                         obj = base / path
                         obj.parent.mkdir(parents=True, exist_ok=True)
-                        obj.write_text(json.dumps({"name": name, "doctype": "DocType", "fields": []}))
+                        obj.write_text(json.dumps({"name": name, "doctype": "DocType", "fields":
+                            [{"fieldname":"enabled","fieldtype":"Check","default":"0"},
+                             {"fieldname":"pause_new_entries","fieldtype":"Check","default":"0"}]
+                            if name == "Field Expense Settings" else []}))
                 base_policy = b" location ~ ^/api/method/(other|sales_exposure|outlet_identity)$ {"
                 policy = base_policy.replace(b"|sales_exposure|outlet_identity", b"|sales_exposure" + release.EXPENSE_MARKER + b"outlet_identity")
                 live_raw = release.ERP / "field-live/production.conf"
@@ -272,6 +275,9 @@ class Delivery(unittest.TestCase):
                         self.assertIn("NON_UNIQUE", args[5])
                         self.assertIn("Field Expense Settings", args[5])
                         self.assertIn("permlevel", args[5])
+                        self.assertIn("SELECT field,value FROM tabSingles", args[5])
+                        self.assertIn("pause_new_entries", args[5])
+                        self.assertNotIn('frappe.get_single("Field Expense Settings")', args[5])
                         if args[2] == "erpnext-backend-1":
                             self.assertEqual(args[6], release.SITE)
                             return live_result

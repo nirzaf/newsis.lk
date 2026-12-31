@@ -30,7 +30,8 @@ nginx policy paths can use the new gate. It requires:
 - actual four DocTypes on each intended site, exact metadata/field
   properties, permission levels and command-only roles, physical columns,
   real single-column unique indexes, Single settings without a table and
-  settings disabled;
+  explicitly persisted Settings Enabled = 0 and Pause new entries = 0
+  (read-only Single rows, no import from not-yet-deployed controller);
 - operator-approved active maintenance window; actual fresh database,
   public/private file backups and isolated restoration for both sites
   before scoped adoption, verified candidate-bound isolated/gateway evidence.
@@ -154,7 +155,12 @@ Preserve the live release and two verified rollback points, backups,
 earlier protected schema receipts, original controller and policies. At
 approved maintenance take fresh database and public/private file backups
 of both sites and validate isolated restoration. Run only the reviewed
-scoped four-DocType reload, not a blanket migrate; keep settings disabled.
+scoped four-DocType reload, not a blanket migrate; use the authorized
+candidate maintenance context to explicitly save Settings Enabled = 0 and
+Pause new entries = 0. The previous application is still running, so the
+pre-activation gate checks persisted rows and exact metadata without
+importing a not-yet-deployed DocType controller. Never copy candidate code
+over the running application's source merely to make this check pass.
 Retain original schema for rollback, keep all audit and financial records.
 Only after all gates and independent exact-code review install the approved
 controller separately under release lock, compare hashes and follow ordinary
