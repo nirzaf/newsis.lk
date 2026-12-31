@@ -17,6 +17,14 @@ internal fun legacySpecial(body: String): Boolean {
     return event.optString("type") == "order" && payload.opt("special") == true && payload.isNull("review")
 }
 
+// ERPNext checks the vehicle empties balance when a bottle transfer arrives.
+// Collected bottles reach it only with their sale. Keep in step with web-outbox.ts.
+internal fun movesEmpties(event: JSONObject): Boolean = when (event.optString("type")) {
+    "bottle_transfer" -> true
+    "sale" -> (event.optJSONObject("payload")?.optJSONArray("bottleReturns")?.length() ?: 0) > 0
+    else -> false
+}
+
 internal class Ledger(context: Context, private val nowMs: () -> Long = System::currentTimeMillis) : AutoCloseable {
     companion object {
         init { System.loadLibrary("sqlcipher") }
@@ -666,6 +674,8 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
         val now = nowMs()
         val waiting = Head("","",0,false)
         val holds = InvoiceHolds()
+        // Shifts with an earlier unsent bottle collection or transfer.
+        val empties = mutableSetOf<String>()
         var delayed: Head? = null
         // A manual retry or approval can make an EARLIER row eligible while a
         // later worker owns a live lease. Check for that lease before scanning.
@@ -687,6 +697,9 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
                     if (event?.opt("id") == id && event.opt("deviceId") == s.device && holds.isolatePayment(event)) continue
                     return delayed
                 }
+                val shift = event.optString("sessionId")
+                val awaitsEmpties = event.optString("type") == "bottle_transfer" && shift in empties
+                if (movesEmpties(event)) empties.add(shift)
                 when (holds.next(event)) {
                     InvoiceHolds.Action.STOP -> return delayed
                     InvoiceHolds.Action.WAIT -> {
@@ -697,13 +710,13 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
                 }
                 val review = status == "Failed" || status == "Conflict"
                 if (review && legacySpecial(body) && it.getString(7) != "damaged") continue
-                val linked = it.getInt(8) != 0 || holds.prerequisites(event).any { key -> awaiting(s,key) }
+                val linked = it.getInt(8) != 0 || awaitsEmpties || holds.prerequisites(event).any { key -> awaiting(s,key) }
                 val deferred = status == "Pending" && (it.getLong(6)>now ||
                     (it.getLong(2)>now && it.getLong(5)<=now) || (recovery && it.getInt(4)==0))
                 if (!review && !linked && !deferred) return Head(id,body,it.getInt(3),true)
                 if (linked && it.isNull(7)) waitForLink(s,id)
                 if (deferred && !linked) delayed = waiting
-                if (event.optString("type") !in setOf("sale","payment","return","customer","visit","order"))
+                if (event.optString("type") !in setOf("sale","payment","return","customer","visit","order","bottle_transfer"))
                     return delayed
                 holds.hold(event)
             }
