@@ -3,6 +3,7 @@ import { backoff, drainBrowser, pauseFor } from './web-outbox'
 import { canRefreshRoute, confirmedReference } from './confirmation'
 import { bankDirectorySchema } from './policy'
 import { signal } from './observability'
+import { displayError } from './sync-status'
 import { Native, isAndroid, type NativeSnapshot } from '../plugins/native'
 import type { State, FieldEvent, Kind, Payloads, QueueRow, SyncHealth } from './contracts'
 import { apply, newEvent, setup, requireRule } from './engine'
@@ -52,6 +53,8 @@ export class FieldStore {
   private access?: Registration
   private window?: RecoveryState['workWindow']
   private lastDownload = 0
+  private lastAutomaticShiftAttempt = 0
+  private routeRefreshError?: { error: unknown }
   private browser: boolean
   private chain = Promise.resolve()
   private running?: Promise<void>
@@ -405,6 +408,7 @@ export class FieldStore {
       )
       await this.write({ ...this.data, state: withHistory(fresh, state), lastSync: Date.now() })
       this.lastDownload = Date.now()
+      this.routeRefreshError = undefined
     })
   saveDraft = (draft?: State['draft']) =>
     this.serial(async () => {
@@ -507,6 +511,11 @@ export class FieldStore {
   lastConfirmedSync() {
     return this.data?.lastSync
   }
+  routeRefreshNotice() {
+    return this.routeRefreshError
+      ? displayError(this.routeRefreshError.error, 'Route data is still out of date. Check Sync activity and retry when eligible.')
+      : ''
+  }
   hasPendingUploads() {
     return !!this.data?.queue.some(q => !confirmedReference(q))
   }
@@ -525,13 +534,34 @@ export class FieldStore {
     const settled = !this.hasPendingUploads()
     const shift = this.canPollTransfers() ? this.data.state.sessionId : null
     const shouldDownload = manual || !settled || Date.now() - this.lastDownload >= 15 * 60_000
+    // A settled shift needs fresh balances and inspection decisions even when
+    // the server reports no material transfer. Reuse the accepted snapshot age
+    // across app restarts, not lastSync (an upload can advance that timestamp).
+    // Keep failed timer-driven downloads bounded without delaying manual sync
+    // or the existing prompt reaction to an explicit transfer revision.
+    const now = Date.now()
+    const lastShiftPull = Math.max(
+      this.lastDownload, this.lastAutomaticShiftAttempt,
+      Math.min(now, this.data.state.downloadedAt ?? 0),
+    )
+    const activeShiftDue = !!shift && now - lastShiftPull >= 60_000
     // A matching registration hint can trigger a download but never supplies a stock count.
     const refresh = async (access?: Registration) => {
       const previous = this.data.state.policy?.returnStock
       const revision = previous?.sessionId === shift ? previous?.transferRevision : undefined
       const changed = shift && shift === this.data.state.sessionId && access?.openSession === shift &&
         !access.readOnly && access.transferRevision !== undefined && access.transferRevision !== (revision ?? '')
-      if (shouldDownload || changed) await this.updateRoute(!!shift && (manual || !!changed))
+      const refreshShift = !!shift && shift === this.data.state.sessionId && (manual || !!changed || activeShiftDue)
+      if (!refreshShift && (!shouldDownload || this.data.state.sessionId)) return
+      if (!manual && !changed && activeShiftDue) this.lastAutomaticShiftAttempt = Date.now()
+      try {
+        await this.updateRoute(refreshShift)
+      } catch (error) {
+        // A routine registration poll is not confirmation that a rejected
+        // route snapshot is current. Keep the safe notice until a pull succeeds.
+        if (refreshShift) this.routeRefreshError = { error }
+        throw error
+      }
     }
     if (!this.browser) {
       const pause = this.data.syncHealth
@@ -663,6 +693,7 @@ export class FieldStore {
         return
       await this.write({ ...this.data, state: withHistory(updated, snapshot.state), lastSync: Date.now() })
       this.lastDownload = Date.now()
+      this.routeRefreshError = undefined
     })
   }
 }

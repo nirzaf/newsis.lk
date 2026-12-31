@@ -484,7 +484,7 @@ function ReturnHistory({
 			at: when(event.createdAt),
 			status:
 				q?.status === "Synced"
-					? "Synced · refresh for decision"
+					? "Synced · awaiting decision update"
 					: q?.status === "Conflict" || q?.status === "Failed"
 						? "Failed sync"
 						: "Local saved · pending sync",

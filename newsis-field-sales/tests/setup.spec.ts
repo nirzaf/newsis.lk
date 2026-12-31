@@ -811,6 +811,74 @@ test('auto-refresh removes cancelled balances with no movement and when vehicle 
   expect(pushes).toBe(0)
 })
 
+test('a settled online shift automatically displays approved market returns and outstanding balances', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with synthetic ERP responses')
+  await page.setViewportSize({ width: 360, height: 760 })
+  const now = new Date()
+  await page.clock.install({ time: now })
+  const storedInvoice = {
+    id: 'INV-1', reference: 'INV-1', customerId: 'shop', createdAt: now.toISOString(),
+    total: 35000, paid: 0, lines: [{ sku: 'X', qty: 1, price: 35000, discountBps: 0, taxBps: 0 }],
+  }
+  let approved = false
+  let downloads = 0
+  let pushes = 0
+  await page.route('**/api/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('.').pop()
+    let message: unknown = {}
+    if (method === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'fixture' }
+    if (method === 'register') message = { status: 'Active', openSession: 'shift', transferRevision: '' }
+    if (method === 'push') pushes++
+    if (method === 'bootstrap') {
+      downloads++
+      const outstanding = approved ? 15000 : 35000
+      message = {
+        user: 'seller', salesperson: 'Seller', route: 'North', warehouse: 'Van',
+        products: [{ sku: 'X', name: 'Sample', unit: 'pc', group: 'Goods', price: 35000, stock: 10 }],
+        customers: [{ id: 'shop', name: 'Test Outlet', phone: '', address: '', creditLimit: 0, outstanding }],
+        invoices: [{ ...storedInvoice, outstanding }],
+        policy: {
+          orders: false, towns: [], categories: [], channels: [], banks: [], outcomes: [], surveys: [], displays: [],
+          competitor: false, driver: '', helper: '', qr: false, target: 0, share: false,
+          returnHistory: [{
+            id: 'RETURN-1', at: now.toISOString(), status: approved ? 'Approved' : 'Pending',
+            customerId: 'shop', invoiceId: 'INV-1', note: approved ? 'CN-1' : '', category: 'Damage',
+            warehouse: 'Quarantine', items: [{ sku: 'X', qty: 1, freeIssue: false }],
+          }],
+          pendingReturns: approved ? [] : [{ id: 'RETURN-1', customerId: 'shop', invoiceId: 'INV-1', sku: 'X', qty: 1, freeIssue: false }],
+        },
+      }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('fixture')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('button.nf-status')).toContainText('0 pending')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: /Invoices & returns/ }).click()
+  await page.getByRole('button', { name: /Test Outlet.*INV-1/ }).click()
+  const outstanding = page.locator('.nf-row').filter({ hasText: 'Outstanding' })
+  await expect(outstanding).toContainText('350.00')
+  await expect(page.getByText('Pending approval · RETURN-1')).toBeVisible()
+  await expect(page.getByText(/Pending inspection · X/)).toBeVisible()
+  const originalDownloads = downloads
+  approved = true
+  // No manual sync or page navigation. A normal foreground poll observes
+  // the aged snapshot and downloads the authorised ERP decision.
+  await page.clock.fastForward(65_000)
+  await expect(page.getByText('Submitted · CN-1')).toBeVisible()
+  await expect(outstanding).toContainText('150.00')
+  await expect(page.getByText(/Pending inspection · X/)).toHaveCount(0)
+  expect(downloads).toBe(originalDownloads + 1)
+  await page.getByRole('button', { name: 'Collect payment' }).click()
+  await expect(page.locator('.nf-row').filter({ hasText: 'ERP outstanding' })).toContainText('150.00')
+  await page.locator('button.nf-status').click()
+  await expect(page.getByRole('button', { name: 'Sync & retry' })).toBeEnabled()
+  expect(pushes).toBe(0)
+})
+
 test('encrypted browser outbox survives a reload, Retry-After and two tabs without an early or duplicate receipt', async ({ page, context }) => {
   test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with local synthetic responses')
   const id = crypto.randomUUID()
