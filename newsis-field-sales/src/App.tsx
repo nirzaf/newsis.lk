@@ -20,6 +20,7 @@ import {
 import { Native, isAndroid } from '../plugins/native'
 import { login, logout, resumeBrowser, management, ApiError, type Session } from '../packages/client'
 import { FieldStore, type Snapshot } from '../packages/store'
+import { useExpenses } from '../packages/expenses'
 import { printEvent, PrinterSettings } from '../packages/receipt'
 // The web app ships these screens too, so changes there need a Field Sales web release.
 import Mobile from '../apps/mobile/src/Mobile'
@@ -191,6 +192,7 @@ function SignIn({ enter, notice }: { enter: (s: Session) => void; notice: string
   )
 }
 function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Promise<void> }) {
+  const expenses = useExpenses(session)
   const [snapshot, set] = useState<Snapshot>(),
     [err, show] = useState(''),
     [syncing, busy] = useState(false)
@@ -328,6 +330,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
       {snapshot ? (
         <Mobile
           {...snapshot}
+          expenses={expenses}
           demo={!!session.demo}
           syncing={syncing}
           online={online}

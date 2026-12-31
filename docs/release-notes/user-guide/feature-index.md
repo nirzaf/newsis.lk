@@ -46,6 +46,7 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 - [Complete an order](admin-reference.md#complete-an-order) · Orders
 - [Complete checkout](03-storefront/README.md#choose-a-pack-and-check-out) · Shopping and checkout on NEWSIS.lk
 - [Configure a service zone](admin-reference.md#configure-a-service-zone) · Locations and delivery
+- [Configure expense categories and approval rules](15-field-sales/README.md#expense-management) · Field Sales from check-in to settlement
 - [Configure field policies](17-system-configuration/README.md#configure-a-field-company) · System configuration
 - [Connect a storefront](admin-reference.md#connect-a-storefront) · Publishable keys
 - [Create a discount](admin-reference.md#create-a-discount) · Promotions
@@ -145,12 +146,14 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 - [Reconcile a failed order projection](13-erpnext-integration/README.md) · ERPNext integration and reconciliation
 - [Reconcile with ERPNext](admin-reference.md#reconcile-with-erpnext) · Workflows
 - [Record a visit](15-field-sales/README.md#visit-or-register-a-shop) · Field Sales from check-in to settlement
+- [Record an offline expense](15-field-sales/README.md#expense-management) · Field Sales from check-in to settlement
 - [Record empty bottle returns](15-field-sales/README.md#record-bottles-at-checkout) · Field Sales from check-in to settlement
 - [Record an advance](09-payment-management/README.md#match-an-early-receipt-to-the-sales-order) · Payments, cash and invoices
 - [Recover a shop password](03-storefront/README.md#register-or-recover-an-account) · Shopping and checkout on NEWSIS.lk
 - [Recover an offline queue](19-troubleshooting/README.md#recover-a-failed-synchronisation) · Troubleshooting and escalation
 - [Refund a payment](admin-reference.md#refund-a-payment) · Orders
 - [Reverse a bottle return](15-field-sales/README.md#reverse-a-bottle-return) · Field Sales from check-in to settlement
+- [Review and export expense reports](15-field-sales/README.md#expense-management) · Field Sales from check-in to settlement
 - [Review bottle reports](15-field-sales/README.md#bottle-reports) · Field Sales from check-in to settlement
 - [Register a customer account](03-storefront/README.md#register-or-recover-an-account) · Shopping and checkout on NEWSIS.lk
 - [Register a shop with a map pin](15-field-sales/README.md#visit-or-register-a-shop) · Field Sales from check-in to settlement

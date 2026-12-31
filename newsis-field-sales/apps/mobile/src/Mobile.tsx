@@ -50,6 +50,7 @@ import { Review, Orders } from "./Orders";
 import { Reports } from "./Reports";
 import { Bottles, BottlesRow } from "./Bottles";
 import { Collections } from "./Collections";
+import { Expenses } from "./Expenses";
 import { Native, isAndroid } from "../../../plugins/native";
 import "./mobile.css";
 
@@ -118,7 +119,7 @@ function BiometricUnlock() {
 }
 function More() {
 	const installed = useInstalledVersion();
-	const { state, go, run, logout, queue, busy, printerSettings, demo } =
+	const { state, go, run, logout, queue, busy, printerSettings, demo, expenses } =
 		useDesk();
 	return (
 		<>
@@ -151,6 +152,7 @@ function More() {
 					onClick={() => go("Stock")}
 				/>
 				<BottlesRow />
+				{expenses?.available && <Row label="Expenses" icon={ReceiptText} tone="sky" onClick={() => go("Expenses")} />}
 				<Row
 					label="Invoices & returns"
 					icon={ReceiptText}
@@ -613,6 +615,8 @@ function Screen({ view }: { view: View }) {
 			return <Sync />;
 		case "Bottles":
 			return <Bottles />;
+		case "Expenses":
+			return <Expenses />;
 		case "Printer":
 			return (
 				<>

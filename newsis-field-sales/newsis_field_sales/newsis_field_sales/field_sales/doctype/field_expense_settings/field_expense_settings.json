@@ -1,0 +1,42 @@
+{
+ "doctype": "DocType",
+ "name": "Field Expense Settings",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "label": "Enable expenses",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "manager_approval",
+   "label": "Sales managers may approve",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "accounts_approval",
+   "label": "Accounts officers may approve",
+   "fieldtype": "Check",
+   "default": "0"
+  }
+ ],
+ "field_order": [
+  "enabled",
+  "manager_approval",
+  "accounts_approval"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "issingle": 1
+}

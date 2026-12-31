@@ -210,6 +210,12 @@ NEWSIS must confirm these before switching the feature on in production:
 
 The [bottle return design notes](../../../../newsis-field-sales/docs/BOTTLE_RETURNS.md) list every ERPNext document, control and test.
 
+## Expense management
+
+Once the operator enables the separately installed expense module, representatives use **More → Expenses**. Choose a category, enter an exact LKR amount, expense date and description, then take or upload a receipt photograph when required. Save once. Locally saved receipts wait in their own encrypted queue; reconnect or resume to upload them automatically. The manual expense refresh remains available.
+
+Managers and Accounts officers with explicit expense authority review Pending entries in the management portal, confirm approval or reject with a reason. Approved expenses are not paid or posted to accounting automatically. Over-limit expenses are reviewed, not rejected automatically. System Managers configure categories, thresholds, editing and receipt rules in ERPNext Desk. See the [expense management guide](../../../../newsis-field-sales/EXPENSE_MANAGEMENT.md) for configuration, report filters, rollout and recovery. Expenses do not alter sales invoices, customer collections or van stock.
+
 ## Use an Android training device
 
 Use only the assigned **Demo 1.2** build on a training handset. Earlier builds can point to the previous training address. Keep one installation, permit GPS, check device approval online and complete a sample check-in before visiting a shop. Use synthetic data only. Do not install a debug build over an active device to resolve a queue error. Refer pairing, paper width and upgrade questions to the [Android notes](../../../../newsis-field-sales/docs/ANDROID.md).

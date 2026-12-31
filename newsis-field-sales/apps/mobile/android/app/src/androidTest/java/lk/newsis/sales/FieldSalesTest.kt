@@ -43,6 +43,31 @@ class FieldSalesTest {
         }
     }
 
+    @Test fun expenseJournalSurvivesReopenAndDoesNotChangeSalesLedger() {
+        val original = JSONObject().put("queue",JSONArray().put(JSONObject()
+            .put("id",UUID.randomUUID().toString()).put("receipt","a".repeat(2_100_000)))).toString()
+        Ledger(sandbox).use { db ->
+            db.activate(user)
+            db.commit(0,state(2),JSONArray())
+            assertEquals(0L,db.expenseLoad(user).getLong("version"))
+            assertEquals(1L,db.expenseSave(user,0,original).getLong("version"))
+            assertThrows(FieldError::class.java) { db.expenseSave(user,0,"{}") }
+            assertEquals(1L,db.load().getLong("version"))
+            assertEquals(0,db.load().getJSONArray("queue").length())
+            db.logout()
+        }
+        Ledger(sandbox).use { db ->
+            val other = user.copy(user="other@example.invalid",sid=UUID.randomUUID().toString())
+            db.activate(other)
+            assertEquals(0L,db.expenseLoad(other).getLong("version"))
+            assertThrows(FieldError::class.java) { db.expenseLoad(user) }
+            db.activate(user)
+            assertEquals(original,db.expenseLoad(user).getString("body"))
+            assertEquals(1L,db.expenseLoad(user).getLong("version"))
+            assertEquals(1L,db.load().getLong("version"))
+        }
+    }
+
     @Test fun dataSurvivesCloseLogoutAndAccountSwitch() {
         val payload = "a".repeat(2_200_000)
         val sale = event("one",payload)
