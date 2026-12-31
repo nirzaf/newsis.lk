@@ -20,3 +20,8 @@ test("compact and mobile offer frames preserve aspect ratio with bounded space",
   assert.match(css, /\.centre-offers\[data-compact\] \.centre-offer-intro>img \{width:22%;max-height:180px}/)
   assert.match(css, /\.centre-offer-intro>img, \.centre-offers\[data-compact\] \.centre-offer-intro>img \{width:100%;max-height:clamp\(180px,80vw,360px\)}/)
 })
+
+// The inline card fix must not undo the independently released homepage popup.
+test("the separately scoped homepage popup retains uncropped artwork", () => {
+  assert.match(css, /\.centre-popup-body>img\s*\{[^}]*object-fit:contain/)
+})

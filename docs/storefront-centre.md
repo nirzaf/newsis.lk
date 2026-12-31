@@ -82,6 +82,16 @@ The original homepage starts with **Hero carousel**, **Shop by category** (the *
 
 For a fixed discount, turn on **Cap the discount per order** to split the maximum amount across eligible units. Otherwise the amount applies to each eligible unit. A campaign budget covers all redemptions. It does not set a per-order ceiling on a percentage discount.
 
+### Show a promotional offer as a homepage pop-up
+
+1. Open **Storefront → Promotional Offers**, then open an existing offer or create a new one. Set its title, description, artwork, alternative text, Shop now destination and the existing start/end dates in Colombo. Link a promotion only if a real discount is intended.
+2. In **Homepage pop-up**, turn on **Show as pop-up**. This setting defaults off; the existing inline **Display locations** remain independent (keep **Offers page** selected so shoppers can find the offer again). **Priority** determines which of several eligible pop-ups wins, then Featured offer and the stored order. Device visibility is respected.
+3. Save draft; in **Preview & Publishing**, preview the homepage with desktop/mobile and the applicable Colombo time. The authenticated preview shows the pop-up without consuming the shopper cap. Reload the preview to see it again. A manually entered preview URL cannot show private draft content.
+4. Review and publish using the normal authorised Storefront process. The pop-up appears only on the homepage, after a short delay and only if the visitor has not started interacting or opened another dialog. It is dismissed using **Close**, Escape, an outside click or Shop now; it never covers cart, checkout or account. Only one pop-up per browser per Colombo calendar day is shown; blocked persistent storage falls back to session or tab memory. This uses one local day value, not a customer identity or server tracking. Existing campaigns remain unchanged until separately enabled and published.
+5. To stop the pop-up without stopping the discount or inline offer, switch **Show as pop-up** off, save and publish. A new campaign will not override a shopper's same-day frequency cap. For testing, use a fresh private browser window, not a query parameter or customer storage reset. If not visible, check Enabled, dates, linked promotion validity, homepage route, device visibility, priority, published state, and whether a pop-up already showed today. No sign-in or payment is necessary to see the pop-up.
+
+The full artwork is contained within a bounded responsive dialog; use alternative text and editable description for essential information. Review long copy on mobile.
+
 ### Schedule a flash sale
 
 [See an isolated 20% test sale with an actual countdown and stock](storefront-centre/flash.png)

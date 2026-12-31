@@ -6,7 +6,7 @@ import type { Snapshot } from "@/lib/centre/types"
 
 // For the initial SSR response, elapsed time starts at navigation. Subsequent updates
 // use the request start, never the shopper's wall clock, which can be wrong.
-type Reading = { snapshot: Snapshot; started: number }
+type Reading = { snapshot: Snapshot; started: number; trustedPreview?: true }
 const initial: Reading = { snapshot: fallback(0), started: 0 }
 export const CentreContext = createContext(initial)
 export const useCentre = (): Snapshot => useContext(CentreContext).snapshot
@@ -52,7 +52,7 @@ export function useCentreReading(client: QueryClient, preview: boolean) {
     if (!preview || window.parent === window) return
     const receive = (event: MessageEvent) => {
       const snapshot = previewSnapshot(event, window.parent, adminOrigin)
-      if (snapshot) setDraft({ snapshot, started: performance.now() })
+      if (snapshot) setDraft({ snapshot, started: performance.now(), trustedPreview: true })
     }
     window.addEventListener("message", receive)
     window.parent.postMessage({ type: "newsis-ready" }, adminOrigin)

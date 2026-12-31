@@ -53,10 +53,12 @@ function product({ handle, title, category = "hair", sizes = ["200ml"], price = 
 let port = 0
 let products = []
 let failing = []
+let centreDocument = null
 const log = []
 
 function reset() {
   failing = []
+  centreDocument = null
   products = [
     // Enough hair products for a second page of 24.
     ...Array.from({ length: 27 }, (_, index) => {
@@ -96,6 +98,7 @@ function select({ metadata, variants, categories, ...rest }, fields) {
 function store(path, query) {
   const all = key => query.getAll(key).concat(query.getAll(key + "[]"), [...query].filter(([k]) => k.startsWith(key + "[") && k !== key + "[]").map(([, v]) => v))
   const handle = query.get("handle")
+  if (path === "/store/storefront" && centreDocument) return {now:Date.now(),revision:1,document:centreDocument}
   if (path === "/store/regions") return list([region], "regions", query)
   if (path === "/store/regions/" + region.id) return { region }
   if (path === "/store/product-categories") return list(categories.filter(c => !handle || c.handle === handle), "product_categories", query)
@@ -114,6 +117,7 @@ function store(path, query) {
 /** Test controls live outside /store, so the storefront proxy cannot reach them. */
 function control(path, body) {
   if (path === "/test/reset") return reset(), log.length = 0, {}
+  if (path === "/test/storefront") return centreDocument = body.document ?? null, {}
   if (path === "/test/fail") return failing = body.paths, {}
   if (path === "/test/log") return { requests: log }
   if (path === "/test/product") {
