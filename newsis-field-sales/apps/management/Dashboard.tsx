@@ -3,6 +3,7 @@ import { BusinessSettings, ApprovalCentre, VehicleTransfer } from './Business'
 import { CollectionsDesk } from './CollectionsDesk'
 import { SalesExposure } from './SalesExposure'
 import { BottleDesk } from './BottleDesk'
+import { ExpenseDesk } from './ExpenseDesk'
 import { SupervisorReports } from './SupervisorReports'
 import { ManagementReports } from './ManagementReports'
 import { SalesSetup } from './SalesSetup'
@@ -35,9 +36,9 @@ import {
 } from 'lucide-react'
 import { rpc, type Session } from '../../packages/client'
 type RecordRow = Record<string, unknown>
-type DashboardData = { asOf: string; postingEnabled?: boolean } & Record<string, RecordRow[]>
+type DashboardData = { asOf: string; postingEnabled?: boolean; expenseAvailable?: boolean } & Record<string, RecordRow[]>
 const metrics = [Banknote, ReceiptText, Users, Target]
-const panelPages: Page[] = ['approvals', 'reports', 'exposure', 'setup', 'business', 'bottles']
+const panelPages: Page[] = ['approvals', 'reports', 'exposure', 'setup', 'business', 'bottles', 'expenses']
 // Keep technical IDs searchable and exportable. Review always shows the full row.
 const registerColumns: Partial<Record<Page, string[]>> = {
   transactions: ['reference', 'customerId', 'user', 'type', 'amount', 'createdAt', 'status'],
@@ -117,13 +118,13 @@ export default function Dashboard({ session, logout }: { session: Session; logou
   const accounts = allows('Field Accounts Officer')
   const warehouse = allows('Field Warehouse Officer')
   const admin = production && session.user === 'Administrator'
-  const groups = navigation(manager, accounts, warehouse)
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ['dashboard', session.user],
     queryFn: () => rpc<DashboardData>('dashboard', session),
     refetchInterval: 60000,
     retry: 1,
   })
+  const groups = navigation(manager, accounts, warehouse, data?.expenseAvailable === true)
   const locked = production && data?.postingEnabled !== true
   const directReports = manager && typeof window !== 'undefined' && window.location.hash === '#supervisor-reports'
   const [supervisor, showSupervisor] = useState(directReports)
@@ -338,6 +339,7 @@ export default function Dashboard({ session, logout }: { session: Session; logou
       {(manager || warehouse || accounts) && key === 'bottles' && (
         <BottleDesk session={session} manager={manager} warehouse={warehouse} locked={locked} />
       )}
+      {(accounts || manager) && key === 'expenses' && <ExpenseDesk session={session} />}
       {(accounts || manager) && key === 'collections' && (
         <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />
       )}

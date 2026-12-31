@@ -447,6 +447,7 @@ def dashboard():
     result = dict(
         asOf=catalog.iso(frappe.utils.now_datetime()),
         postingEnabled=_can_post(settings),
+        expenseAvailable=bool(finance_access and all(frappe.db.exists('DocType', name) for name in ('Field Expense Settings', 'Field Expense Category', 'Field Expense', 'Field Expense Revision'))),
         transactions=[],
         devices=[],
         incidents=[],
@@ -798,3 +799,14 @@ def bottle_value(sku: str, baseValue: int):
 @frappe.whitelist(methods=["GET"])
 def bottle_report(report: str, fromDate: str = "", toDate: str = ""):
     return bottles.report(report, fromDate, toDate)
+
+# Expense management is a separate ledger, not an event type in HANDLERS.
+from ..expenses import (
+    expense_snapshot as expense_snapshot,
+    expense_submit as expense_submit,
+    expense_admin as expense_admin,
+    expense_decide as expense_decide,
+    expense_receipt as expense_receipt,
+    expense_report as expense_report,
+    expense_export as expense_export,
+)

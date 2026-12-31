@@ -22,8 +22,8 @@ android {
         buildConfigField "String", "SALES_API_BASE", "\"https://${salesHost}/api/method/\""
         manifestPlaceholders = [salesLabel: live ? "@string/live_app_name" : "@string/app_name"]
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode = live ? 28 : 14
-        versionName = live ? "2.9.0" : "2.3"
+        versionCode = live ? 29 : 15
+        versionName = live ? "2.10.0" : "2.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

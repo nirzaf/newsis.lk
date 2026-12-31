@@ -4,9 +4,9 @@
 
 ## What the numbers mean
 
-The [A–Z index](user-guide/feature-index.md) maps **148 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 56 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
+The [A–Z index](user-guide/feature-index.md) maps **151 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 59 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **179 of 179 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **191 of 191 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
@@ -14,9 +14,9 @@ The tables below map **179 of 179 source entries** in seven defined sets to a gu
 | [Commerce Admin destinations](#commerce-admin-destinations) | 38 | `apps/backend/src/admin/guides/catalog.ts and routes` |
 | [Staff portal areas](#staff-portal-areas) | 18 | `newsis_sidebar/newsis_sidebar/www/newsis.py` |
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
-| [Dashboard tabs](#dashboard-tabs) | 16 | `newsis-field-sales/apps/management/Workspace.tsx` |
-| [Field Sales methods](#field-sales-methods) | 23 | `newsis_field_sales/api/v1.py` |
-| [Field Sales document models](#field-sales-document-models) | 30 | `field_sales/doctype` |
+| [Dashboard tabs](#dashboard-tabs) | 17 | `newsis-field-sales/apps/management/Workspace.tsx` |
+| [Field Sales methods](#field-sales-methods) | 30 | `newsis_field_sales/api/v1.py and expenses.py` |
+| [Field Sales document models](#field-sales-document-models) | 34 | `field_sales/doctype` |
 
 ## Evidence and limits
 
@@ -183,6 +183,7 @@ The tables below map **179 of 179 source entries** in seven defined sets to a gu
 | `Bottle returns` | Check bottle transfers, inspect, reverse and report | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
 | `Collections` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Receivables` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
+| `Expenses` | Separate expense review and reports | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
 | `Settlements` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
 | `Approval centre` | Review requests and decisions | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |
 | `Devices` | Management view | [Reports and analytics](user-guide/16-reports-and-analytics/README.md) |
@@ -219,6 +220,13 @@ The tables below map **179 of 179 source entries** in seven defined sets to a gu
 | `POST bottle_reverse` | Manager reversal | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
 | `POST bottle_value` | Manager base value | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
 | `GET bottle_report` | Bottle reports | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
+| `GET expense_snapshot` | Own expenses and category policy | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `POST expense_submit` | Idempotent expense revision and private receipt | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `GET expense_admin` | Role-scoped module status and policy | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `POST expense_decide` | Authorised approval or rejection | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `GET expense_receipt` | Private evidence access | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `GET expense_report` | Company-scoped exact summaries | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `GET expense_export` | Formula-safe XLSX | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
 
 ## Field Sales document models
 
@@ -236,6 +244,10 @@ The tables below map **179 of 179 source entries** in seven defined sets to a gu
 | `Cheque Register` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Customer Visit` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Digital Invoice Link` | Frappe site record | [Technical documentation](user-guide/22-technical-documentation/README.md) |
+| `Field Expense` | Separate expense ledger | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `Field Expense Category` | Policy by category | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `Field Expense Revision` | Immutable operation audit and evidence | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
+| `Field Expense Settings` | Disabled-by-default feature and approval roles | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
 | `Field Approval` | Frappe site record | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |
 | `Field Collection Action` | Frappe site record | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |
 | `Field Outlet Identity` | Frappe site record | [Business settings and review](user-guide/15-field-sales/README.md#business-settings-and-review) |

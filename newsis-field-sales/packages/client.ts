@@ -108,7 +108,7 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
     )
   }
   const response = await res.json().catch(() => null)
-  const acknowledgement = path.endsWith('.push') || path.endsWith('.backup_pending')
+  const acknowledgement = path.endsWith('.push') || path.endsWith('.backup_pending') || path.endsWith('.expense_submit') || path.endsWith('.expense_decide')
   if (!response || typeof response !== 'object' || !('message' in response) || response.exc || response.exc_type || response.error || response.exception ||
       (acknowledgement && ['exc', 'exc_type', 'error', 'exception'].some(key => key in response)))
     throw incomplete()

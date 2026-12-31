@@ -14,6 +14,7 @@ Start with the [guide for your job](user-guide/roles/README.md). If you are help
 | Commerce guides and permissions | [Access and invitations](user-guide/02-user-management/README.md) |
 | Pack units and catalogue publication | [Product checklist](user-guide/04-product-management/README.md) |
 | Field Sales 1.6 and Frappe app 0.4.0 (pilot candidate) | [Check your workspace](user-guide/15-field-sales/README.md) |
+| Field Sales expense management (release candidate) | [Detailed release notes](CHANGELOG.md#field-sales-expense-management-release-candidate-disabled-until-operator-setup) · [Expense guide](../../newsis-field-sales/EXPENSE_MANAGEMENT.md) |
 | Field Sales synchronization reliability follow-up (release candidate) | [Detailed notes](CHANGELOG.md#field-sales-synchronization-reliability-follow-up-release-candidate) · [Audit and safeguards](../../newsis-field-sales/SYNC_RELIABILITY_FOLLOWUP.md) |
 | Autonomous ERP return decisions and balances in Field Sales (release candidate, PR #78) | [Detailed release notes](CHANGELOG.md#autonomous-erp-updates-in-field-sales-release-candidate-pr-78) · [Automatic refresh](user-guide/15-field-sales/README.md#automatic-route-refresh-during-a-shift) |
 | Empty bottle returns in Field Sales (switched off until set up) | [Bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) and [decisions before go-live](user-guide/15-field-sales/README.md#decisions-before-go-live) |

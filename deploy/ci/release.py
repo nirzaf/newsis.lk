@@ -1,14 +1,17 @@
 """Root-owned pull worker. Accept only an active, verified main push from NEWSIS."""
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
+from zipfile import ZipFile, BadZipFile
 
 ROOT = Path("/opt/newsis-delivery")
 HERE = Path(__file__).resolve().parent
@@ -137,6 +140,614 @@ def bottles_applied(src):
     )
 
 
+# Field Expense first adoption is a separate operator-controlled operation.
+# Both source policy files, the actual mounted observed layer, and an adoption
+# receipt must already have been verified by the operator. Never install from
+# main, never run reload_doc/migrate here, and never infer readiness from CI.
+EXPENSE_NAMES = (
+    "Field Expense Settings",
+    "Field Expense Category",
+    "Field Expense",
+    "Field Expense Revision",
+)
+EXPENSE_SCHEMA = tuple(
+    f"{DOCTYPES}/{slug}/{slug}.json"
+    for slug in (name.lower().replace(" ", "_") for name in EXPENSE_NAMES)
+)
+EXPENSE_PROXY = (
+    "newsis-field-sales/deploy/production.conf",
+    "newsis-field-sales/deploy/sales.conf",
+)
+EXPENSE_OPERATOR = "operator-evidence/expense-v1"
+EXPENSE_STRICT_SCOPE = "field-expense-v2"
+EXPENSE_DEFERRED_SCOPE = "field-expense-v3-deferred-device"
+EXPENSE_DEFERRED_DECISION = "owner-approved-normal-release-with-deferred-physical-acceptance"
+EXPENSE_DEVICE_DEADLINE_SECONDS = 7 * 24 * 60 * 60
+EXPENSE_DEVICE_DEADLINE_START = "verified-signed-live-and-authorized-expense-availability"
+EXPENSE_BUILD = "newsis-field-sales/apps/mobile/android/app/build.gradle"
+EXPENSE_ANDROID = "https://sales.newsis.lk/assets/android/"
+EXPENSE_LIVE_ID = "lk.newsis.sales.live"
+EXPENSE_TRAINING_ID = "lk.newsis.sales"
+EXPENSE_DEVICE_CHECKS = (
+    "camera_and_receipt", "offline_save", "restart_recovery", "reconnect_auto_sync",
+    "unchanged_replay", "approval_rejection_correction", "identity_revocation_privacy",
+    "sales_stock_collections_printing", "disabled_module",
+)
+EXPENSE_RPC = (
+    "expense_snapshot", "expense_submit", "expense_admin", "expense_decide",
+    "expense_receipt", "expense_report", "expense_export",
+)
+EXPENSE_MARKER = ("|" + "|".join(EXPENSE_RPC) + "|").encode()
+EXPENSE_CHECK = """
+import json, os, sys, frappe
+frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+frappe.connect()
+try:
+    definitions = json.loads(sys.argv[2])
+    ready = frappe.local.site == sys.argv[1]
+    for definition in definitions:
+        name = definition["name"]
+        if not frappe.db.exists("DocType", name):
+            ready = False
+            continue
+        meta = frappe.get_meta(name, cached=False)
+        single = bool(definition.get("issingle"))
+        ready &= bool(meta.issingle) == single
+        ready &= bool(frappe.db.table_exists(name, cached=False)) != single
+        ready &= (meta.autoname or "") == (definition.get("autoname") or "")
+        fields = {d["fieldname"]: d for d in definition["fields"]}
+        ready &= {f.fieldname for f in meta.fields} == set(fields)
+        for key, field in fields.items():
+            actual = meta.get_field(key)
+            if actual is None:
+                ready = False
+                continue
+            for attribute in ("fieldtype", "options", "default"):
+                observed = actual.get(attribute)
+                expected_value = field.get(attribute)
+                ready &= str("" if observed is None else observed) == str("" if expected_value is None else expected_value)
+            for attribute in ("reqd", "unique", "read_only"):
+                ready &= bool(actual.get(attribute)) == bool(field.get(attribute))
+            if not single:
+                ready &= bool(frappe.db.has_column(name, key))
+            if field.get("unique"):
+                # Require a real unique *single-column* index, not a composite
+                # index whose first column happens to match.
+                indexes = frappe.db.sql(
+                    "SELECT INDEX_NAME FROM information_schema.STATISTICS "
+                    "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s "
+                    "GROUP BY INDEX_NAME HAVING COUNT(*)=1 "
+                    "AND MAX(NON_UNIQUE)=0 AND MAX(COLUMN_NAME)=%s",
+                    ("tab"+name, key))
+                ready &= bool(indexes)
+        flags = ("read", "write", "create", "delete", "submit", "cancel",
+                 "amend", "share", "export", "import", "print", "email",
+                 "report", "select", "if_owner")
+        expected = {(p["role"], int(p.get("permlevel") or 0)): tuple(bool(p.get(f)) for f in flags)
+                    for p in definition["permissions"]}
+        actual = {(p.role, int(p.permlevel or 0)): tuple(bool(p.get(f)) for f in flags) for p in meta.permissions}
+        ready &= actual == expected and len(meta.permissions) == len(expected)
+    if ready:
+        # The installed backend still has the previous app image before
+        # activation. Do not import a not-yet-deployed DocType controller.
+        # Read actual persisted Single rows, fail on absent/duplicate values,
+        # and require explicit disabled state (not a cast default).
+        expected_single = {"enabled": "0"}
+        if any(f["fieldname"] == "pause_new_entries" for f in definitions[0]["fields"]):
+            expected_single["pause_new_entries"] = "0"
+        values = frappe.db.sql(
+            "SELECT field,value FROM tabSingles WHERE doctype=%s AND field IN (%s,%s)",
+            ("Field Expense Settings", "enabled", "pause_new_entries"))
+        ready &= len(values) == len(expected_single) and dict(values) == expected_single
+    print("t" if ready else "f")
+finally:
+    frappe.destroy()
+"""
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def protected_file(path, boundary, private=False):
+    """Trust only the intended operator-owned hierarchy, not just its leaf."""
+    if not path.is_relative_to(boundary) or not boundary.is_absolute():
+        return False
+    try:
+        if path.resolve() != path.absolute() or boundary.resolve() != boundary.absolute():
+            return False
+        mask = 0o077 if private else 0o022
+        for directory in (boundary, *(p for p in path.parents if p != boundary and p.is_relative_to(boundary))):
+            mode = directory.lstat()
+            if not stat.S_ISDIR(mode.st_mode) or mode.st_uid != os.geteuid() or mode.st_mode & mask:
+                return False
+        mode = path.lstat()
+        if not stat.S_ISREG(mode.st_mode) or mode.st_uid != os.geteuid() or mode.st_mode & mask:
+            return False
+        return not private or stat.S_IMODE(mode.st_mode) in (0o400, 0o600)
+    except (OSError, RuntimeError):
+        return False
+
+
+def public_copy(a, a_root, b, b_root):
+    return protected_file(a, a_root) and protected_file(b, b_root) and a.read_bytes() == b.read_bytes()
+
+
+def private_evidence(item):
+    if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+        return None
+    relative, checksum = item["path"], item["sha256"]
+    if not isinstance(relative, str) or Path(relative).is_absolute() or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
+        return None
+    path = ROOT / relative
+    if (not path.is_relative_to(ROOT / EXPENSE_OPERATOR)
+            or not protected_file(path, ROOT, private=True) or not path.stat().st_size
+            or digest(path) != checksum):
+        return None
+    return path
+
+
+def expense_policy_from_prior(prior, candidate):
+    marker = b"|sales_exposure|outlet_identity"
+    addition = ("|" + "|".join(EXPENSE_RPC)).encode()
+    original = prior.read_bytes()
+    return (original.count(marker) == 1 and addition not in original
+            and original.replace(marker, b"|sales_exposure" + addition + b"|outlet_identity", 1)
+            == candidate.read_bytes())
+
+
+def expense_method_line(path):
+    lines = [line for line in path.read_bytes().splitlines()
+             if line.lstrip().startswith(b"location ~ ^/api/method/")]
+    if len(lines) == 1 and lines[0].count(EXPENSE_MARKER) == 1:
+        return lines[0]
+    return None
+
+
+def expense_versions(src):
+    source = src / EXPENSE_BUILD
+    if not protected_file(source, src):
+        return None
+    text = source.read_text()
+    codes = re.findall(r"^\s*versionCode = live \? ([0-9]+) : ([0-9]+)\s*$", text, re.M)
+    names = re.findall(r'^\s*versionName = live \? "([0-9.]+)" : "([0-9.]+)"\s*$', text, re.M)
+    if len(codes) != 1 or len(names) != 1:
+        return None
+    live, training = map(int, codes[0])
+    lv, tv = names[0]
+    if not (0 < live < 2**31 and 0 < training < 2**31
+            and all(re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", v) for v in names[0])):
+        return None
+    return {
+        "live": dict(package=EXPENSE_LIVE_ID, version_code=live, version_name=lv),
+        "training": dict(package=EXPENSE_TRAINING_ID, version_code=training, version_name=tv),
+    }
+
+
+def expense_feed():
+    data = json.loads(read("curl", "-fsSL", "--max-time", "12", EXPENSE_ANDROID + "latest.json"))
+    code = data.get("versionCode")
+    name = data.get("versionName")
+    checksum = data.get("sha256")
+    size = data.get("size")
+    minimum = data.get("minimumVersionCode")
+    if (data.get("package") != EXPENSE_LIVE_ID or type(code) is not int or code < 1
+            or not isinstance(name, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", name)
+            or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum)
+            or type(size) is not int or not 0 < size <= 80 * 1024 * 1024
+            or type(minimum) is not int or not 0 <= minimum <= code):
+        raise ValueError("Existing public Android feed is invalid")
+    return dict(package=EXPENSE_LIVE_ID, versionCode=code, versionName=name,
+                sha256=checksum, size=size, minimumVersionCode=minimum)
+
+
+def expense_candidate(src, receipt):
+    candidate = receipt.get("candidate")
+    versions = expense_versions(src)
+    if (not isinstance(candidate, dict) or set(candidate) != {"commit", "tree", "live", "training"}
+            or versions is None or any(candidate.get(k) != v for k, v in versions.items())
+            or any(type(candidate[k].get("version_code")) is not int for k in ("live", "training"))):
+        return None
+    revision, tree = candidate["commit"], candidate["tree"]
+    if not all(isinstance(x, str) and re.fullmatch(SHA, x) for x in (revision, tree)):
+        return None
+    if (read("git", "rev-parse", "HEAD^{tree}", cwd=src) != tree
+            or read("git", "rev-parse", revision + "^{tree}", cwd=src) != tree
+            or read("git", "status", "--porcelain", "--untracked-files=no", cwd=src)):
+        return None
+    # A normal merge preserves the reviewed branch as ancestry and its exact
+    # final tree. Any later source movement requires a fresh receipt and APK.
+    run("git", "merge-base", "--is-ancestor", revision, "HEAD", cwd=src)
+    feed = expense_feed()
+    if receipt.get("prior_live_feed") != feed or versions["live"]["version_code"] <= feed["versionCode"]:
+        return None
+    return candidate
+
+
+def all_checked(value, keys):
+    return isinstance(value, dict) and set(value) == set(keys) and all(v is True for v in value.values())
+
+
+def expense_acceptance_evidence(candidate, receipt, evidence):
+    """Bind actual protected acceptance and fresh recovery records to this maintenance."""
+    maintenance = receipt.get("maintenance")
+    if not isinstance(maintenance, dict) or set(maintenance) != {"not_before", "not_after", "adopted_at", "approval"}:
+        return False
+    start, end, adopted = (maintenance[k] for k in ("not_before", "not_after", "adopted_at"))
+    now = int(time.time())
+    if (not all(type(x) is int for x in (start, end, adopted))
+            or not 0 < start <= adopted <= now <= end
+            or private_evidence(maintenance["approval"]) is None):
+        return False
+    bindings = {"candidate_commit": candidate["commit"], "candidate_tree": candidate["tree"]}
+    for key, site in (("live_backup_restore", SITE), ("training_backup_restore", "sales-pilot.local")):
+        document = json.loads(evidence[key].read_text())
+        backup, restore = document.get("backup_completed_at"), document.get("restore_completed_at")
+        expected_checks = {"database": True, "public_files": True, "private_files": True,
+                           "isolated_restore": True, "rollback_points_preserved": True}
+        digests = document.get("backup_sha256")
+        if (document.get("scope") != "expense-backup-restore-v1" or document.get("site") != site
+                or any(document.get(k) != v for k,v in bindings.items())
+                or not all(type(x) is int for x in (backup, restore))
+                or not start <= backup <= restore <= adopted
+                or not all_checked(document.get("checks"), expected_checks)
+                or not isinstance(digests, dict) or set(digests) != {"database", "public_files", "private_files"}
+                or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in digests.values())
+                or private_evidence(document.get("proof")) is None):
+            return False
+    for key, scope in (("isolated_acceptance", "expense-isolated-acceptance-v1"),
+                       ("gateway_acceptance", "expense-gateway-acceptance-v1")):
+        document = json.loads(evidence[key].read_text())
+        completed = document.get("completed_at")
+        if (document.get("scope") != scope or any(document.get(k) != v for k,v in bindings.items())
+                or document.get("passed") is not True or type(completed) is not int
+                or not 0 < completed <= adopted or private_evidence(document.get("proof")) is None):
+            return False
+    return True
+
+
+def physical_android_verified(candidate, path, adopted_at):
+    record = json.loads(path.read_text())
+    if (record.get("scope") != "expense-physical-training-v1"
+            or record.get("candidate_commit") != candidate["commit"]
+            or record.get("candidate_tree") != candidate["tree"]
+            or not all_checked(record.get("checks"), EXPENSE_DEVICE_CHECKS)
+            or record.get("device_scope") != "dedicated-synthetic-training"
+            or type(record.get("completed_at")) is not int
+            or not 0 < record["completed_at"] <= adopted_at
+            or private_evidence(record.get("proof")) is None):
+        return False
+    checked = training_candidate_verified(candidate, record.get("apk"), record.get("provenance"))
+    return checked is not None and record.get("installed_apk") == checked["apk"]
+
+
+def training_candidate_verified(candidate, apk_reference, provenance_reference):
+    """Verify retained actual CI training bytes, NOT an installed device."""
+    apk = private_evidence(apk_reference)
+    provenance_path = private_evidence(provenance_reference)
+    if apk is None or provenance_path is None or apk.suffix != ".apk" or apk.stat().st_size > 80 * 1024 * 1024:
+        return None
+    provenance = json.loads(provenance_path.read_text())
+    if not isinstance(provenance, dict):
+        return None
+    tested = provenance.get("apk")
+    if (provenance.get("schema") != "newsis-training-apk-v1"
+            or not candidate_provenance(candidate, provenance)
+            or not isinstance(tested, dict) or any(tested.get(k) != v for k, v in candidate["training"].items())
+            or type(tested.get("version_code")) is not int or type(tested.get("size")) is not int
+            or tested.get("sha256") != digest(apk) or tested.get("size") != apk.stat().st_size
+            or not isinstance(tested.get("signer_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", tested["signer_sha256"])):
+        return None
+    # CI used aapt/apksigner. Retain the exact actual training bytes, distinct
+    # from later proof of a physical installation.
+    with ZipFile(apk) as bundle:
+        if not {"AndroidManifest.xml", "assets/capacitor.config.json", "assets/public/index.html"} <= set(bundle.namelist()):
+            return None
+        config = bundle.getinfo("assets/capacitor.config.json")
+        if not 0 < config.file_size <= 65536:
+            return None
+        if json.loads(bundle.read(config))["appId"] != EXPENSE_TRAINING_ID:
+            return None
+        if not bundle.getinfo("assets/public/index.html").file_size:
+            return None
+    return provenance
+
+
+def candidate_provenance(candidate, provenance):
+    return (isinstance(provenance, dict)
+            and provenance.get("candidate_commit") == candidate["commit"]
+            and provenance.get("candidate_tree") == candidate["tree"]
+            and isinstance(provenance.get("checkout_commit"), str)
+            and re.fullmatch(SHA, provenance["checkout_commit"]) is not None
+            and all(type(provenance.get(k)) is int and provenance[k] > 0 for k in ("run_id", "run_attempt")))
+
+
+def exact_candidate_ci(candidate, provenance, artifacts, members):
+    """Check the actual public GitHub run, not a locally asserted green flag."""
+    number, attempt = provenance["run_id"], provenance["run_attempt"]
+    run = github(f"/actions/runs/{number}")
+    if not (run.get("id") == number and run.get("run_attempt") == attempt
+            and run.get("head_sha") == candidate["commit"]
+            and run.get("event") == "pull_request"
+            and run.get("path") == ".github/workflows/newsis.yml"
+            and run.get("status") == "completed" and run.get("conclusion") == "success"
+            and run.get("repository", {}).get("full_name") == "nirzaf/newsis.lk"
+            and run.get("head_repository", {}).get("full_name") == "nirzaf/newsis.lk"):
+        return False
+    jobs = github(f"/actions/runs/{number}/attempts/{attempt}/jobs")["jobs"]
+    states = {job["name"]: job.get("conclusion") for job in jobs}
+    if len(jobs) != len(states) or not all(states.get(name) == "success" for name in REQUIRED):
+        return False
+    # Bind retained artifact ZIP bytes to the actual GitHub run's SHA-256
+    # digests, including the precise files within them. Never fetch an
+    # unsigned Live APK from a PR (only metadata is a PR artifact).
+    if not isinstance(artifacts, dict) or set(artifacts) != set(members):
+        return False
+    listed = github(f"/actions/runs/{number}/artifacts")["artifacts"]
+    for name, expected_members in members.items():
+        item = artifacts[name]
+        if not isinstance(item, dict) or set(item) != {"id", "archive"} or type(item["id"]) is not int:
+            return False
+        matches = [a for a in listed if a.get("name") == name and a.get("id") == item["id"]]
+        archive_path = private_evidence(item["archive"])
+        if (len(matches) != 1 or archive_path is None or archive_path.suffix != ".zip"
+                or not 0 < archive_path.stat().st_size <= 120 * 1024 * 1024
+                or matches[0].get("digest") != "sha256:" + digest(archive_path)
+                or matches[0].get("size_in_bytes") != archive_path.stat().st_size):
+            return False
+        with ZipFile(archive_path) as archive:
+            for basename, protected in expected_members.items():
+                files = [info for info in archive.infolist() if not info.is_dir() and Path(info.filename).name == basename]
+                if (protected is None or len(files) != 1 or files[0].file_size != protected.stat().st_size
+                        or hashlib.sha256(archive.read(files[0])).hexdigest() != digest(protected)):
+                    return False
+    return True
+
+
+def deferred_android_authorized(candidate, path, maintenance):
+    """An explicit reviewed exception to timing ONLY; physical status stays pending."""
+    record = json.loads(path.read_text())
+    if not isinstance(record, dict) or set(record) != {
+            "scope", "candidate_commit", "candidate_tree", "decision", "physical_status",
+            "approved_at", "deadline_seconds", "deadline_start", "owner_approval", "independent_review", "post_release_plan",
+            "training_apk", "training_provenance", "live_provenance", "ci_artifacts"}:
+        return False
+    adopted, end = maintenance["adopted_at"], maintenance["not_after"]
+    approved = record["approved_at"]
+    if (record["scope"] != "expense-deferred-physical-v1"
+            or record["decision"] != EXPENSE_DEFERRED_DECISION
+            or record["physical_status"] != "pending-post-release"
+            or record["candidate_commit"] != candidate["commit"] or record["candidate_tree"] != candidate["tree"]
+            or type(approved) is not int or not 0 < approved <= adopted <= int(time.time()) <= end
+            or type(record["deadline_seconds"]) is not int or record["deadline_seconds"] != EXPENSE_DEVICE_DEADLINE_SECONDS
+            or record["deadline_start"] != EXPENSE_DEVICE_DEADLINE_START
+            or private_evidence(record["owner_approval"]) is None
+            or private_evidence(record["independent_review"]) is None):
+        return False
+    plan_path = private_evidence(record["post_release_plan"])
+    live_path = private_evidence(record["live_provenance"])
+    if plan_path is None or live_path is None:
+        return False
+    plan = json.loads(plan_path.read_text())
+    if (not isinstance(plan, dict) or set(plan) != {"scope", "candidate_commit", "candidate_tree",
+            "live", "deadline_seconds", "deadline_start", "checks", "disable_and_recover"}
+            or plan["scope"] != "expense-post-release-device-plan-v1"
+            or plan["candidate_commit"] != candidate["commit"] or plan["candidate_tree"] != candidate["tree"]
+            or plan["live"] != candidate["live"]
+            or type(plan["deadline_seconds"]) is not int or plan["deadline_seconds"] != EXPENSE_DEVICE_DEADLINE_SECONDS
+            or plan["deadline_start"] != EXPENSE_DEVICE_DEADLINE_START
+            or plan["checks"] != {key: "pending" for key in EXPENSE_DEVICE_CHECKS}
+            or private_evidence(plan["disable_and_recover"]) is None):
+        return False
+    training = training_candidate_verified(candidate, record["training_apk"], record["training_provenance"])
+    live = json.loads(live_path.read_text())
+    if (training is None or not isinstance(live, dict)
+            or live.get("schema") != "newsis-live-unsigned-apk-v1"
+            or not candidate_provenance(candidate, live)
+            or any(live[k] != training[k] for k in ("checkout_commit", "run_id", "run_attempt"))):
+        return False
+    metadata = live.get("apk")
+    if (not isinstance(metadata, dict) or set(metadata) != {
+            "package", "version_code", "version_name", "sha256", "size", "signed", "debug"}
+            or any(metadata.get(k) != v for k, v in candidate["live"].items())
+            or type(metadata.get("version_code")) is not int
+            or metadata["signed"] is not False or metadata["debug"] is not False
+            or not isinstance(metadata["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", metadata["sha256"])
+            or type(metadata["size"]) is not int or not 0 < metadata["size"] <= 80 * 1024 * 1024):
+        return False
+    # This proves the CI build and the explicit deferral decision, not signed
+    # Live distribution or any physical-device outcome.
+    return exact_candidate_ci(candidate, live, record["ci_artifacts"], {
+        "newsis-field-training": {
+            "app-debug.apk": private_evidence(record["training_apk"]),
+            "training-apk-provenance.json": private_evidence(record["training_provenance"]),
+        },
+        "newsis-live-build-provenance": {"live-apk-provenance.json": live_path},
+    })
+
+
+def expense_adopted(src):
+    managed = EXPENSE_SCHEMA + EXPENSE_PROXY
+    if not reviewed(src, managed) or not all(
+        protected_file(ROOT / "verified-schema" / name, ROOT)
+        and protected_file(src / name, src)
+        for name in managed
+    ):
+        return False
+    live_raw = ERP / "field-live/production.conf"
+    live_observed = ERP / "field-live/observed.conf"
+    training = DEMO / "sales.conf"
+    receipt_path = ROOT / EXPENSE_OPERATOR / "adoption.json"
+    if not protected_file(receipt_path, ROOT, private=True):
+        return False
+    try:
+        receipt = json.loads(receipt_path.read_text())
+        definitions = [json.loads((src / path).read_text()) for path in EXPENSE_SCHEMA]
+        if tuple(d["name"] for d in definitions) != EXPENSE_NAMES:
+            return False
+        if tuple(d.get("doctype") for d in definitions) != ("DocType",) * 4:
+            return False
+        if receipt.get("scope") not in (EXPENSE_STRICT_SCOPE, EXPENSE_DEFERRED_SCOPE) or receipt.get("controller_sha256") != digest(Path(__file__)):
+            return False
+        if receipt.get("files") != {name: digest(src / name) for name in managed}:
+            return False
+        prior = receipt.get("prior_policy")
+        if not isinstance(prior, dict) or set(prior) != {"live", "training", "observed"}:
+            return False
+        old_live, old_training, old_observed = (private_evidence(prior[k]) for k in ("live", "training", "observed"))
+        observed_receipt = private_evidence(receipt.get("observed_policy"))
+        if any(p is None for p in (old_live, old_training, old_observed, observed_receipt)):
+            return False
+        if not (public_copy(src / EXPENSE_PROXY[0], src, live_raw, ERP)
+                and public_copy(src / EXPENSE_PROXY[1], src, training, DEMO)
+                and protected_file(live_observed, ERP)
+                and observed_receipt.read_bytes() == live_observed.read_bytes()
+                and expense_policy_from_prior(old_live, live_raw)
+                and expense_policy_from_prior(old_training, training)
+                and expense_policy_from_prior(old_observed, live_observed)):
+            return False
+        line = expense_method_line(live_raw)
+        if (line is None or expense_method_line(live_observed) != line
+                or expense_method_line(training) is None
+                or b"location ^~ /assets/android/" not in live_observed.read_bytes()
+                or b"location = /_field-signal" not in live_observed.read_bytes()):
+            return False
+        evidence = receipt.get("evidence")
+        deferred = receipt["scope"] == EXPENSE_DEFERRED_SCOPE
+        if deferred:
+            # The alternative specifically depends on the independently
+            # verified new-entry-only pause capability, not global disable.
+            pause = [f for f in definitions[0]["fields"] if f.get("fieldname") == "pause_new_entries"]
+            if (len(pause) != 1 or pause[0].get("fieldtype") != "Check" or str(pause[0].get("default")) != "0"):
+                return False
+        required = {"live_backup_restore", "training_backup_restore",
+                    "isolated_acceptance", "gateway_acceptance",
+                    "deferred_android" if deferred else "physical_android"}
+        if not isinstance(evidence, dict) or set(evidence) != required:
+            return False
+        verified = {key: private_evidence(value) for key, value in evidence.items()}
+        if any(value is None for value in verified.values()):
+            return False
+        candidate = expense_candidate(src, receipt)
+        if candidate is None or not expense_acceptance_evidence(candidate, receipt, verified):
+            return False
+        if deferred:
+            if not deferred_android_authorized(candidate, verified["deferred_android"], receipt["maintenance"]):
+                return False
+        elif not physical_android_verified(candidate, verified["physical_android"],
+                                           receipt["maintenance"]["adopted_at"]):
+            return False
+        for container, policy in (("erpnext-field-web-1", live_observed),
+                                  ("newsis-field-web-1", training)):
+            mounts = json.loads(read("docker", "inspect", "--format", "{{json .Mounts}}", container))
+            mounted = [m for m in mounts if m.get("Destination") == "/etc/nginx/conf.d/default.conf"]
+            if len(mounted) != 1 or mounted[0].get("Type") != "bind" or mounted[0].get("RW") is not False or mounted[0].get("Source") != str(policy):
+                return False
+            report = read("docker", "exec", container, "sha256sum", "/etc/nginx/conf.d/default.conf").split()
+            if not report or report[0] != digest(policy):
+                return False
+            read("docker", "exec", container, "nginx", "-t")
+        return all(
+            read("docker", "exec", container, "env/bin/python", "-c", EXPENSE_CHECK, site,
+                 json.dumps(definitions)) == "t"
+            for container, site in (("erpnext-backend-1", SITE),
+                                    ("newsis-field-backend-1", "sales-pilot.local"))
+        )
+    except (KeyError, TypeError, ValueError, OSError, BadZipFile, subprocess.CalledProcessError):
+        return False
+
+
+def expense_acceptance_summary():
+    """Record the actual reviewed route in the private immutable release receipt."""
+    path = ROOT / EXPENSE_OPERATOR / "adoption.json"
+    if not protected_file(path, ROOT, private=True):
+        raise RuntimeError("Missing protected expense adoption receipt")
+    adoption = json.loads(path.read_text())
+    summary = {
+        "scope": adoption["scope"],
+        "candidate_commit": adoption["candidate"]["commit"],
+        "candidate_tree": adoption["candidate"]["tree"],
+        "physical_status": ("pending-post-release" if adoption["scope"] == EXPENSE_DEFERRED_SCOPE
+                            else "verified-training"),
+        "adoption_receipt_sha256": digest(path),
+    }
+    if adoption["scope"] == EXPENSE_DEFERRED_SCOPE:
+        evidence = private_evidence(adoption["evidence"]["deferred_android"])
+        if evidence is None:
+            raise RuntimeError("Missing protected deferred acceptance evidence")
+        deferred = json.loads(evidence.read_text())
+        summary["deadline_seconds"] = deferred["deadline_seconds"]
+        summary["deadline_start"] = deferred["deadline_start"]
+        # A signed mirror and authorized activation have not happened inside
+        # this app deployment receipt. Do not invent an absolute deadline.
+        summary["deadline_status"] = "pending-verified-availability"
+    return summary
+
+
+def expense_paths_changed(files, src):
+    if any(name in EXPENSE_SCHEMA or name == EXPENSE_PROXY[1] for name in files):
+        return True
+    if EXPENSE_PROXY[0] in files and src is not None:
+        proxy = src / EXPENSE_PROXY[0]
+        return proxy.is_file() and any(rpc.encode() in proxy.read_bytes() for rpc in EXPENSE_RPC)
+    return False
+
+
+def expense_http_status(url, workspace=None):
+    args = ["curl", "-sS", "--max-time", "12", "-o", "/dev/null", "-w", "%{http_code}"]
+    if workspace:
+        args += ["-H", "X-Newsis-Workspace: " + workspace]
+    return read(*args, url)
+
+
+def expense_verify_existing_mirror(feed):
+    result = read("curl", "-fsSL", "--head", "--max-time", "12",
+                  EXPENSE_ANDROID + feed["sha256"] + ".apk")
+    # The last HTTP block is the actual current package, not a redirect or
+    # a successful SPA fallback. No new APK is published by this check.
+    last = re.split(r"\r?\n\r?\n", result.strip())[-1]
+    if (not re.match(r"HTTP/[^ ]+ 200(?: |\r?\n)", last)
+            or not re.search(r"(?im)^Content-Length:\s*" + str(feed["size"]) + r"\s*$", last)
+            or not re.search(r"(?im)^Content-Type:\s*application/vnd\.android\.package-archive\s*$", last)):
+        raise RuntimeError("Existing verified Android mirror is no longer accessible")
+
+
+def expense_verify_relay_listener():
+    # Existing relay has only a POST handler. GET 501 from within the actual
+    # gateway proves the previously configured listener is reachable without
+    # emitting fabricated telemetry. The public GET remains forbidden.
+    reply = subprocess.run(
+        ["docker", "exec", "erpnext-field-web-1", "wget", "-S", "-O", "/dev/null",
+         "-T", "5", "http://172.30.109.2:4320/_field-signal"],
+        capture_output=True, text=True, timeout=12)
+    if not re.search(r"HTTP/1\.[01] 501 Unsupported method", reply.stderr):
+        raise RuntimeError("Existing telemetry relay is no longer reachable")
+
+
+def expense_after_activation(src):
+    verify()
+    # Read actual mounted config, DB metadata and the same protected receipt
+    # again after service recreation. Guest-only HTTP probes have no sale,
+    # collection, expense or telemetry side effects.
+    if not expense_adopted(src):
+        raise RuntimeError("Field Expense protection changed during activation")
+    api = "/api/method/newsis_field_sales.api.v1.expense_snapshot"
+    for origin, workspace in (("https://sales.newsis.lk", "production"),
+                              ("https://saledemo.newsis.lk", "training")):
+        if expense_http_status(origin + api, workspace) not in ("401", "403"):
+            raise RuntimeError("Expense guest denial or actual gateway reload failed")
+        if expense_http_status(origin + "/api/method/frappe.client.get", workspace) != "404":
+            raise RuntimeError("Unexpected generic Frappe API exposure")
+    if expense_http_status("https://sales.newsis.lk" + api, "training") != "403":
+        raise RuntimeError("Live workspace isolation failed")
+    # GET must remain denied for the POST-only telemetry route, and the
+    # previously published Android binary must remain accessible.
+    if expense_http_status("https://sales.newsis.lk/_field-signal") not in ("403", "405"):
+        raise RuntimeError("Observed telemetry gateway route changed")
+    expense_verify_relay_listener()
+    expense_verify_existing_mirror(expense_feed())
+
+
 def centre_applied(src):
     return reviewed(src, CENTRE_SCHEMA) and read(
         "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
@@ -162,8 +773,16 @@ def components(files, src=None):
         if not bottles_applied(src):
             raise ValueError("Operator-managed bottle return DocTypes not verified")
         selected.update(("erp", "orders"))
+    expense_change = expense_paths_changed(files, src)
+    if expense_change:
+        if not expense_adopted(src):
+            raise ValueError("Operator-managed Field Expense schema/gateway adoption not verified")
+        if any(name in EXPENSE_SCHEMA for name in files):
+            selected.update(("erp", "orders"))
     for name in files:
         if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA:
+            continue
+        if expense_change and (name in EXPENSE_SCHEMA or name in EXPENSE_PROXY):
             continue
         path = Path(name)
         # An operator must already have installed this exact proxy policy.
@@ -403,7 +1022,7 @@ def start(root, services):
     )
 
 
-def activate(files, projects, archive, check=verify):
+def activate(files, projects, archive, check=verify, rollback_check=None):
     """Retain the exact overrides and mounted files, including absent overrides."""
     old = {}
     attempted = []
@@ -436,7 +1055,7 @@ def activate(files, projects, archive, check=verify):
                 errors.append(str(root))
         if errors:
             raise RuntimeError("Rollback needs attention: " + ", ".join(errors))
-        check()
+        (rollback_check or check)()
         raise
 
 
@@ -616,8 +1235,10 @@ def release(sha, number, attempt):
     if read("git", "rev-parse", "HEAD", cwd=src) != sha:
         raise RuntimeError("Main changed while preparing the release")
     run("git", "merge-base", "--is-ancestor", last, sha, cwd=src)
-    files = read("git", "diff", "--no-renames", "--name-only", "-z", last, sha, cwd=src)
-    selected = components(files.split("\0"), src)
+    files = read("git", "diff", "--no-renames", "--name-only", "-z", last, sha, cwd=src).split("\0")
+    expense_change = expense_paths_changed(files, src)
+    selected = components(files, src)
+    expense_summary = expense_acceptance_summary() if expense_change else None
     print("Releasing", sha, sorted(selected), flush=True)
     if any(p.is_symlink() for p in src.rglob("*")):
         raise ValueError("Symlinks require review")
@@ -655,10 +1276,30 @@ def release(sha, number, attempt):
         current(sha)
         if not active(sha, number, attempt):
             raise RuntimeError("Production job no longer active")
-        activate(changes, projects, archive)
+        if expense_change:
+            # The controller holds release.lock for this entire normal
+            # delivery. Repeat the actual adoption gate immediately before
+            # activation, after all lengthy image/staging/backup preparation.
+            if not expense_adopted(src) or expense_acceptance_summary() != expense_summary:
+                raise RuntimeError("Field Expense adoption no longer verified before activation")
+            def check_expense_activation():
+                expense_after_activation(src)
+                if expense_acceptance_summary() != expense_summary:
+                    raise RuntimeError("Field Expense adoption evidence changed during activation")
+            activate(changes, projects, archive, check=check_expense_activation,
+                     rollback_check=verify)
+        else:
+            activate(changes, projects, archive)
     else:
         current(sha)
-        verify()
+        if expense_change:
+            if not active(sha, number, attempt):
+                raise RuntimeError("Production job no longer active")
+            expense_after_activation(src)
+            if expense_acceptance_summary() != expense_summary:
+                raise RuntimeError("Field Expense adoption evidence changed during activation")
+        else:
+            verify()
     receipt = {
         "commit": sha,
         "previous": last,
@@ -668,6 +1309,8 @@ def release(sha, number, attempt):
         "attempt": attempt,
         "completed": int(time.time()),
     }
+    if expense_change:
+        receipt["expense_acceptance"] = expense_summary
     atomic(work / "receipt.json", json.dumps(receipt).encode())
     atomic(ROOT / "last", (sha + "\n").encode())
     control = Path("/etc/newsis-observability/control")

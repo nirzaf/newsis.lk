@@ -26,6 +26,7 @@ class FieldSalesPlugin : Plugin() {
     private val io = Executors.newSingleThreadExecutor()
     private val printing = Executors.newSingleThreadExecutor()
     private val network = Executors.newSingleThreadExecutor()
+    private val expenses = Executors.newSingleThreadExecutor()
 
     private val preferences get() = context.getSharedPreferences("screen",Context.MODE_PRIVATE)
     private val isProtected get() = preferences.getBoolean("biometric",false)
@@ -34,9 +35,9 @@ class FieldSalesPlugin : Plugin() {
     @Volatile private var download: Ledger.Download? = null
 
     // Restrict interactive methods, independently from native background delivery.
-    private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, printerJob: Boolean = false, action: (Ledger) -> JSONObject?) {
+    private fun run(call: PluginCall, background: Boolean = false, allowLocked: Boolean = false, printerJob: Boolean = false, expenseJob: Boolean = false, action: (Ledger) -> JSONObject?) {
         val app = context.applicationContext
-        (if (printerJob) printing else if (background) network else io).execute {
+        (if (printerJob) printing else if (expenseJob) expenses else if (background) network else io).execute {
             try {
                 val result = Ledger(app).use { db ->
                     if (!allowLocked && isProtected && unlockedSession != db.session().sid)
@@ -47,7 +48,9 @@ class FieldSalesPlugin : Plugin() {
             } catch (e: FieldError) {
                 call.reject(e.message,e.code)
             } catch (e: ApiFailure) {
-                if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
+                if (expenseJob) call.reject("Expense request not accepted.", "EXPENSE_HTTP", null,
+                    JSObject().put("status", if (e.denied) 401 else e.code).put("retryAt", e.serverRetryAt ?: 0L))
+                else if (e.denied) call.reject("Sign-in or device approval required.", "AUTH_REQUIRED")
                 else if (e.code == 409) call.reject(e.detail ?: ConflictMessage.http("", ""), "ERP_CONFLICT")
                 else if (e.retryable) call.reject("Service temporarily unavailable. Saved records will retry automatically.", "NETWORK_UNAVAILABLE")
                 else call.reject("Request rejected. Keep your records and contact your supervisor.")
@@ -177,6 +180,29 @@ class FieldSalesPlugin : Plugin() {
             download = Ledger.Download(s.sid, route.getString("route"), route.getString("warehouse"), System.currentTimeMillis())
             JSONObject().put("data",data)
         }
+    }
+
+    private fun expenseOwner(call: PluginCall, db: Ledger): Session {
+        val s = db.session()
+        val owner = org.json.JSONArray(requireNotNull(call.getString("owner")))
+        if (owner.length() != 2 || owner.getString(0) != s.user || owner.getString(1) != s.device)
+            throw FieldError("Expense session changed.", "AUTH_REQUIRED")
+        return s
+    }
+
+    @PluginMethod fun expenseLoad(call: PluginCall) = run(call, expenseJob=true) { db ->
+        db.expenseLoad(expenseOwner(call,db))
+    }
+
+    @PluginMethod fun expenseSave(call: PluginCall) = run(call, expenseJob=true) { db ->
+        db.expenseSave(expenseOwner(call,db),call.data.getLong("version"),requireNotNull(call.getString("body")))
+    }
+
+    @PluginMethod fun expenseRpc(call: PluginCall) = run(call, expenseJob=true) { db ->
+        val s = expenseOwner(call,db)
+        val result = SalesApi.expense(s,requireNotNull(call.getString("method")),call.data.optJSONObject("arguments") ?: JSONObject())
+        if (s.sid != db.session().sid) throw FieldError("Session changed.", "AUTH_REQUIRED")
+        result
     }
 
     @PluginMethod fun invoiceChanges(call: PluginCall) = run(call, true) { db ->

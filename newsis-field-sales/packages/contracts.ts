@@ -274,6 +274,7 @@ export type SyncHealth = {
   serverLimit: boolean
 }
 export interface MobileProps {
+  expenses?: import("./expenses").ExpenseModule
   printerSettings?: import('react').ReactNode
   state: State
   queue: QueueRow[]

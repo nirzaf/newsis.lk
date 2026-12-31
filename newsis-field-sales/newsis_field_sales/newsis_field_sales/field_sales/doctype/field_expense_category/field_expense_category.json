@@ -1,0 +1,80 @@
+{
+ "doctype": "DocType",
+ "name": "Field Expense Category",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "category_name",
+   "label": "Category",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "limit_cents",
+   "label": "Review limit (LKR cents; blank = no limit)",
+   "fieldtype": "Data",
+   "description": "Exceeded limits always need approval."
+  },
+  {
+   "fieldname": "approval_required",
+   "label": "Approval required",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "auto_approve_cents",
+   "label": "Automatically approve up to (LKR cents; blank = never)",
+   "fieldtype": "Data",
+   "description": "Only when approval is required and amount is within the review limit."
+  },
+  {
+   "fieldname": "receipt_required",
+   "label": "Receipt required",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "edit_pending",
+   "label": "Allow representative to edit pending expenses",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "resubmit_rejected",
+   "label": "Allow representative to correct rejected expenses",
+   "fieldtype": "Check",
+   "default": "1"
+  }
+ ],
+ "field_order": [
+  "category_name",
+  "enabled",
+  "limit_cents",
+  "approval_required",
+  "auto_approve_cents",
+  "receipt_required",
+  "edit_pending",
+  "resubmit_rejected"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "autoname": "hash"
+}

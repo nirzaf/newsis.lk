@@ -35,6 +35,7 @@ export const pages = {
   collections: ['Collections', Wallet],
   receivables: ['Receivables', FileText],
   settlements: ['Settlements', Banknote],
+  expenses: ['Expenses', Wallet],
   approvals: ['Approval centre', ClipboardCheck],
   devices: ['Devices', Smartphone],
   incidents: ['Sync issues', CircleAlert],
@@ -50,16 +51,17 @@ type Group = { title: string; items: Page[] }
 const groups: Group[] = [
   { title: 'Field operations', items: ['transactions', 'routes', 'sessions', 'visits', 'stock'] },
   { title: 'Bottle returns', items: ['bottles'] },
-  { title: 'Finance', items: ['collections', 'receivables', 'settlements'] },
+  { title: 'Finance', items: ['collections', 'receivables', 'settlements', 'expenses'] },
   { title: 'Management', items: ['approvals', 'devices', 'incidents'] },
   { title: 'Insights', items: ['reports', 'exposure'] },
   { title: 'Settings', items: ['setup', 'business'] },
 ]
 
-export function navigation(manager: boolean, accounts: boolean, warehouse: boolean) {
+export function navigation(manager: boolean, accounts: boolean, warehouse: boolean, expenses = false) {
   const visible = (page: Page) => {
     if (page === 'setup') return manager && production
     if (page === 'bottles') return manager || warehouse || accounts
+    if (page === 'expenses') return expenses && (manager || accounts)
     if (page === 'approvals' || manager) return true
     if (page === 'stock') return warehouse
     return accounts && ['transactions', 'collections', 'receivables', 'settlements'].includes(page)

@@ -38,7 +38,7 @@ export type Page =
 	| "Return"
 	| "Sync"
 	| "Bottles"
-	| "Printer";
+	| "Printer" | "Expenses";
 export type Cart = NonNullable<State["draft"]>;
 export type Desk = MobileProps & {
 	go: (page: Page, id?: string) => void;

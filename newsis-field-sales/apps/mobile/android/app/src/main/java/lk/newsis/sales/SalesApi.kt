@@ -177,6 +177,24 @@ internal object SalesApi : Delivery {
         }
     }
 
+    fun expense(s: Session, method: String, args: JSONObject): JSONObject {
+        // This is not a generic network bridge; only the three representative
+        // endpoints and the authenticated device are exposed.
+        val path = api + method
+        val response = when (method) {
+            "expense_snapshot" -> call(path+"?deviceId="+s.device,s.sid)
+            "expense_submit" -> call(path,s.sid,s.csrf,JSONObject().put("deviceId",s.device).put("entry",args.getJSONObject("entry")))
+            "expense_receipt" -> {
+                val id = args.getString("expenseId")
+                require(id.matches(Regex("[0-9a-f-]{36}")))
+                call(path+"?deviceId="+s.device+"&expenseId="+id,s.sid)
+            }
+            else -> throw FieldError("Unsupported expense operation.")
+        }
+        if (setOf("error","exception","exc","exc_type").any { response.has(it) }) throw UnconfirmedReceipt()
+        return response.optJSONObject("message") ?: throw UnconfirmedReceipt()
+    }
+
     fun invoiceChanges(s: Session, route: String): JSONObject {
         val path = api + "bootstrap?deviceId=" + s.device + "&pricingVersion=2&invoiceChanges=1&route=" +
             java.net.URLEncoder.encode(route, "UTF-8")
