@@ -212,6 +212,7 @@ export function validate(item: Entry, group: Group) {
     if ("desktop" in item && item.desktop === false && item.mobile === false) errors.push("Enable at least one device.")
     if ("locations" in item && !item.locations?.length) errors.push("Select a display location.")
     if (group === "flash" && (!item.startsAt || !item.endsAt)) errors.push("Set both flash sale dates.")
+    if ("popup" in item && item.popup && item.image && !item.alt?.trim()) errors.push("Add alternative text for the pop-up artwork.")
   }
   if ("tokens" in item) errors.push(...paletteErrors(item))
   return errors

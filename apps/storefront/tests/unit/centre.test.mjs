@@ -313,3 +313,45 @@ test("sales rails render public ERP catalogue thumbnails without broadening the 
   assert.equal(html.match(/<img /g)?.length, 1)
   assert.equal(helpers.mediaLink(thumbnail), undefined)
 })
+
+test("popup opt-in, schedule, priority, mobile restriction and link safety", async () => {
+  const { popupCandidate, popupEligiblePath } = await vite.ssrLoadModule("/src/lib/centre/popup.ts")
+  const legacy = { ...offer, flash:false }
+  assert.equal(popupCandidate([legacy], now, false), undefined)
+  const enabled = { ...legacy, popup:true, endsAt }
+  const disabled = { ...enabled, id:"disabled", enabled:false, priority:100 }
+  const future = { ...enabled, id:"future", startsAt:endsAt, priority:100 }
+  const inactive = { ...enabled, id:"inactive", deal:undefined, priority:100 }
+  const desktop = { ...enabled, id:"desktop", mobile:false, priority:10 }
+  const archived = { ...enabled, id:"archived", archived:true, priority:100 }
+  assert.equal(popupCandidate([enabled,disabled,future,inactive,desktop,archived],now,false).id,"desktop")
+  assert.equal(popupCandidate([desktop,enabled],now,true).id,"o")
+  assert.equal(popupCandidate([enabled],Date.parse(endsAt),false),undefined)
+  assert.equal(popupCandidate([{ ...enabled, flash:true, endsAt:undefined }],now,false),undefined)
+  assert.equal(popupCandidate([{ ...enabled, id:"tie", featured:true },enabled],now,false).id,"tie")
+  for (const path of ["/lk/cart", "/lk/checkout", "/lk/account", "/lk/store", "/lk/offers", "/lk/products/rose"]) assert.equal(popupEligiblePath(path),false,path)
+  assert.equal(popupEligiblePath("/lk"),true)
+  assert.equal(popupEligiblePath("/lk/"),true)
+  assert.equal(model.destination({...enabled,href:"https://bad.example"},"/lk"),"/lk/products/tonic")
+  assert.equal(helpers.isSnapshot(reading({offers:[enabled]}).snapshot),true)
+  assert.equal(helpers.isSnapshot(reading({offers:[{...enabled,popup:"true"}]}).snapshot),false)
+  const Popup = (await vite.ssrLoadModule("/src/components/centre-popup.tsx")).default
+  assert.equal(await render({offers:[enabled]},Popup),"")
+})
+
+test("popup once-per-Colombo-day cap tolerates denied storage and uses a session fallback", async () => {
+  const {popupDay,popupDayKey,seenPopup,rememberPopup} = await vite.ssrLoadModule("/src/lib/centre/popup.ts")
+  const midday = popupDay(Date.parse("2026-12-31T12:00:00Z"))
+  assert.equal(popupDay(Date.parse("2026-12-31T18:29:59Z")),midday)
+  assert.equal(popupDay(Date.parse("2026-12-31T18:30:00Z")),midday+1)
+  const denied = () => { throw Error("denied") }
+  const data = new Map()
+  const memoryStorage = () => ({getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)})
+  assert.equal(seenPopup(midday,[denied,memoryStorage]),false)
+  rememberPopup(midday,[denied,memoryStorage])
+  assert.equal(data.get(popupDayKey),String(midday))
+  assert.equal(seenPopup(midday,[denied,memoryStorage]),true)
+  assert.equal(seenPopup(midday+1,[denied,memoryStorage]),false)
+  assert.doesNotThrow(()=>rememberPopup(midday,[denied,denied]))
+  assert.equal(seenPopup(midday,[denied,denied],midday),true)
+})

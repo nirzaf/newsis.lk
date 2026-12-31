@@ -50,7 +50,7 @@ const heroes = z.strictObject({
   transition:z.enum(["fade","slide","none"]).optional(),autoPlay:bool,muted:bool,loop:bool,controls:bool,
   mobilePlayback:bool,original:z.enum(["rose","earth"]).optional(),
 })
-const offers = z.strictObject({...content,flash:z.boolean(),promotionId:optionalId,terms:label(3000).optional(),locations,featured:bool})
+const offers = z.strictObject({...content,flash:z.boolean(),promotionId:optionalId,terms:label(3000).optional(),locations,featured:bool,popup:bool})
 const announcements = z.strictObject({
   ...content,kind:z.enum(["info","promotion","success","warning","important","urgent"]).optional(),
   style:z.enum(["static","rotate","ticker","slide","fade","countdown","alert"]).optional(),
@@ -148,5 +148,6 @@ export function publicationProblem(doc: Document): string | undefined {
   }
   for(const item of doc.offers.filter(enabled)) {
     if (item.flash && !item.promotionId) return item.name+" needs a linked Medusa promotion."
+    if (item.popup && item.image && !item.alt?.trim()) return item.name+" needs alternative text for its pop-up artwork."
   }
 }

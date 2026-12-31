@@ -8,6 +8,18 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 ## 31 December 2026
 
+### Optional homepage promotional pop-up (release candidate)
+
+**What is new:** QTS Commerce Admin → Storefront → Promotional Offers (or Flash Sales) → **Homepage pop-up → Show as pop-up**. Promotion artwork, copy, terms, existing product/catalogue destination, device visibility, campaign schedule and applicable deal appear in a responsive dismissible dialog. The original inline display locations remain separate. No existing offer is opted in and no campaign is enabled, created or published by this release.
+
+**Rules and safeguards:** Only active eligible public snapshot entries may be selected. Existing linked promotion enrichment, schedule/seasonal selection, strict URL/media validation, role and stale revision guards are unchanged. Higher priority wins; Featured offer and stored order break ties. A single pop-up appears after one second on the homepage only, not over an active dialog or after shopper interaction. Close button, Escape, outside-click dismissal and Shop now are available; keyboard focus is trapped and restored by accessible dialog primitives. Whole artwork uses `contain` with bounded mobile height and no animation. The browser stores only a Colombo-day number for the global once/day limit. Session or in-memory fallback tolerates denied storage; the usual exact-origin admin preview bridge never consumes the live cap. Untrusted preview URLs cannot force the pop-up. No new tracking, network requests, dependencies, database migrations, product price or promotion rule changes.
+
+**Compatibility:** An optional boolean in the two matching storefront contracts; strict backend schema validation disallows malformed values and publication requires alternative text for popup artwork. Legacy records with the field absent behave unchanged. Turning the toggle off omits the field on the next save.
+
+**Verification:** 48/48 storefront unit tests, storefront TypeScript and focused ESLint passed locally (Node 24.24.0, pnpm 10.34.10). Chromium 158 isolated actual homepage tests passed competing priority, close/Escape/focus/Tab, once/day and a prior-day cap, CTA, mobile containment, blocked storage, legacy/expired/inactive/unpublished, safe paths, unsigned preview URL and shopper interaction. Screenshots used synthetic campaign artwork. The backend schema/admin and full production build are hosted release gates; see the PR and exact-head workflow for final status. No real production promotion was created or activated in testing.
+
+**Rollout and rollback:** Release the feature through the normal delivery workflow without activating any live offer; use the [operator guide](../storefront-centre.md#show-a-promotional-offer-as-a-homepage-pop-up). Before rollback to an older backend whose strict schema does not recognise the new optional field, switch off saved pop-ups, save and publish the reviewed draft (and review any scheduled revision). This removes the optional property from the current draft and avoids older-schema write rejection. Do not delete historical revisions or change promotion codes or financial data. Retain the normal two verified rollback points plus live release.
+
 ### Field Sales synchronization reliability follow-up (release candidate)
 
 The follow-up review of [the sync architecture and earlier 160-condition matrix](../../newsis-field-sales/SYNC_RELIABILITY_FOLLOWUP.md) identifies four residual client-side defects. The applied fixes are additive to PR #78 and preserve the existing one-minute settled-shift refresh, exponential error backoff, manual sync and ERPNext permissions.

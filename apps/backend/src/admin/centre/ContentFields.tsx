@@ -118,6 +118,9 @@ function OfferSettings({ item, patch, canPublish }: Props<Offer> & { canPublish:
       <Toggle label="Featured offer" value={item.featured} change={featured => patch({ featured })} />
     </Block>
     <Locations values={item.locations ?? ["offers"]} change={locations => patch({ locations })} />
+    <Block title="Homepage pop-up" open help="Show this published offer when the homepage opens, independently of inline display locations. Only one offer per visitor per Colombo day; higher priority wins. Never shown in cart or checkout.">
+      <Toggle label="Show as pop-up" value={item.popup} change={popup => patch({ popup: popup || undefined })} />
+    </Block>
   </>
 }
 

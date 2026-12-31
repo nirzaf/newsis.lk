@@ -61,6 +61,7 @@ export interface Offer extends Content {
   terms?: string
   locations?: Location[]
   featured?: boolean
+  popup?: boolean
   deal?: Deal
 }
 export interface Announcement extends Content {

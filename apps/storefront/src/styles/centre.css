@@ -139,3 +139,25 @@ html[data-seasonal-motion=off] :is(.festive-lights,.festive-sky,.festive-wish) {
   .bar:has(.top-links a[href$="/offers"]) .shop-actions .search-trigger {background:none;justify-content:center;padding:0;margin:0}
   .bar:has(.top-links a[href$="/offers"]) .search-trigger span {display:none}
 }
+
+/* An opt-in campaign dialog is deliberately separate from inline promotion cards. */
+.centre-popup-overlay {position:fixed;inset:0;z-index:90;background:rgb(28 18 26 / .62)}
+.centre-popup {position:fixed;z-index:91;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(800px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;background:var(--centre-surface,#faf4f8);color:var(--centre-text,#271d26);border-radius:var(--centre-cardRadius,12px);box-shadow:0 16px 56px #0004;padding:0;display:flex;flex-direction:column;overflow-wrap:anywhere}
+.centre-popup-close {position:sticky;top:0;align-self:flex-end;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:44px;min-width:44px;margin:8px 8px 0;padding:0 14px;background:var(--centre-surface,#faf4f8);border:1px solid var(--centre-border,#e6e0e5);border-radius:8px;color:inherit;cursor:pointer;z-index:1}
+.centre-popup-close svg {width:20px;height:20px}
+.centre-popup-body {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:12px 24px 24px;align-items:center}
+.centre-popup-body[data-artwork=true] {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.centre-popup-body>img {display:block;width:100%;height:auto;aspect-ratio:1;max-height:min(58dvh,440px);object-fit:contain;object-position:center;background:var(--centre-surface,#faf4f8);border-radius:8px}
+.centre-popup-copy {min-width:0;display:grid;align-content:center;gap:12px}
+.centre-popup-copy h2 {font:normal clamp(24px,3vw,36px)/1.15 var(--centre-font,Georgia,serif);letter-spacing:-.025em}
+.centre-popup-copy p {line-height:1.5;white-space:pre-line}
+.centre-popup-badge {justify-self:start;background:var(--centre-badge,#522044);color:var(--centre-badgeText,white);padding:5px 10px;border-radius:5px;font-size:13px;font-weight:600}
+.centre-popup-copy summary {cursor:pointer;text-decoration:underline;min-height:44px;padding:10px 0}
+.centre-popup-copy .shop-link {justify-self:start;margin:4px 0 0;min-height:44px}
+.centre-popup :is(button,a,summary):focus-visible {outline:3px solid var(--centre-accent,#883763);outline-offset:2px}
+@media(max-width:760px) {
+  .centre-popup {width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+  .centre-popup-body[data-artwork=true] {grid-template-columns:minmax(0,1fr)}
+  .centre-popup-body {padding:8px 16px 18px;gap:12px}
+  .centre-popup-body>img {max-height:min(40dvh,320px)}
+}
