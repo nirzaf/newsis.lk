@@ -109,10 +109,18 @@ jobs:
       - name: Build and check the Live APK separately
         env:
           VITE_FIELD_ENV: production
+          NEWSIS_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           (cd apps/mobile && bun run sync && cd android && ./gradlew :app:assembleRelease --max-workers=4)
-          python3 ../deploy/ci/android_release.py verify apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 ../deploy/ci/android_release.py provenance apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk live-apk-provenance.json
+      - name: Retain metadata only for exact reviewed Live build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: newsis-live-build-provenance
+          path: newsis-field-sales/live-apk-provenance.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Stage internal signing input on trusted main only
         id: candidate
         if: >-

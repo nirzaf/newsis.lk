@@ -184,3 +184,115 @@ Use the normal main-only signed Live release after pre-adoption gates. The
 configured Live signer and actual public mirror still require release
 verification, then a controlled higher-version Live pilot upgrade without
 clearing pending app data. The module remains disabled until approved pilot.
+
+## Explicitly owner-approved deferred-device normal release (alternative)
+
+The strict `field-expense-v2` receipt above remains the default and is
+unchanged in substance. A normal release with physical acceptance deferred
+requires a **different**, narrowly scoped receipt, and only after documented
+owner authorization of that exact exception. This alternative does NOT
+assert that a physical handset passed and does NOT waive any independent
+review, exact candidate/CI, isolated/gateway acceptance, fresh recovery,
+schema, actual mounted policy, maintenance, rollback, previous Android
+mirror or normal Live signing requirement. It cannot authorize an unsigned
+APK for use. Repository-only preflight remains default-deny.
+
+Use `scope: "field-expense-v3-deferred-device"` in the protected adoption
+receipt. Keep every other field, file hash and required evidence above. In
+`evidence`, replace **only** `physical_android` with a protected reference
+named `deferred_android`. Both keys together, omission, self-asserted green
+CI or a mismatched scope fail closed. The deferred record has precisely the
+following keys (all hashes/identifiers, dates and evidence references below
+are placeholders; never install this example):
+
+```json
+{
+  "scope": "expense-deferred-physical-v1",
+  "candidate_commit": "<reviewed exact candidate commit>",
+  "candidate_tree": "<reviewed exact candidate tree>",
+  "decision": "owner-approved-normal-release-with-deferred-physical-acceptance",
+  "physical_status": "pending-post-release",
+  "approved_at": 0,
+  "due_at": 0,
+  "owner_approval": "<protected explicit written owner decision>",
+  "independent_review": "<protected exact-candidate independent review>",
+  "post_release_plan": "<protected actual plan>",
+  "training_apk": "<retained actual CI APK file>",
+  "training_provenance": "<actual CI training metadata file>",
+  "live_provenance": "<actual CI Live build metadata file>",
+  "ci_artifacts": {
+    "newsis-field-training": {"id": 0, "archive": "<actual downloaded GitHub ZIP>"},
+    "newsis-live-build-provenance": {"id": 0, "archive": "<actual downloaded GitHub ZIP>"}
+  }
+}
+```
+
+Replace each reference placeholder with the actual private
+`{"path": "...", "sha256": "..."}` object described above. The owner
+decision explicitly authorizes real production use, all existing eligible
+representatives, and handset verification **after** release, not a general
+waiver or confirmation of a passed test. The operator and independent
+reviewer record their review of that decision, exact candidate, recovery,
+remaining risk and post-release checks. Both timestamps are actual; approved
+must be before adoption, and due must follow the maintenance window and be
+within seven days of adoption. Do not repeatedly re-date an uncompleted
+deferral to treat it as acceptance.
+
+The protected post-release plan JSON has exactly these keys:
+`scope: "expense-post-release-device-plan-v1"`, `candidate_commit`,
+`candidate_tree`, `live` (the exact live package/version object from the
+candidate), `due_at` (same deadline), `checks` (each of the nine
+checklist keys above mapped to the literal string `"pending"`), and
+`disable_and_recover` (a protected reference to the actual approved
+disable/recovery procedure, including responsible operator and escalation).
+The actual acceptance must be recorded separately, after physical exercise,
+with the precise installed signed Live artifact, relevant version, signer,
+SHA-256, device scope, checks and evidence; never change the historical
+deferred receipt to simulate a prior physical pass.
+
+Download the **original GitHub artifact archives** from the successful
+exact candidate NEWSIS delivery pull-request run (not a repacked ZIP),
+e.g. using authorised GitHub CLI `gh api repos/nirzaf/newsis.lk/actions/artifacts/ID/zip`
+with private output. Check the actual public GitHub run/attempt/jobs and
+artifact IDs/digest/length. Retain both original archives and corresponding
+exact extracted training APK, training-provenance JSON and Live-provenance
+JSON in the private evidence directory. The controller checks the actual
+GitHub run head, repository, workflow, completion, required job conclusions,
+artifact names/IDs/archive digest/size, and actual file bytes within those
+archives in addition to the protected refs and exact source tree.
+The new `newsis-live-build-provenance` CI artifact is **metadata only**
+for the nondebug unsigned Live build and deliberately contains no Live APK.
+The existing unsigned signing input remains trusted-main-only. This metadata
+is not proof of signing, distribution or physical exercise.
+
+After the normal verified main release, verify its signed higher-version
+Live APK through the existing configured-certificate signing job, deployed
+source receipt and the actual public Android manifest/download hash.
+Keep `Field Expense Settings.enabled` off throughout adoption and rollout
+verification. The authorised System Manager may then set real expense
+categories, optional limits, receipt and editing policy, and distinct
+approval permissions with business approval; enable the module for normal
+eligible reps via existing RBAC once that policy is ready. Do not invent
+categories, approve rules, enable global automatic approval, grant new roles
+or treat expense approval as accounting payment. Existing sales, stock,
+collections and payment workflows remain separate.
+
+Send the actual signed update via the normal Live update channel; preserve
+existing app data and pending work. Observe status, security and financial
+regressions promptly. Follow the nine physical checklist checks with the
+client using authorised activity; avoid fabricated accounting activity on
+live data. Real expenses may be recorded under approved business policy.
+Do not create dummy real financial transactions, expose private receipts or
+test another identity without authority. Keep synthetic or controlled fault
+injection on isolated environments. If a material defect occurs, pause new
+expenses via Settings, preserve original UUIDs/records/receipts, reconcile
+using approved review, and perform the existing verified rollback or a
+forward fix. If the post-release acceptance deadline is missed, notify the
+owner, disable new expense entry pending review, and maintain existing
+history/reconciliation; no indefinitely renewed implied approval.
+
+The private actual production receipt records the selected adoption scope,
+candidate commit/tree, adoption receipt digest, physical status and
+(for this alternative) due date. Its public counterpart remains the normal
+exact deployment revision only. Do not refer to device acceptance as passed
+until actual signed-handset evidence and independent review are complete.

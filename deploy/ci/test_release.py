@@ -338,6 +338,109 @@ class Delivery(unittest.TestCase):
                     release.components(paths, src)
                 apk.write_bytes(original_apk)
                 self.assertEqual(release.components(paths, src), {"erp", "orders"})
+                # The distinct deferral route is explicit, candidate-bound,
+                # expires, and records all device checks as still pending.
+                # Every original backup/schema/gateway check remains required.
+                live = dict(schema="newsis-live-unsigned-apk-v1", **common,
+                            checkout_commit=provenance["checkout_commit"], run_id=1234, run_attempt=1,
+                            apk=dict(candidate["live"], sha256="e"*64, size=1024, signed=False, debug=False))
+                live_ref = record("live-provenance.json", live)
+                owner_ref = evidence_file("owner", b"TEST ONLY owner-approved deferral")
+                review_ref = evidence_file("review", b"TEST ONLY independent candidate review")
+                due = now + 86400
+                pending_plan = dict(scope="expense-post-release-device-plan-v1", **common,
+                                    live=candidate["live"], due_at=due,
+                                    checks={k:"pending" for k in release.EXPENSE_DEVICE_CHECKS},
+                                    disable_and_recover=proof)
+                plan_ref = record("device-plan.json", pending_plan)
+                def fixture_archive(name, artifact_id, files):
+                    target = private / (name + ".zip")
+                    with ZipFile(target, "w") as z:
+                        for filename, source in files.items():
+                            z.write(source, filename)
+                    target.chmod(0o600)
+                    ref = dict(path=str(target.relative_to(root)), sha256=release.digest(target))
+                    descriptor = dict(name=name, id=artifact_id, digest="sha256:"+ref["sha256"],
+                                      size_in_bytes=target.stat().st_size, expired=False)
+                    return dict(id=artifact_id, archive=ref), descriptor
+                training_zip, training_descriptor = fixture_archive("newsis-field-training", 1, {
+                    "apps/mobile/app-debug.apk": apk,
+                    "training-apk-provenance.json": root / physical["provenance"]["path"],
+                })
+                live_zip, live_descriptor = fixture_archive("newsis-live-build-provenance", 2, {
+                    "live-apk-provenance.json": root / live_ref["path"],
+                })
+                deferred = dict(scope="expense-deferred-physical-v1", **common,
+                                decision=release.EXPENSE_DEFERRED_DECISION, physical_status="pending-post-release",
+                                approved_at=now-110, due_at=due, owner_approval=owner_ref,
+                                independent_review=review_ref, post_release_plan=plan_ref, training_apk=binary,
+                                training_provenance=physical["provenance"], live_provenance=live_ref,
+                                ci_artifacts={"newsis-field-training":training_zip, "newsis-live-build-provenance":live_zip})
+                ci = dict(id=1234,run_attempt=1,head_sha=candidate["commit"],event="pull_request",
+                          path=".github/workflows/newsis.yml",status="completed",conclusion="success",
+                          repository={"full_name":"nirzaf/newsis.lk"},head_repository={"full_name":"nirzaf/newsis.lk"})
+                jobs = [dict(name=n,conclusion="success") for n in release.REQUIRED]
+                def ci_result(path):
+                    if path.endswith("/jobs"):
+                        return {"jobs":jobs}
+                    if path.endswith("/artifacts"):
+                        return {"artifacts":[training_descriptor,live_descriptor]}
+                    return ci
+                physical_ref = evidence.pop("physical_android")
+                evidence["deferred_android"] = record("deferred.json",deferred)
+                save()
+                with patch.object(release, "github", side_effect=ci_result):
+                    # Strict scope can never substitute the deferred receipt.
+                    self.assertFalse(release.expense_adopted(src))
+                    receipt["scope"] = release.EXPENSE_DEFERRED_SCOPE; save()
+                    self.assertTrue(release.expense_adopted(src))
+                    summary = release.expense_acceptance_summary()
+                    self.assertEqual(summary["physical_status"], "pending-post-release")
+                    self.assertEqual(summary["due_at"],due)
+                    for override in (
+                        {"physical_status":"verified"}, {"decision":"approve"},
+                        {"owner_approval":None}, {"independent_review":None},
+                        {"candidate_tree":"f"*40}, {"approved_at":now+1},
+                        {"due_at":now-1}, {"due_at":now+8*86400},
+                        {"training_apk":None}, {"training_provenance":None}, {"live_provenance":None},
+                        {"ci_artifacts":{"newsis-field-training":training_zip}},
+                        {"checks":{k:True for k in release.EXPENSE_DEVICE_CHECKS}},
+                    ):
+                        evidence["deferred_android"] = record("deferred.json",dict(deferred,**override));save()
+                        self.assertFalse(release.expense_adopted(src),override)
+                    evidence["deferred_android"] = record("deferred.json",deferred);save()
+                    for key,value in (("head_sha","f"*40),("run_attempt",2),("conclusion","failure"),("event","push")):
+                        original = ci[key]; ci[key]=value
+                        self.assertFalse(release.expense_adopted(src),key)
+                        ci[key]=original
+                    jobs[0]["conclusion"]="failure"
+                    self.assertFalse(release.expense_adopted(src))
+                    jobs[0]["conclusion"]="success"
+                    original_digest = live_descriptor["digest"];live_descriptor["digest"]="sha256:"+"0"*64
+                    self.assertFalse(release.expense_adopted(src))
+                    live_descriptor["digest"]=original_digest
+                    # A rehashed private counterfeit must not match the
+                    # original hosted artifact bytes.
+                    forged_live = record("live-forged.json",dict(live,apk=dict(live["apk"], sha256="9"*64)))
+                    evidence["deferred_android"] = record("deferred.json",dict(deferred,live_provenance=forged_live));save()
+                    self.assertFalse(release.expense_adopted(src))
+                    false_plan=record("plan-forged.json",dict(pending_plan,checks={k:True for k in release.EXPENSE_DEVICE_CHECKS}))
+                    evidence["deferred_android"] = record("deferred.json",dict(deferred,post_release_plan=false_plan));save()
+                    self.assertFalse(release.expense_adopted(src))
+                    evidence["deferred_android"] = record("deferred.json",deferred);save()
+                    read.side_effect=responses(live_result="f")
+                    self.assertFalse(release.expense_adopted(src))
+                    read.side_effect=responses()
+                    receipt["maintenance"]=dict(maintenance,not_after=now-1);save()
+                    self.assertFalse(release.expense_adopted(src))
+                    receipt["maintenance"]=maintenance;save()
+                    self.assertTrue(release.expense_adopted(src))
+                # Restore the original strict route and its existing tests.
+                receipt["scope"]=release.EXPENSE_STRICT_SCOPE
+                evidence.pop("deferred_android")
+                evidence["physical_android"]=physical_ref
+                save()
+                self.assertTrue(release.expense_adopted(src))
                 protected = root / "verified-schema" / paths[0]
                 protected.unlink();protected.symlink_to(src / paths[0])
                 with self.assertRaises(ValueError):
@@ -365,6 +468,7 @@ class Delivery(unittest.TestCase):
                 patch.object(release,"backup"),patch.object(release,"prepare",return_value=({},[])),
                 patch.object(release,"active",return_value=True),
                 patch.object(release,"expense_adopted",side_effect=[True,False]) as gate,
+                patch.object(release,"expense_acceptance_summary",return_value={"physical_status":"pending-post-release"}),
                 patch.object(release,"activate") as activate,
                 self.assertRaisesRegex(RuntimeError,"no longer verified before activation"),
             ):

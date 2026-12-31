@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 LIVE_ID = "lk.newsis.sales.live"
+SHA = r"[0-9a-f]{40}"
 
 
 def check(condition, message):
@@ -36,6 +37,41 @@ def inspect_apk(apk, sdk):
                 live |= b"https://sales.newsis.lk/api/method/" in data
         check(live, "Missing production API endpoint")
     subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+    return info
+
+
+def live_candidate_metadata(badging):
+    match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
+    check(match and match[1] == LIVE_ID and "application-debuggable" not in badging,
+          "Expected a non-debug Live build")
+    code, version = int(match[2]), match[3]
+    check(0 < code < 2**31 and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version),
+          "Invalid Live version")
+    return dict(package=LIVE_ID, version_code=code, version_name=version)
+
+
+def live_candidate_provenance(apk, sdk, dist, env):
+    # Metadata only on PRs; the unsigned Live APK remains restricted to the
+    # existing trusted-main signing input and is NEVER a client artifact.
+    metadata = live_candidate_metadata(inspect_apk(apk, sdk))
+    with ZipFile(apk) as archive:
+        check(archive.read("assets/public/index.html") == (dist / "index.html").read_bytes(),
+              "APK does not contain the current production web bundle")
+    unsigned = subprocess.run([sdk / "apksigner", "verify", apk], capture_output=True)
+    check(unsigned.returncode != 0, "Expected an unsigned Live build before trusted signing")
+    check(0 < apk.stat().st_size <= 80 * 1024 * 1024, "Invalid Live APK size")
+    checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+    check(not subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], text=True).strip(),
+          "Live build changed tracked source")
+    candidate = env["NEWSIS_CANDIDATE_COMMIT"]
+    check(all(re.fullmatch(SHA, x) for x in (candidate, checkout, tree)), "Invalid Git provenance")
+    run, attempt = int(env["GITHUB_RUN_ID"]), int(env["GITHUB_RUN_ATTEMPT"])
+    check(run > 0 and attempt > 0, "Invalid CI run provenance")
+    return dict(schema="newsis-live-unsigned-apk-v1", candidate_commit=candidate,
+                checkout_commit=checkout, candidate_tree=tree, run_id=run,
+                run_attempt=attempt, apk=dict(metadata, sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
+                                              size=apk.stat().st_size, signed=False, debug=False))
 
 
 def verify_signer(report, expected):
@@ -84,9 +120,15 @@ def sign(apk, sdk, destination):
 
 
 if __name__ == "__main__":
-    command, filename = sys.argv[1:]
+    command, filename, *options = sys.argv[1:]
     source = Path(filename)
     tools = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "37.0.0"
+    if command == "provenance":
+        check(len(options) == 1, "Expected one metadata output path")
+        record = live_candidate_provenance(source, tools, Path("dist/client"), os.environ)
+        Path(options[0]).write_text(json.dumps(record, sort_keys=True) + "\n")
+        sys.exit(0)
+    check(not options, "Unexpected arguments")
     inspect_apk(source, tools)
     if command == "sign":
         check(os.environ.get("NEWSIS_ANDROID_LIVE_ID") == LIVE_ID,
