@@ -10,7 +10,7 @@ Open [the training site](https://saledemo.newsis.lk). **Try a sample route** wor
 - [Current status and remaining work](IMPLEMENTATION_STATUS.md)
 - [Acceptance tests and workbook mapping](REQUIREMENTS_TRACEABILITY.md)
 - [Architecture and recovery model](ARCHITECTURE.md)
-- [Synchronisation audit](SYNC_ARCHITECTURE_AUDIT.md) · [Failure matrix](SYNC_EDGE_CASE_MATRIX.md) · [Recovery guide](SYNC_RECOVERY_GUIDE.md)
+- [Synchronisation audit](SYNC_ARCHITECTURE_AUDIT.md) · [Stale data audit](SYNC_PATH_AUDIT.md) · [Failure matrix](SYNC_EDGE_CASE_MATRIX.md) · [Recovery guide](SYNC_RECOVERY_GUIDE.md)
 - [Synchronisation test evidence](SYNC_TEST_REPORT.md) · [Implementation and rollback](SYNC_IMPLEMENTATION_REPORT.md)
 - [Salesperson and manager guide](docs/OPERATIONS.md)
 - [Android build, hardware and test report](docs/ANDROID.md)

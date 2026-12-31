@@ -10,10 +10,10 @@ Count one failure condition per ID. Rows may share a root cause or test. These c
 |Severity|Hardened|Existing verified|Partial|External|Cases|
 |---|---:|---:|---:|---:|---:|
 |Critical|19|21|1|1|42|
-|High|45|49|7|0|101|
-|Medium|7|4|3|2|16|
+|High|46|49|7|0|102|
+|Medium|8|4|3|2|17|
 |Low|1|0|0|0|1|
-|Total|72|74|11|3|160|
+|Total|74|74|11|3|162|
 
 ## Evidence keys
 
@@ -112,6 +112,7 @@ Paths are relative to the Field Sales directory unless indicated. For a partial 
 |D13|Medium|Permanent validation loops|Manual retry|Pause until correction. No automatic retry storm|Hardened|N S|
 |D14|High|Large mixed offline backlog|Stable IDs and serial queue|Drain 1,001 web events and 1,000 SQLCipher records with faults|Existing verified|S N|
 |D15|Medium|Long queue of repeated permanent upstream faults|Failure threshold and per-row retry|Monitor oldest pending age. Continuous outage and fairness unbounded|Partial|S N|
+|D16|High|Bottle transfer sent while the sale that collected those empties is still waiting|ERP empties balance check|Hold the transfer until every earlier unsent collection or transfer in the shift posts, and let independent stops continue. Android instrumentation test compiled in CI, not executed|Hardened|S N|
 
 ## E. Inventory
 
@@ -178,6 +179,7 @@ Paths are relative to the Field Sales directory unless indicated. For a partial 
 |G10|High|Company or accounting defaults change|Scoped ERP validation|Review mismatched defaults. Full mid-replay reconfiguration untested|Partial|F|
 |G11|High|Previously approved offline item invalidated by policy|Replay through normal handler|A tighter transaction ceiling required fresh review. Original digest and amount survived|Hardened|R F|
 |G12|High|Stale dashboard settings write|Revision and permission checks|Refuse stale submissions and retain active policy|Existing verified|B|
+|G13|Medium|Android app left open between shifts|Download at start-up and sign-in|Foreground poll requests a full pass when the settled route is older than 15 minutes, as the browser already does|Hardened|T|
 
 ## H. Access and isolation
 

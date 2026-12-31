@@ -247,6 +247,56 @@ class FieldSalesTest {
         }
     }
 
+    @Test fun bottleTransferWaitsForItsEarlierCollectionWhileOtherStopsContinue() {
+        // ERPNext checks the vehicle empties balance when the transfer arrives.
+        var clock = System.currentTimeMillis()
+        fun record(id: String, type: String, payload: JSONObject = JSONObject()) = JSONObject()
+            .put("id",id).put("deviceId",user.device).put("sessionId","shift")
+            .put("type",type).put("payload",payload).put("stopId",id)
+        val bottles = JSONArray().put(JSONObject().put("sku","PKG-BTL-005").put("qty",2))
+        val rows = listOf(
+            record("bottles","sale",JSONObject().put("bottleReturns",bottles)),
+            record("transfer","bottle_transfer",JSONObject().put("lines",bottles)),
+            record("later","sale"),
+        )
+        val server = object : Delivery {
+            val attempts = mutableListOf<String>()
+            var available = false
+            var collected = false
+            override fun confirmDevice(s: Session) {}
+            override fun push(s: Session, payload: String): String {
+                val id = JSONObject(payload).getString("id")
+                attempts.add(id)
+                if (id == "bottles") {
+                    if (!available) throw ApiFailure(503)
+                    collected = true
+                }
+                if (id == "transfer" && !collected) throw ApiFailure(417)
+                return "ERP-$id"
+            }
+        }
+        Ledger(sandbox) { clock }.use { db ->
+            db.activate(user)
+            db.commit(0,JSONObject(state(2)).put("events",JSONArray()).toString(),JSONArray())
+            rows.forEachIndexed { index, body ->
+                db.restore(user,index + 1L,body.getString("id"),JSONObject().put("event",body).put("state","Saved"))
+            }
+            OutboxWorker.drain(db,api=server)
+            assertEquals(listOf("bottles","later"),server.attempts)
+            val waiting = db.load().getJSONArray("queue").getJSONObject(1)
+            assertEquals("Pending",waiting.getString("status"))
+            assertEquals("dependency",waiting.getString("issue"))
+            server.available = true
+            clock += RetryPolicy.maxDelay * 2
+            assertFalse(OutboxWorker.drain(db,api=server))
+            assertEquals(listOf("bottles","later","bottles","transfer"),server.attempts)
+            val synced = db.load().getJSONArray("queue")
+            rows.forEachIndexed { index, body ->
+                assertEquals("ERP-" + body.getString("id"),synced.getJSONObject(index).getString("reference"))
+            }
+        }
+    }
+
     @Test fun legacyConflictDoesNotReleaseAFailedFinancialDependencyOrLoseItsReceipt() {
         fun order(id: String, special: Boolean) = event(id).apply {
             val body = JSONObject(getString("payload")).put("type","order")
