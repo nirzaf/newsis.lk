@@ -81,17 +81,64 @@ CENTRE_SCHEMA = (
 )
 
 
-def centre_applied(src):
+# Empty bottle returns. The operator added these DocTypes to both ERP sites.
+DOCTYPES = "newsis-field-sales/newsis_field_sales/newsis_field_sales/field_sales/doctype"
+BOTTLE_DOCTYPES = (
+    "Bottle Inspection",
+    "Bottle Inspection Item",
+    "Bottle Return",
+    "Bottle Return Item",
+    "Bottle Return Settings",
+    "Bottle Transfer",
+    "Bottle Transfer Item",
+    "Bottle Type",
+    "Bottle Vehicle Warehouse",
+)
+BOTTLE_SCHEMA = tuple(
+    f"{DOCTYPES}/{slug}/{slug}.json"
+    for slug in (name.lower().replace(" ", "_") for name in BOTTLE_DOCTYPES)
+)
+# Single DocTypes have no table of their own.
+BOTTLE_CHECK = f"""
+import os, sys, frappe
+frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+frappe.connect()
+names = {BOTTLE_DOCTYPES!r}
+ready = all(
+    frappe.db.exists("DocType", name)
+    and (name == "Bottle Return Settings" or frappe.db.table_exists(name, cached=False))
+    for name in names
+)
+print("t" if ready else "f")
+"""
+
+
+def reviewed(src, names):
+    """The candidate files must match the copies installed by the operator."""
     if src is None:
         return False
-    for name in CENTRE_SCHEMA:
+    for name in names:
         candidate = src / name
-        reviewed = ROOT / "verified-schema" / name
-        if any(not p.is_file() or p.resolve() != p.absolute() for p in (candidate, reviewed)):
+        installed = ROOT / "verified-schema" / name
+        if any(not p.is_file() or p.resolve() != p.absolute() for p in (candidate, installed)):
             return False
-        if reviewed.read_bytes() != candidate.read_bytes():
+        if installed.read_bytes() != candidate.read_bytes():
             return False
-    return read(
+    return True
+
+
+def bottles_applied(src):
+    return reviewed(src, BOTTLE_SCHEMA) and all(
+        read("docker", "exec", container, "env/bin/python", "-c", BOTTLE_CHECK, site) == "t"
+        for container, site in (
+            ("erpnext-backend-1", SITE),
+            ("newsis-field-backend-1", "sales-pilot.local"),
+        )
+    )
+
+
+def centre_applied(src):
+    return reviewed(src, CENTRE_SCHEMA) and read(
         "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
         "-Atc", """SELECT count(distinct name) = 3
             AND to_regclass('public.storefront_access') IS NOT NULL
@@ -111,8 +158,12 @@ def components(files, src=None):
         if not centre_applied(src):
             raise ValueError("Operator-managed Storefront Centre migration not verified")
         selected.add("backend")
+    if any(name in BOTTLE_SCHEMA for name in files):
+        if not bottles_applied(src):
+            raise ValueError("Operator-managed bottle return DocTypes not verified")
+        selected.update(("erp", "orders"))
     for name in files:
-        if name in CENTRE_SCHEMA:
+        if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA:
             continue
         path = Path(name)
         # An operator must already have installed this exact proxy policy.

@@ -72,6 +72,16 @@ After green PR checks, verify the current controller hashes and back up Medusa u
 
 Preserve the previous operator files. Install the reviewed image migration and updated Centre Media snapshot in the protected verified-schema tree, retaining the other three receipts. Install and compare the reviewed centre-schema.cjs, stage.sh and release.py in the operator bin directory. Check centre_applied before merging. Staging applies the base and image scopes separately to both disposable fixtures.
 
+### Bottle return DocTypes operator update
+
+The release worker accepts the nine bottle return DocType files listed in `BOTTLE_SCHEMA` only when they match the operator's copies byte for byte and the DocTypes exist on both the live and training ERPNext sites. Any other DocType change still stops delivery.
+
+1. Under the release lock, back up both ERPNext sites, Medusa and the sync database. Verify the dumps.
+2. Build the ERPNext image from the exact main revision. Rehearse on isolated copies of both databases. Confirm that existing tables are unchanged apart from the DocType metadata and that a repeat changes nothing.
+3. Load only these DocTypes with `frappe.reload_doc`, child tables first, on training and then live. Never run an unscoped `bench migrate` for this update.
+4. Install the reviewed JSON files at their repository-relative paths under `/opt/newsis-delivery/verified-schema/`. Preserve the previous `release.py`, install the reviewed one and compare hashes.
+5. Merge through normal checks. Bottle returns stay inactive until a System Manager enables **Bottle Return Settings**. Keep the additive tables on rollback.
+
 ### Insights 3.52.2 operator installation
 
 Build the pinned deploy/ci/insights.Dockerfile with the source archive specified
