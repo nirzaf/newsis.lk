@@ -121,7 +121,7 @@ flowchart LR
 
 ## Empty bottle returns
 
-Bottle returns are installed but switched off. They appear on devices and in management only after the [switch-on steps](#switch-on-bottle-returns) are complete. NEWSIS accounting must first settle the [open decisions](#decisions-before-go-live).
+Bottle returns are in the source release. Check the [operator's production schema handoff](../../../../deploy/ci/bottle-schema-handoff.md) before treating them as installed. Once installed, they are switched off by default. They appear on devices and in management only after the [switch-on steps](#switch-on-bottle-returns) are complete. NEWSIS accounting must first settle the [open decisions](#decisions-before-go-live).
 
 ```mermaid
 flowchart LR
