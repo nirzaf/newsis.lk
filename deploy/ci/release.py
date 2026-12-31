@@ -1,6 +1,7 @@
 """Root-owned pull worker. Accept only an active, verified main push from NEWSIS."""
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -137,6 +138,186 @@ def bottles_applied(src):
     )
 
 
+# Field Expense first adoption is a separate operator-controlled operation.
+# Both source policy files, the actual mounted observed layer, and an adoption
+# receipt must already have been verified by the operator. Never install from
+# main, never run reload_doc/migrate here, and never infer readiness from CI.
+EXPENSE_NAMES = (
+    "Field Expense Settings",
+    "Field Expense Category",
+    "Field Expense",
+    "Field Expense Revision",
+)
+EXPENSE_SCHEMA = tuple(
+    f"{DOCTYPES}/{slug}/{slug}.json"
+    for slug in (name.lower().replace(" ", "_") for name in EXPENSE_NAMES)
+)
+EXPENSE_PROXY = (
+    "newsis-field-sales/deploy/production.conf",
+    "newsis-field-sales/deploy/sales.conf",
+)
+EXPENSE_OBSERVED = "newsis-field-sales/deploy/observed.conf"
+EXPENSE_RPC = (
+    "expense_snapshot", "expense_submit", "expense_admin", "expense_decide",
+    "expense_receipt", "expense_report", "expense_export",
+)
+EXPENSE_MARKER = ("|" + "|".join(EXPENSE_RPC) + "|").encode()
+EXPENSE_CHECK = """
+import json, os, sys, frappe
+frappe.init(site=sys.argv[1], sites_path=os.path.abspath("sites"))
+frappe.connect()
+try:
+    definitions = json.loads(sys.argv[2])
+    ready = frappe.local.site == sys.argv[1]
+    for definition in definitions:
+        name = definition["name"]
+        if not frappe.db.exists("DocType", name):
+            ready = False
+            continue
+        meta = frappe.get_meta(name, cached=False)
+        single = bool(definition.get("issingle"))
+        ready &= bool(meta.issingle) == single
+        ready &= bool(frappe.db.table_exists(name, cached=False)) != single
+        ready &= (meta.autoname or "") == (definition.get("autoname") or "")
+        fields = {d["fieldname"]: d for d in definition["fields"]}
+        ready &= {f.fieldname for f in meta.fields} == set(fields)
+        for key, field in fields.items():
+            actual = meta.get_field(key)
+            if actual is None:
+                ready = False
+                continue
+            for attribute in ("fieldtype", "options", "default"):
+                observed = actual.get(attribute)
+                expected_value = field.get(attribute)
+                ready &= str("" if observed is None else observed) == str("" if expected_value is None else expected_value)
+            for attribute in ("reqd", "unique", "read_only"):
+                ready &= bool(actual.get(attribute)) == bool(field.get(attribute))
+            if not single:
+                ready &= bool(frappe.db.has_column(name, key))
+            if field.get("unique"):
+                # Require a real unique *single-column* index, not a composite
+                # index whose first column happens to match.
+                indexes = frappe.db.sql(
+                    "SELECT INDEX_NAME FROM information_schema.STATISTICS "
+                    "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s "
+                    "GROUP BY INDEX_NAME HAVING COUNT(*)=1 "
+                    "AND MAX(NON_UNIQUE)=0 AND MAX(COLUMN_NAME)=%s",
+                    ("tab"+name, key))
+                ready &= bool(indexes)
+        flags = ("read", "write", "create", "delete", "submit", "cancel",
+                 "amend", "share", "export", "import", "print", "email",
+                 "report", "select", "if_owner")
+        expected = {p["role"]: tuple(bool(p.get(f)) for f in flags)
+                    for p in definition["permissions"]}
+        actual = {p.role: tuple(bool(p.get(f)) for f in flags) for p in meta.permissions}
+        ready &= actual == expected and len(meta.permissions) == len(expected)
+    if ready:
+        ready &= not bool(frappe.get_single("Field Expense Settings").enabled)
+    print("t" if ready else "f")
+finally:
+    frappe.destroy()
+"""
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def operator_file(path):
+    return (path.is_file() and path.resolve() == path.absolute()
+            and path.stat().st_uid == os.geteuid()
+            and not (path.stat().st_mode & 0o022))
+
+
+def exact_copy(a, b):
+    return operator_file(a) and operator_file(b) and a.read_bytes() == b.read_bytes()
+
+
+def expense_method_line(path):
+    lines = [line for line in path.read_bytes().splitlines()
+             if line.lstrip().startswith(b"location ~ ^/api/method/")]
+    if len(lines) == 1 and lines[0].count(EXPENSE_MARKER) == 1:
+        return lines[0]
+    return None
+
+
+def expense_adopted(src):
+    managed = EXPENSE_SCHEMA + EXPENSE_PROXY
+    if not reviewed(src, managed) or not all(
+        operator_file(ROOT / "verified-schema" / name) for name in managed
+    ):
+        return False
+    # Read back operator-installed files and the actual mounted container bytes.
+    # The live observed policy additionally preserves telemetry and APK updates.
+    live_raw = ERP / "field-live/production.conf"
+    live_observed = ERP / "field-live/observed.conf"
+    training = DEMO / "sales.conf"
+    observed_receipt = ROOT / "verified-schema" / EXPENSE_OBSERVED
+    if not (exact_copy(src / EXPENSE_PROXY[0], live_raw)
+            and exact_copy(src / EXPENSE_PROXY[1], training)
+            and exact_copy(observed_receipt, live_observed)):
+        return False
+    line = expense_method_line(live_raw)
+    if (line is None or expense_method_line(live_observed) != line
+            or expense_method_line(training) is None
+            or b"location ^~ /assets/android/" not in live_observed.read_bytes()
+            or b"location = /_field-signal" not in live_observed.read_bytes()):
+        return False
+    receipt_path = ROOT / "verified-schema/expense-adoption.json"
+    if not operator_file(receipt_path):
+        return False
+    try:
+        receipt = json.loads(receipt_path.read_text())
+        definitions = [json.loads((src / path).read_text()) for path in EXPENSE_SCHEMA]
+        if tuple(d["name"] for d in definitions) != EXPENSE_NAMES:
+            return False
+        if tuple(d.get("doctype") for d in definitions) != ("DocType",) * 4:
+            return False
+        if receipt.get("scope") != "field-expense-v1" or receipt.get("controller_sha256") != digest(Path(__file__)):
+            return False
+        if receipt.get("files") != {name: digest(src / name) for name in managed}:
+            return False
+        if receipt.get("observed_sha256") != digest(live_observed):
+            return False
+        # These are private operator-approved evidence references, not
+        # arbitrary success flags. Require actual protected files in ROOT,
+        # do not upload or read their contents through this controller.
+        evidence = receipt.get("evidence")
+        required = {"live_backup_restore", "training_backup_restore",
+                    "isolated_acceptance", "gateway_acceptance", "physical_android"}
+        if not isinstance(evidence, dict) or set(evidence) != required:
+            return False
+        for item in evidence.values():
+            if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+                return False
+            relative = item["path"]
+            if not isinstance(relative, str) or not isinstance(item["sha256"], str):
+                return False
+            path = ROOT / relative
+            if (not path.is_relative_to(ROOT / "operator-evidence")
+                    or not operator_file(path) or not path.stat().st_size
+                    or digest(path) != item["sha256"]):
+                return False
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+
+    for container, policy in (("erpnext-field-web-1", live_observed),
+                              ("newsis-field-web-1", training)):
+        mounts = json.loads(read("docker", "inspect", "--format", "{{json .Mounts}}", container))
+        mounted = [m for m in mounts if m.get("Destination") == "/etc/nginx/conf.d/default.conf"]
+        if len(mounted) != 1 or mounted[0].get("Type") != "bind" or mounted[0].get("RW") is not False or mounted[0].get("Source") != str(policy):
+            return False
+        if read("docker", "exec", container, "sha256sum", "/etc/nginx/conf.d/default.conf").split()[0] != digest(policy):
+            return False
+        read("docker", "exec", container, "nginx", "-t")
+    return all(
+        read("docker", "exec", container, "env/bin/python", "-c", EXPENSE_CHECK, site,
+             json.dumps(definitions)) == "t"
+        for container, site in (("erpnext-backend-1", SITE),
+                                ("newsis-field-backend-1", "sales-pilot.local"))
+    )
+
+
 def centre_applied(src):
     return reviewed(src, CENTRE_SCHEMA) and read(
         "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
@@ -162,8 +343,22 @@ def components(files, src=None):
         if not bottles_applied(src):
             raise ValueError("Operator-managed bottle return DocTypes not verified")
         selected.update(("erp", "orders"))
+    expense_change = any(name in EXPENSE_SCHEMA or name == EXPENSE_PROXY[1] for name in files)
+    if EXPENSE_PROXY[0] in files and src is not None:
+        proxy = src / EXPENSE_PROXY[0]
+        # Preserve the legacy manual live-policy route for releases unrelated
+        # to expenses. A policy containing any of the new methods can never
+        # use the legacy raw-file-only gate.
+        expense_change |= proxy.is_file() and any(rpc.encode() in proxy.read_bytes() for rpc in EXPENSE_RPC)
+    if expense_change:
+        if not expense_adopted(src):
+            raise ValueError("Operator-managed Field Expense schema/gateway adoption not verified")
+        if any(name in EXPENSE_SCHEMA for name in files):
+            selected.update(("erp", "orders"))
     for name in files:
         if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA:
+            continue
+        if expense_change and (name in EXPENSE_SCHEMA or name in EXPENSE_PROXY):
             continue
         path = Path(name)
         # An operator must already have installed this exact proxy policy.

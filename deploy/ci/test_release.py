@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -144,6 +145,120 @@ class Delivery(unittest.TestCase):
             installed.unlink()
             with self.assertRaises(ValueError):
                 release.components([name], src)
+
+    def test_expense_requires_exact_schema_receipts_real_sites_and_mounted_gateway(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with (
+                patch.object(release, "ROOT", root),
+                patch.object(release, "ERP", root / "erp"),
+                patch.object(release, "DEMO", root / "training"),
+                patch.object(release, "read") as read,
+            ):
+                src = root / "src"
+                paths = release.EXPENSE_SCHEMA + release.EXPENSE_PROXY
+                with self.assertRaises(ValueError):
+                    release.components(paths)
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                for name, path in zip(release.EXPENSE_NAMES, release.EXPENSE_SCHEMA):
+                    for base in (src, root / "verified-schema"):
+                        obj = base / path
+                        obj.parent.mkdir(parents=True, exist_ok=True)
+                        obj.write_text(json.dumps({"name": name, "doctype": "DocType", "fields": []}))
+                policy = b" location ~ ^/api/method/(other" + release.EXPENSE_MARKER + b"outlet_identity)$ {"
+                live_raw = release.ERP / "field-live/production.conf"
+                live_observed = release.ERP / "field-live/observed.conf"
+                training = release.DEMO / "sales.conf"
+                observed = policy + b"\nlocation ^~ /assets/android/ {\nlocation = /_field-signal {\n"
+                for path, data in (
+                    (src / paths[-2], policy),
+                    (src / paths[-1], policy),
+                    (root / "verified-schema" / paths[-2], policy),
+                    (root / "verified-schema" / paths[-1], policy),
+                    (live_raw, policy), (live_observed, observed),
+                    (root / "verified-schema" / release.EXPENSE_OBSERVED, observed),
+                    (training, policy),
+                ):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                read.assert_not_called()
+
+                evidence = {}
+                for key in ("live_backup_restore", "training_backup_restore", "isolated_acceptance",
+                            "gateway_acceptance", "physical_android"):
+                    link = "operator-evidence/" + key
+                    path = root / link
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_text("test only")
+                    evidence[key] = {"path": link, "sha256": release.digest(path)}
+                receipt_path = root / "verified-schema/expense-adoption.json"
+                receipt = dict(scope="field-expense-v1",
+                               controller_sha256=release.digest(Path(release.__file__)),
+                               files={name: release.digest(src / name) for name in paths},
+                               observed_sha256=release.digest(live_observed),
+                               evidence=evidence)
+                receipt_path.write_text(json.dumps(receipt))
+
+                def responses(live_result="t", training_result="t", bad_mount=False, stale_digest=False):
+                    def response(*args):
+                        if args[:2] == ("docker", "inspect"):
+                            name = args[-1]
+                            path = live_observed if name == "erpnext-field-web-1" else training
+                            return json.dumps([{"Destination":"/etc/nginx/conf.d/default.conf",
+                                                "Source": str(path), "Type": "bind", "RW": bad_mount}])
+                        if args[3] == "sha256sum":
+                            path = live_observed if args[2] == "erpnext-field-web-1" else training
+                            return ("x" if stale_digest else release.digest(path)) + "  default.conf"
+                        if args[3] == "nginx":
+                            self.assertEqual(args[-1], "-t")
+                            return ""
+                        self.assertEqual(args[3:6], ("env/bin/python", "-c", release.EXPENSE_CHECK))
+                        self.assertIn("NON_UNIQUE", args[5])
+                        self.assertIn("Field Expense Settings", args[5])
+                        if args[2] == "erpnext-backend-1":
+                            self.assertEqual(args[6], release.SITE)
+                            return live_result
+                        self.assertEqual(args[2], "newsis-field-backend-1")
+                        self.assertEqual(args[6], "sales-pilot.local")
+                        return training_result
+                    return response
+
+                for options in ({"live_result":"f"}, {"training_result":"f"},
+                                {"bad_mount":True}, {"stale_digest":True}):
+                    read.side_effect = responses(**options)
+                    with self.assertRaises(ValueError):
+                        release.components(paths, src)
+                read.side_effect = responses()
+                self.assertEqual(release.components(paths, src), {"erp", "orders"})
+                self.assertEqual(release.components(release.EXPENSE_PROXY, src), set())
+                with self.assertRaises(ValueError):
+                    release.components(paths + ("newsis-field-sales/deploy/unknown.conf",), src)
+                with self.assertRaises(ValueError):
+                    release.components(paths + (release.DOCTYPES + "/other/other.json",), src)
+                live_observed.write_bytes(observed.replace(b"/assets/android/", b"/lost/"))
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                live_observed.write_bytes(observed)
+                (root / evidence["physical_android"]["path"]).unlink()
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                # Exact candidate/protected copies or a matching live *raw*
+                # policy alone are not authority to ship the feature.
+                (root / evidence["physical_android"]["path"]).write_text("unreviewed replacement")
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                (root / evidence["physical_android"]["path"]).write_text("test only")
+                name = paths[0]
+                protected = root / "verified-schema" / name
+                protected.unlink()
+                protected.symlink_to(src / name)
+                with self.assertRaises(ValueError):
+                    release.components(paths, src)
+                with self.assertRaises(ValueError):
+                    release.components([release.EXPENSE_PROXY[0]], src)
 
     def test_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
