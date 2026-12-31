@@ -32,6 +32,17 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 **Rollback:** Retain the live release and two most recent verified rollback points. If the change causes increased load, stale data or unexpected refresh errors, preserve the original local queue and audit receipts, stop the rollout and use normal reviewed release recovery or revert this client-only change. Do not roll back ERP data or cancel/recreate invoices. Android rollback must use a compatible signed corrective release with a valid increasing versionCode; do not uninstall or clear a handset with pending work. Reconcile the queue and ERP references before any replacement.
 
+### Fewer manual retries in Field Sales sync (release candidate)
+
+**Status:** Source change only, built on pull request #78. Not merged or deployed. Android users receive it in the next signed APK with an increased versionCode.
+
+| Area | Previous behaviour | Release-candidate behaviour |
+| --- | --- | --- |
+| Empty bottle transfer after a bottle collection | If the sale that collected the empties was still waiting (one server error, a retry delay or a supervisor review), the transfer was sent first, ERPNext rejected it for missing empties, and every later record in the shift waited for a manual **Sync & retry**. | The transfer waits until earlier collections and transfers in the shift post, then sends automatically. Other visits keep syncing meanwhile. A shift close still waits for all held work. |
+| Android route data between shifts | With no open shift, an Android app left open refreshed only bank choices, so stock, prices and balances stayed at the last start-up or sign-in. | The app downloads settled route data every 15 minutes between shifts, as the browser already does. |
+
+**Operational safeguards:** No change to event IDs, duplicate prevention, approvals, posting controls, stock or credit ledgers, server code, DocTypes or migrations. See the [stale data audit](../../newsis-field-sales/SYNC_PATH_AUDIT.md) for every path reviewed and the items left as suspected.
+
 ### Empty bottle returns in Field Sales
 
 `03e805f`, `53ae0c4`, merged as `1afd290` in pull request #74. Merged in source; the [production schema handoff](../../deploy/ci/bottle-schema-handoff.md) is required before installation is confirmed. Once installed, it remains off until a System Manager completes the [switch-on steps](user-guide/15-field-sales/README.md#switch-on-bottle-returns).
