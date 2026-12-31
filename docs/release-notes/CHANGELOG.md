@@ -10,7 +10,7 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 ### Empty bottle returns in Field Sales
 
-`03e805f`, `53ae0c4`, merged as `1afd290` in pull request #74. Installed but switched off until a System Manager completes the [switch-on steps](user-guide/15-field-sales/README.md#switch-on-bottle-returns).
+`03e805f`, `53ae0c4`, merged as `1afd290` in pull request #74. Merged in source; the [production schema handoff](../../deploy/ci/bottle-schema-handoff.md) is required before installation is confirmed. Once installed, it remains off until a System Manager completes the [switch-on steps](user-guide/15-field-sales/README.md#switch-on-bottle-returns).
 
 | Change | Operational effect |
 | --- | --- |

@@ -30,6 +30,8 @@ The [NEWSIS delivery workflow](../../.github/workflows/newsis.yml) runs checks o
 
 Schema changes, patches, infrastructure, mail configuration and migration files require separate operator handling. Never remove the gate to clear a failed release. Review and apply the exceptional change separately, verify the deployed revision and reconcile the release baseline before continuing. An application rollback cannot undo a database migration.
 
+For the 31 December bottle-return schema gate, see the [incident handoff and read-only release preflight](bottle-schema-handoff.md).
+
 ## Operations
 
 - Run `bash deploy/ci/check.sh`, `bash deploy/ci/commerce.sh` and `actionlint .github/workflows/*.yml` locally. The server-only staging command requires the private frozen fixtures and the matching Docker images.
