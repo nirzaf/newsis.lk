@@ -70,7 +70,7 @@ The original homepage starts with **Hero carousel**, **Shop by category** (the *
 
 ## Create a promotional offer
 
-1. Open **Promotional Offers → New promotional offer**. Add the title, artwork, button destination, **Terms and conditions** and **Display locations**. Leave an editorial feature unlinked if it gives no discount.
+1. Open **Promotional Offers → New promotional offer**. Add the title, artwork, button destination, **Terms and conditions** and **Display locations**. Leave an editorial feature unlinked if it gives no discount. The promotional card displays the full selected artwork inside a responsive frame, including portrait and square designs. Empty space follows the card background; artwork is not stretched or cropped. Keep essential promotion terms in the editable title/description as well, and check desktop and mobile preview before publishing.
 2. For a discount, open **Promotion & eligibility**. Use **Find a promotion by code**, then **Link promotion and copy its targets and dates**. Check the copied products, categories and dates. **Restore targets and dates** copies them again from Medusa.
 3. If you need a new discount and have publishing access, choose **Create promotion**. Enter the campaign name, code, dates and **Discount type**. Set eligible items, customers, minimum subtotal and limits. With **Apply automatically** off, customers must enter the coupon code in their cart.
 4. Review the terms before **Create and link**. This creates the campaign and promotion in Medusa immediately. A promotion created here needs a published, active linked offer and an active campaign for redemption. An independently managed Medusa promotion can continue after you hide the offer.
