@@ -206,7 +206,7 @@ test("gallery, newsletter, testimonial and media blocks use configured content a
 test("only eligible homepage offers appear and flash uses the server clock", () => {
   const doc = defaultDocument()
   doc.sections = doc.sections.slice(-2)
-  const offer = { enabled: true, id: "promo", title: "On the homepage", locations: ["home"], flash: false }
+  const offer = { enabled: true, id: "promo", title: "On the homepage", locations: ["home"], flash: false, image: "/images/promo.jpg", alt: "Full promotional artwork" }
   doc.offers = [offer, { ...offer, id: "cart", title: "Only on cart", locations: ["cart"] },
     { ...offer, id: "missing", title: "Missing promotion", promotionId: "promo" },
     { ...offer, id: "flash", title: "Timed offer", flash: true, endsAt: "2027-02-01T01:00:00Z",
@@ -214,6 +214,7 @@ test("only eligible homepage offers appear and flash uses the server clock", () 
   const html = render(doc)
   ordered(html, "Special offers", "On the homepage", "Flash sales", "Timed offer", "01:00:00")
   assert.doesNotMatch(html, /Only on cart|Missing promotion/)
+  assert.match(html, /<img[^>]*src="\/images\/promo.jpg"[^>]*alt="Full promotional artwork"[^>]*width="720"[^>]*height="480"/)
 })
 
 test("a configured still is available before hydration and motion can be disabled by the theme", () => {
