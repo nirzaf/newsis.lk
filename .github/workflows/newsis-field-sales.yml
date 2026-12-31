@@ -85,12 +85,17 @@ jobs:
           echo "::warning::Incomplete dependency cache. Waiting before one final online attempt."
           sleep 60
           ./gradlew "${tasks[@]}"
+      - name: Record exact signed training APK provenance
+        env:
+          NEWSIS_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 ../deploy/ci/android_training_provenance.py apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk training-apk-provenance.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: newsis-field-training
           path: |
             newsis-field-sales/dist/client/
             newsis-field-sales/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            newsis-field-sales/training-apk-provenance.json
           if-no-files-found: error
           retention-days: 7
       - name: Build separate production and training bundles
