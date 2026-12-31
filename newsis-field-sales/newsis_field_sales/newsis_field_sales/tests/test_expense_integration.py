@@ -18,7 +18,7 @@ class TestExpenseIntegration(IntegrationTestCase):
         route.TestRoute.setUp(self)
         frappe.set_user("Administrator")
         config = frappe.get_single("Field Expense Settings")
-        config.update(dict(enabled=1, manager_approval=1, accounts_approval=0))
+        config.update(dict(enabled=1, pause_new_entries=0, manager_approval=1, accounts_approval=0))
         config.save()
         cat = frappe.get_doc(doctype="Field Expense Category", category_name="Synthetic " + route.key(),
                              enabled=1, limit_cents="30000", approval_required=0,
@@ -68,3 +68,49 @@ class TestExpenseIntegration(IntegrationTestCase):
         self.assertEqual(result["expense"]["status"],"Approved")
         self.assertEqual(result["expense"]["revision"],3)
         self.assertEqual(frappe.db.count("Field Expense Revision",{"expense":first["expense"]["id"]}),3)
+
+
+    def test_new_entry_pause_preserves_history_replay_corrections_reviews_and_original_retry(self):
+        from newsis_field_sales.expenses import ExpenseNewEntriesPaused
+        before = {name: frappe.db.count(name) for name in ("Sales Invoice", "Payment Entry", "GL Entry", "Stock Ledger Entry")}
+        first = v1.expense_submit(self.device, self.entry)
+        new = self.entry | dict(id=route.key(), mutationId=route.key())
+        frappe.set_user("Administrator")
+        config = frappe.get_single("Field Expense Settings")
+        config.pause_new_entries = 1
+        config.save()
+        frappe.set_user(pilot.REP_USER)
+        snapshot = v1.expense_snapshot(self.device)
+        self.assertTrue(snapshot["enabled"])
+        self.assertFalse(snapshot["newEntriesAllowed"])
+        self.assertIn(first["expense"], snapshot["expenses"])
+        self.assertEqual(v1.expense_submit(self.device, self.entry), first)
+        self.assertEqual(v1.expense_receipt(self.entry["id"], self.device)["id"], self.entry["id"])
+        with self.assertRaises(ExpenseNewEntriesPaused) as paused:
+            v1.expense_submit(self.device, new)
+        self.assertEqual(paused.exception.http_status_code, 423)
+        self.assertFalse(frappe.db.exists("Field Expense", new["id"]))
+        self.assertFalse(frappe.db.exists("Field Expense Revision", new["mutationId"]))
+        frappe.set_user(pilot.MANAGER_USER)
+        admin = v1.expense_admin()
+        self.assertFalse(admin["newEntriesAllowed"])
+        self.assertTrue(admin["canApprove"])
+        v1.expense_decide(self.entry["id"], route.key(), 1, "Rejected", "Correct amount")
+        self.assertTrue(v1.expense_report(self.entry["date"], self.entry["date"], category=self.category)["entries"])
+        frappe.set_user(pilot.REP_USER)
+        corrected = self.entry | dict(mutationId=route.key(), revision=2, amount=20000)
+        corrected.pop("receipt")
+        result = v1.expense_submit(self.device, corrected)
+        self.assertEqual(result["expense"]["revision"], 3)
+        self.assertEqual(result["expense"]["status"], "Approved")
+        frappe.set_user("Administrator")
+        config = frappe.get_single("Field Expense Settings")
+        config.pause_new_entries = 0
+        config.save()
+        frappe.set_user(pilot.REP_USER)
+        self.assertTrue(v1.expense_snapshot(self.device)["newEntriesAllowed"])
+        accepted = v1.expense_submit(self.device, new)
+        self.assertEqual(v1.expense_submit(self.device, new), accepted)
+        self.assertEqual(frappe.db.count("Field Expense", {"expense_id":new["id"]}), 1)
+        self.assertEqual(frappe.db.count("Field Expense Revision", {"expense":new["id"]}), 1)
+        self.assertEqual({name: frappe.db.count(name) for name in before}, before)

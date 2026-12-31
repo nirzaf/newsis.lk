@@ -14,7 +14,9 @@ test('exact cents, technical range only and precise report totals', () => {
   for (const value of ['1.001','1e2','0','-1','1,000','99999999999999']) expect(() => expenseCents(value)).toThrow()
 })
 test('reject cross-owner and duplicate snapshot entries', () => {
-  expect(checkSnapshot({ enabled:true, categories:[], expenses:[row] }, 'test-rep').expenses).toEqual([row])
+  expect(checkSnapshot({ enabled:true, newEntriesAllowed:true, categories:[], expenses:[row] }, 'test-rep').expenses).toEqual([row])
+  expect(checkSnapshot({ enabled:true, newEntriesAllowed:false, categories:[], expenses:[row] }, 'test-rep').newEntriesAllowed).toBe(false)
+  expect(checkSnapshot({ enabled:true, categories:[], expenses:[row] }, 'test-rep').newEntriesAllowed).toBe(false) // old durable snapshot fails closed
   expect(() => checkSnapshot({ enabled:true, categories:[], expenses:[row,row] }, 'test-rep')).toThrow()
   expect(() => checkSnapshot({ enabled:true, categories:[], expenses:[row] }, 'other')).toThrow()
 })

@@ -347,9 +347,10 @@ class Delivery(unittest.TestCase):
                 live_ref = record("live-provenance.json", live)
                 owner_ref = evidence_file("owner", b"TEST ONLY owner-approved deferral")
                 review_ref = evidence_file("review", b"TEST ONLY independent candidate review")
-                due = now + 86400
+                deadline = dict(deadline_seconds=release.EXPENSE_DEVICE_DEADLINE_SECONDS,
+                                deadline_start=release.EXPENSE_DEVICE_DEADLINE_START)
                 pending_plan = dict(scope="expense-post-release-device-plan-v1", **common,
-                                    live=candidate["live"], due_at=due,
+                                    live=candidate["live"], **deadline,
                                     checks={k:"pending" for k in release.EXPENSE_DEVICE_CHECKS},
                                     disable_and_recover=proof)
                 plan_ref = record("device-plan.json", pending_plan)
@@ -372,7 +373,7 @@ class Delivery(unittest.TestCase):
                 })
                 deferred = dict(scope="expense-deferred-physical-v1", **common,
                                 decision=release.EXPENSE_DEFERRED_DECISION, physical_status="pending-post-release",
-                                approved_at=now-110, due_at=due, owner_approval=owner_ref,
+                                approved_at=now-110, **deadline, owner_approval=owner_ref,
                                 independent_review=review_ref, post_release_plan=plan_ref, training_apk=binary,
                                 training_provenance=physical["provenance"], live_provenance=live_ref,
                                 ci_artifacts={"newsis-field-training":training_zip, "newsis-live-build-provenance":live_zip})
@@ -396,12 +397,14 @@ class Delivery(unittest.TestCase):
                     self.assertTrue(release.expense_adopted(src))
                     summary = release.expense_acceptance_summary()
                     self.assertEqual(summary["physical_status"], "pending-post-release")
-                    self.assertEqual(summary["due_at"],due)
+                    self.assertEqual(summary["deadline_seconds"],7*86400)
+                    self.assertEqual(summary["deadline_status"],"pending-verified-availability")
+                    self.assertNotIn("due_at",summary)
                     for override in (
                         {"physical_status":"verified"}, {"decision":"approve"},
                         {"owner_approval":None}, {"independent_review":None},
                         {"candidate_tree":"f"*40}, {"approved_at":now+1},
-                        {"due_at":now-1}, {"due_at":now+8*86400},
+                        {"deadline_seconds":0}, {"deadline_seconds":8*86400}, {"deadline_start":"CI"}, {"due_at":now+86400},
                         {"training_apk":None}, {"training_provenance":None}, {"live_provenance":None},
                         {"ci_artifacts":{"newsis-field-training":training_zip}},
                         {"checks":{k:True for k in release.EXPENSE_DEVICE_CHECKS}},

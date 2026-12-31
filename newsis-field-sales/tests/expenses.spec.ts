@@ -20,7 +20,7 @@ test('rep saves synthetic receipt offline, retries the original UUID and receive
       user:'seller',salesperson:'Seller',route:'North',warehouse:'Van',
       products:[{sku:'X',name:'Sample',unit:'pc',group:'Goods',price:10000,stock:10}],customers:[],invoices:[],
     }
-    if (method === 'expense_snapshot') message = {enabled:true,categories:[category],expenses:confirmed()}
+    if (method === 'expense_snapshot') message = {enabled:true,newEntriesAllowed:true,categories:[category],expenses:confirmed()}
     if (method === 'expense_submit') {
       const {entry} = route.request().postDataJSON(); sent.push(entry)
       if (drop) { drop=false; return route.abort('failed') }
@@ -95,4 +95,58 @@ test('manager reviews expenses and rejection needs a reason', async ({page}) => 
   await page.getByRole('button',{name:'Reject expense',exact:true}).click()
   await expect(page.getByText('Expense decision confirmed.',{exact:false})).toBeVisible()
   expect(decisions).toHaveLength(1)
+})
+
+test('new entry pause holds the exact unsynced original without retry spam, then resumes it after reopening', async ({page,context}) => {
+  await page.setViewportSize({width:390,height:850})
+  await page.clock.install({ time:new Date('2026-12-31T07:30:00Z') })
+  const category={id:'fuel',label:'Fuel',enabled:true,limit:null,approvalRequired:true,autoApprove:null,receiptRequired:false,editPending:true,resubmitRejected:true}
+  let paused=false, salePushes=0
+  const sent: unknown[]=[]
+  let confirmed: unknown[]=[]
+  await page.route('**/api/**',async route=>{
+    const method=new URL(route.request().url()).pathname.split('.').pop()
+    let message:unknown={}
+    if(method==='session')message={user:'seller',roles:['Field Salesperson'],csrfToken:'fixture'}
+    if(method==='register')message={status:'Active',openSession:'shift'}
+    if(method==='bootstrap')message={user:'seller',salesperson:'Seller',route:'North',warehouse:'Van',products:[],customers:[],invoices:[]}
+    if(method==='expense_snapshot')message={enabled:true,newEntriesAllowed:!paused,categories:[category],expenses:confirmed}
+    if(method==='expense_submit'){
+      const {entry}=route.request().postDataJSON()
+      sent.push(entry)
+      if(paused) return route.fulfill({status:423,json:{exception:'ExpenseNewEntriesPaused'}})
+      const row={id:entry.id,agent:'seller',salesperson:'Seller',category:entry.category,categoryLabel:'Fuel',date:entry.date,
+        amount:entry.amount,description:entry.description,status:'Pending',revision:1,hasReceipt:false,reason:'Approval required'}
+      confirmed=[row]
+      message={mutationId:entry.mutationId,expense:row}
+    }
+    if(method==='push')salePushes++
+    await route.fulfill({json:{message}})
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('fixture')
+  await page.getByRole('button',{name:'Sign in'}).click()
+  await page.getByRole('button',{name:'More',exact:true}).click()
+  await page.getByRole('button',{name:'Expenses',exact:true}).click()
+  await page.getByRole('combobox',{name:'Category',exact:true}).selectOption('fuel')
+  await page.getByLabel('Amount (LKR)').fill('42.50')
+  await page.getByLabel('Description').fill('Saved before pause')
+  await context.setOffline(true)
+  await page.getByRole('button',{name:'Save expense',exact:true}).click()
+  await expect(page.getByText('Saved locally · not yet confirmed')).toBeVisible()
+  expect(sent).toHaveLength(0)
+  paused=true
+  await context.setOffline(false)
+  await expect(page.getByText('Saved locally · held until new expense entry reopens')).toBeVisible()
+  await expect(page.getByRole('button',{name:'Save expense',exact:true})).toHaveCount(0)
+  await page.clock.fastForward(120_000)
+  await expect(page.getByText('Saved locally · held until new expense entry reopens')).toBeVisible()
+  expect(sent).toHaveLength(1)
+  paused=false
+  await page.getByRole('button',{name:'Refresh expense status'}).click()
+  await expect(page.getByText(/Pending · revision 1/)).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(sent[0]).toEqual(sent[1])
+  expect(salePushes).toBe(0)
 })

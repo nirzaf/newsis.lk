@@ -36,6 +36,27 @@ def enabled():
     return result
 
 
+class ExpenseNewEntriesPaused(frappe.ValidationError):
+    """An unaccepted original is held; acknowledged replay and reviews remain available."""
+    http_status_code = 423
+
+
+def new_entries_open(lock=False):
+    # Serialize a new-record decision with an administrator's actual Single
+    # setting write. A request already committed before the pause is replayable;
+    # every unaccepted creation after it observes the locked persisted flag.
+    values = frappe.db.sql(
+        "SELECT value FROM tabSingles WHERE doctype=%s AND field=%s" + (" FOR UPDATE" if lock else ""),
+        (SETTINGS, "pause_new_entries"),
+    )
+    return len(values) == 1 and str(values[0][0]) == "0"
+
+
+def require_new_entry_open():
+    if not new_entries_open(lock=True):
+        raise ExpenseNewEntriesPaused("New expenses are paused. Keep the original saved expense for review.")
+
+
 def representative(device):
     user = authorized(REP)
     key = device_id(device)
@@ -109,11 +130,12 @@ def expense_snapshot(deviceId: str):
     user, _, company = representative(deviceId)
     config = settings()
     if not config:
-        return dict(enabled=False, categories=[], expenses=[])
+        return dict(enabled=False, newEntriesAllowed=False, categories=[], expenses=[])
     # Disabled modules still show history and never silently erase a local backlog.
     data = rows(company, dict(agent=user))
     require(len(data) <= 10000, "Expense history exceeds the current download limit. Contact support.")
-    return dict(enabled=bool(config.enabled), categories=categories() if config.enabled else [],
+    return dict(enabled=bool(config.enabled), newEntriesAllowed=bool(config.enabled and new_entries_open()),
+                categories=categories() if config.enabled else [],
                 expenses=[view(row) for row in data])
 
 
@@ -155,6 +177,7 @@ def expense_submit(deviceId: str, entry: dict):
         require(rules.editable(doc.status, old_policy), "Current expense status or policy does not permit editing.")
     else:
         require(revision == 0, "Original expense not found.")
+        require_new_entry_open()
         doc = frappe.get_doc(doctype=EXPENSE, expense_id=expense, agent=user, sales_person=person, company=company)
     cat = frappe.get_doc(CATEGORY, category)
     policy = policy_call(rules.parse_policy, cat.as_dict())
@@ -181,8 +204,9 @@ def expense_admin():
     user = desk_user()
     config = settings()
     if not config:
-        return dict(available=False, enabled=False, canApprove=False, categories=[])
-    return dict(available=True, enabled=bool(config.enabled), canApprove=approval_authority(user, config), categories=categories())
+        return dict(available=False, enabled=False, newEntriesAllowed=False, canApprove=False, categories=[])
+    return dict(available=True, enabled=bool(config.enabled), newEntriesAllowed=bool(config.enabled and new_entries_open()),
+                canApprove=approval_authority(user, config), categories=categories())
 
 
 @frappe.whitelist(methods=["POST"])

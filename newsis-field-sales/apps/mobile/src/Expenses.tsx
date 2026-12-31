@@ -22,6 +22,8 @@ export function Expenses() {
   const active = available.find(c => c.id === category)
   const old = journal.snapshot?.expenses.find(r => r.id === editing?.id)
   const pending = journal.queue
+  const newEntriesAllowed = !!journal.snapshot?.enabled && journal.snapshot.newEntriesAllowed
+  const correctingExisting = !!editing && editing.revision > 0
   const clear = () => { choose(''); value(''); describe(''); day(expenseToday()); picture(''); edit(undefined) }
   function correction(row: Expense | ExpenseInput, revision: number) {
     edit({ id: row.id, revision }); choose(row.category); value(expenseAmountInput(row.amount))
@@ -73,7 +75,8 @@ export function Expenses() {
       <button type="button" className="nf-secondary" disabled={!online || syncing} onClick={module.retry}>Refresh expense status</button>
       {error && <p role="status">{error}</p>}
     </section>
-    {journal.snapshot?.enabled && <form className="nf-card nf-stack" onSubmit={e => { e.preventDefault(); void submit() }}>
+    {journal.snapshot?.enabled && !newEntriesAllowed && <p role="status">New expense entry is paused. Submitted expenses, corrections, receipts and saved pending work remain available.</p>}
+    {journal.snapshot?.enabled && (newEntriesAllowed || correctingExisting) && <form className="nf-card nf-stack" onSubmit={e => { e.preventDefault(); void submit() }}>
       <h2>{editing ? 'Correct expense' : 'New expense'}</h2>
       <label>Category<select required value={category} onChange={e => choose(e.target.value)}>
         <option value="">Choose category</option>{available.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -94,8 +97,8 @@ export function Expenses() {
       {!pending.length && <p>No expense uploads waiting.</p>}
       {pending.map(row => <article key={row.entry.mutationId}>
         <strong>{expenseMoney(row.entry.amount)} · {row.entry.date}</strong><p>{row.entry.description}</p>
-        <p>{row.review ? 'Requires review · check current category and receipt rules' : 'Saved locally · not yet confirmed'}</p>
-        {row.review && journal.snapshot?.enabled && <button type="button" onClick={() => correction(row.entry, row.entry.revision)}>Review / correct</button>}
+        <p>{row.paused ? 'Saved locally · held until new expense entry reopens' : row.review ? 'Requires review · check current category and receipt rules' : 'Saved locally · not yet confirmed'}</p>
+        {row.review && journal.snapshot?.enabled && (row.entry.revision > 0 || newEntriesAllowed) && <button type="button" onClick={() => correction(row.entry, row.entry.revision)}>Review / correct</button>}
       </article>)}
     </section>
     <section className="nf-card nf-stack"><h2>Submitted expense history</h2>

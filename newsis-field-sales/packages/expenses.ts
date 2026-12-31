@@ -20,7 +20,7 @@ const expenseSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: amountSchema, description: z.string(), status: statuses,
   revision: z.number().int().positive(), hasReceipt: z.boolean(), reason: z.string(),
 })
-const snapshotSchema = z.object({ enabled: z.boolean(), categories: z.array(categorySchema), expenses: z.array(expenseSchema) })
+const snapshotSchema = z.object({ enabled: z.boolean(), newEntriesAllowed: z.boolean().default(false), categories: z.array(categorySchema), expenses: z.array(expenseSchema) })
 const submissionSchema = z.object({
   id: uuid, mutationId: uuid, revision: z.number().int().nonnegative(), category: z.string(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: amountSchema, description: z.string().min(1).max(1000),
@@ -30,7 +30,7 @@ const journalSchema = z.object({
   snapshot: snapshotSchema.nullable(),
   serverPauseUntil: z.number().nonnegative().default(0),
   queue: z.array(z.object({ entry: submissionSchema, attempts: z.number().int().nonnegative(),
-    retryAt: z.number().nonnegative(), review: z.boolean() })),
+    retryAt: z.number().nonnegative(), review: z.boolean(), paused: z.boolean().default(false) })),
 })
 export type ExpenseCategory = z.infer<typeof categorySchema>
 export type Expense = z.infer<typeof expenseSchema>
@@ -181,7 +181,7 @@ export function useExpenses(session: Session): ExpenseModule {
   const run = useCallback(async function drain(manual = false) {
     if (session.demo || !alive.current || session.readOnly || !navigator.onLine || session.expiresAt <= Date.now()) return
     if (cached.current.serverPauseUntil > Date.now()) return
-    if (!manual && Date.now() < nextPull.current && !cached.current.queue.some(row => !row.review && row.retryAt <= Date.now())) return
+    if (!manual && Date.now() < nextPull.current && !cached.current.queue.some(row => !row.review && !row.paused && row.retryAt <= Date.now())) return
     if (running.current) { wake.current = true; return }
     running.current = true
     setSyncing(true)
@@ -194,7 +194,13 @@ export function useExpenses(session: Session): ExpenseModule {
           const snapshot = checkSnapshot(await request(session, 'expense_snapshot'), session.user)
           if (!alive.current) return
           if (!snapshot.enabled && !current.queue.length) nextPull.current = Date.now() + 15 * 60_000
-          await mutate(j => ({ journal: JSON.stringify(j.snapshot) === JSON.stringify(snapshot) ? j : { ...j, snapshot }, result: undefined }))
+          await mutate(j => {
+            const reopened = snapshot.enabled && snapshot.newEntriesAllowed && j.queue.some(row => row.paused)
+            return { journal: JSON.stringify(j.snapshot) === JSON.stringify(snapshot) && !reopened ? j : {
+              ...j, snapshot,
+              queue: reopened ? j.queue.map(row => row.paused ? { ...row, paused: false, retryAt: 0 } : row) : j.queue,
+            }, result: undefined }
+          })
           setError('')
         } catch (failure) {
           if (failure instanceof ApiError && failure.code === 429) {
@@ -207,7 +213,7 @@ export function useExpenses(session: Session): ExpenseModule {
         }
       }
       // Retry independent records, never block sales nor let one validation failure stop others.
-      const pending = await mutate(j => ({ journal: j, result: j.queue.filter(row => !row.review && Date.now() >= row.retryAt).slice(0, 3) }))
+      const pending = await mutate(j => ({ journal: j, result: j.queue.filter(row => !row.review && !row.paused && Date.now() >= row.retryAt).slice(0, 3) }))
       for (const row of pending) {
         if (!alive.current || !navigator.onLine) break
         try {
@@ -220,10 +226,18 @@ export function useExpenses(session: Session): ExpenseModule {
           })
           setError('')
         } catch (e) {
-          const next = retryExpense(e, row.attempts, Date.now())
+          const paused = e instanceof ApiError && e.code === 423 && row.entry.revision === 0
+          const next = paused ? { review: false, attempts: row.attempts, retryAt: 0 } : retryExpense(e, row.attempts, Date.now())
           if (!alive.current) return
-          await mutate(j => ({ journal: { ...j, serverPauseUntil: e instanceof ApiError && e.code === 429 ? Math.max(j.serverPauseUntil, next.retryAt) : j.serverPauseUntil, queue: j.queue.map(p => p.entry.mutationId === row.entry.mutationId ? { ...p, ...next } : p) }, result: undefined }))
-          setError(next.review ? 'An expense needs review. Open it to check the current policy.' : 'Expense delivery delayed. Original records will retry.')
+          await mutate(j => ({ journal: { ...j,
+            snapshot: paused && j.snapshot ? { ...j.snapshot, newEntriesAllowed: false } : j.snapshot,
+            serverPauseUntil: e instanceof ApiError && e.code === 429 ? Math.max(j.serverPauseUntil, next.retryAt) : j.serverPauseUntil,
+            queue: j.queue.map(p => p.entry.mutationId === row.entry.mutationId ? { ...p, ...next, paused } : p) }, result: undefined }))
+          // The server checked exact replay first. Hold a confirmed-unaccepted
+          // original without repeatedly submitting or discarding it. Still pull
+          // status and deliver permitted corrections/other rows normally.
+          setError(paused ? 'New expense entry is paused. Original saved work will resume after authorised reopening.' :
+            next.review ? 'An expense needs review. Open it to check the current policy.' : 'Expense delivery delayed. Original records will retry.')
           if (e instanceof ApiError && [401, 403, 429].includes(e.code)) break
         }
       }
@@ -263,8 +277,9 @@ export function useExpenses(session: Session): ExpenseModule {
       const entry = submissionSchema.parse(input)
       await mutate(j => {
         if (!j.snapshot?.enabled) throw Error('Expense management is not currently enabled.')
+        if (entry.revision === 0 && !j.snapshot.newEntriesAllowed) throw Error('New expense entry is paused. Keep your existing saved work.')
         if (j.queue.some(p => p.entry.id === entry.id && !p.review)) throw Error('Original expense is awaiting confirmation. Do not re-enter it.')
-        return { journal: { ...j, queue: [...j.queue.filter(p => p.entry.id !== entry.id), { entry, attempts: 0, retryAt: 0, review: false }] }, result: undefined }
+        return { journal: { ...j, queue: [...j.queue.filter(p => p.entry.id !== entry.id), { entry, attempts: 0, retryAt: 0, review: false, paused: false }] }, result: undefined }
       })
       void run()
     },

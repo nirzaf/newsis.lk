@@ -213,7 +213,8 @@ are placeholders; never install this example):
   "decision": "owner-approved-normal-release-with-deferred-physical-acceptance",
   "physical_status": "pending-post-release",
   "approved_at": 0,
-  "due_at": 0,
+  "deadline_seconds": 604800,
+  "deadline_start": "verified-signed-live-and-authorized-expense-availability",
   "owner_approval": "<protected explicit written owner decision>",
   "independent_review": "<protected exact-candidate independent review>",
   "post_release_plan": "<protected actual plan>",
@@ -233,15 +234,21 @@ decision explicitly authorizes real production use, all existing eligible
 representatives, and handset verification **after** release, not a general
 waiver or confirmation of a passed test. The operator and independent
 reviewer record their review of that decision, exact candidate, recovery,
-remaining risk and post-release checks. Both timestamps are actual; approved
-must be before adoption, and due must follow the maintenance window and be
-within seven days of adoption. Do not repeatedly re-date an uncompleted
-deferral to treat it as acceptance.
+remaining risk and post-release checks. The approval timestamp is actual and must precede adoption. The maximum
+waiting interval is exactly seven days (604800 seconds) from **verified
+signed Live release and actual authorized expense availability**, not from
+CI, merge, or schema adoption. No absolute deadline is invented before
+availability. After both conditions are verified, the operator records the
+actual availability time (the later of the two events), actual signed
+package/code/hash, the activation evidence, the due UTC timestamp exactly
+604800 seconds later, and durable follow-up. Do not repeatedly re-date an
+uncompleted deferral to treat it as acceptance.
 
 The protected post-release plan JSON has exactly these keys:
 `scope: "expense-post-release-device-plan-v1"`, `candidate_commit`,
 `candidate_tree`, `live` (the exact live package/version object from the
-candidate), `due_at` (same deadline), `checks` (each of the nine
+candidate), `deadline_seconds` (604800), `deadline_start` (same fixed
+start condition), `checks` (each of the nine
 checklist keys above mapped to the literal string `"pending"`), and
 `disable_and_recover` (a protected reference to the actual approved
 disable/recovery procedure, including responsible operator and escalation).
@@ -285,14 +292,25 @@ live data. Real expenses may be recorded under approved business policy.
 Do not create dummy real financial transactions, expose private receipts or
 test another identity without authority. Keep synthetic or controlled fault
 injection on isolated environments. If a material defect occurs, pause new
-expenses via Settings, preserve original UUIDs/records/receipts, reconcile
+entries via **Field Expense Settings → Pause new expense entries (keep
+reviews and history)**, leaving Enabled on. Preserve original
+UUIDs/records/receipts, reconcile
 using approved review, and perform the existing verified rollback or a
 forward fix. If the post-release acceptance deadline is missed, notify the
-owner, disable new expense entry pending review, and maintain existing
-history/reconciliation; no indefinitely renewed implied approval.
+owner and set that same new-entry pause flag pending review; do not turn off
+the whole module. Existing server-confirmed write replay, history/private
+receipts, authorized reviews and permitted corrections remain available.
+An unaccepted original receives a distinct HTTP 423, is durably held without
+retry spam or deletion and automatically resumes the same UUID only when
+authorized access reopens. An offline device may retain a locally saved
+original while unaware of the pause, but cannot create a server record while
+paused. No automatic reopening or indefinitely renewed implied approval.
 
 The private actual production receipt records the selected adoption scope,
 candidate commit/tree, adoption receipt digest, physical status and
-(for this alternative) due date. Its public counterpart remains the normal
+(for this alternative) deadline interval/start condition with status
+pending verified availability. The actual calculated due date belongs to
+the separate protected activation evidence and durable follow-up. Its
+public counterpart remains the normal
 exact deployment revision only. Do not refer to device acceptance as passed
 until actual signed-handset evidence and independent review are complete.

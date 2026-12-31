@@ -163,6 +163,7 @@ EXPENSE_STRICT_SCOPE = "field-expense-v2"
 EXPENSE_DEFERRED_SCOPE = "field-expense-v3-deferred-device"
 EXPENSE_DEFERRED_DECISION = "owner-approved-normal-release-with-deferred-physical-acceptance"
 EXPENSE_DEVICE_DEADLINE_SECONDS = 7 * 24 * 60 * 60
+EXPENSE_DEVICE_DEADLINE_START = "verified-signed-live-and-authorized-expense-availability"
 EXPENSE_BUILD = "newsis-field-sales/apps/mobile/android/app/build.gradle"
 EXPENSE_ANDROID = "https://sales.newsis.lk/assets/android/"
 EXPENSE_LIVE_ID = "lk.newsis.sales.live"
@@ -417,6 +418,8 @@ def training_candidate_verified(candidate, apk_reference, provenance_reference):
     if apk is None or provenance_path is None or apk.suffix != ".apk" or apk.stat().st_size > 80 * 1024 * 1024:
         return None
     provenance = json.loads(provenance_path.read_text())
+    if not isinstance(provenance, dict):
+        return None
     tested = provenance.get("apk")
     if (provenance.get("schema") != "newsis-training-apk-v1"
             or not candidate_provenance(candidate, provenance)
@@ -496,17 +499,18 @@ def deferred_android_authorized(candidate, path, maintenance):
     record = json.loads(path.read_text())
     if not isinstance(record, dict) or set(record) != {
             "scope", "candidate_commit", "candidate_tree", "decision", "physical_status",
-            "approved_at", "due_at", "owner_approval", "independent_review", "post_release_plan",
+            "approved_at", "deadline_seconds", "deadline_start", "owner_approval", "independent_review", "post_release_plan",
             "training_apk", "training_provenance", "live_provenance", "ci_artifacts"}:
         return False
     adopted, end = maintenance["adopted_at"], maintenance["not_after"]
-    approved, due = record["approved_at"], record["due_at"]
+    approved = record["approved_at"]
     if (record["scope"] != "expense-deferred-physical-v1"
             or record["decision"] != EXPENSE_DEFERRED_DECISION
             or record["physical_status"] != "pending-post-release"
             or record["candidate_commit"] != candidate["commit"] or record["candidate_tree"] != candidate["tree"]
-            or not all(type(v) is int for v in (approved, due))
-            or not 0 < approved <= adopted <= int(time.time()) <= end < due <= adopted + EXPENSE_DEVICE_DEADLINE_SECONDS
+            or type(approved) is not int or not 0 < approved <= adopted <= int(time.time()) <= end
+            or type(record["deadline_seconds"]) is not int or record["deadline_seconds"] != EXPENSE_DEVICE_DEADLINE_SECONDS
+            or record["deadline_start"] != EXPENSE_DEVICE_DEADLINE_START
             or private_evidence(record["owner_approval"]) is None
             or private_evidence(record["independent_review"]) is None):
         return False
@@ -516,10 +520,12 @@ def deferred_android_authorized(candidate, path, maintenance):
         return False
     plan = json.loads(plan_path.read_text())
     if (not isinstance(plan, dict) or set(plan) != {"scope", "candidate_commit", "candidate_tree",
-            "live", "due_at", "checks", "disable_and_recover"}
+            "live", "deadline_seconds", "deadline_start", "checks", "disable_and_recover"}
             or plan["scope"] != "expense-post-release-device-plan-v1"
             or plan["candidate_commit"] != candidate["commit"] or plan["candidate_tree"] != candidate["tree"]
-            or plan["live"] != candidate["live"] or plan["due_at"] != due
+            or plan["live"] != candidate["live"]
+            or type(plan["deadline_seconds"]) is not int or plan["deadline_seconds"] != EXPENSE_DEVICE_DEADLINE_SECONDS
+            or plan["deadline_start"] != EXPENSE_DEVICE_DEADLINE_START
             or plan["checks"] != {key: "pending" for key in EXPENSE_DEVICE_CHECKS}
             or private_evidence(plan["disable_and_recover"]) is None):
         return False
@@ -653,7 +659,12 @@ def expense_acceptance_summary():
         evidence = private_evidence(adoption["evidence"]["deferred_android"])
         if evidence is None:
             raise RuntimeError("Missing protected deferred acceptance evidence")
-        summary["due_at"] = json.loads(evidence.read_text())["due_at"]
+        deferred = json.loads(evidence.read_text())
+        summary["deadline_seconds"] = deferred["deadline_seconds"]
+        summary["deadline_start"] = deferred["deadline_start"]
+        # A signed mirror and authorized activation have not happened inside
+        # this app deployment receipt. Do not invent an absolute deadline.
+        summary["deadline_status"] = "pending-verified-availability"
     return summary
 
 

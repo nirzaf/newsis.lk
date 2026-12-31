@@ -18,6 +18,12 @@
    "default": "0"
   },
   {
+   "fieldname": "pause_new_entries",
+   "label": "Pause new expense entries (keep reviews and history)",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
    "fieldname": "manager_approval",
    "label": "Sales managers may approve",
    "fieldtype": "Check",
@@ -32,6 +38,7 @@
  ],
  "field_order": [
   "enabled",
+  "pause_new_entries",
   "manager_approval",
   "accounts_approval"
  ],
