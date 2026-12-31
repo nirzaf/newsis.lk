@@ -13,6 +13,8 @@ docker run --rm --network none -v "$keys:/run/qts:ro" -v "$PWD/qts-sync/test-mad
 rm -rf "$keys"
 docker build -t newsis-backend:ci apps/backend
 docker run --rm --network none -w /app newsis-backend:ci node_modules/.bin/tsc --noEmit
+docker run --rm --network none -w /app -v "$PWD/deploy/ci/security-dependencies.cjs:/app/security-dependencies.cjs:ro" \
+  newsis-backend:ci node security-dependencies.cjs backend
 docker run --rm --network none -w /app -v "$PWD/apps/backend/tests:/app/tests:ro" newsis-backend:ci \
   node -r ts-node/register/transpile-only --test tests/centre-deals.cjs tests/centre-media.cjs tests/image-settings.cjs tests/image-optimization.cjs tests/native-image-uploads.cjs src/admin/media/uploads.test.cjs tests/centre-schedule.cjs src/admin/centre/admin.test.cjs
 # Exercise the cron parser interface used by Medusa's scheduler.

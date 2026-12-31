@@ -56,6 +56,7 @@ jobs:
         run: |
           docker build -t newsis-shop:ci --build-arg VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only --build-arg VITE_MEDUSA_BACKEND_URL=http://127.0.0.1:9100 apps/storefront
           docker run --rm --network none newsis-shop:ci node_modules/.bin/tsc --noEmit
+          docker run --rm --network none -v "$PWD/deploy/ci/security-dependencies.cjs:/app/security-dependencies.cjs:ro" newsis-shop:ci node security-dependencies.cjs storefront
           docker run -d --name shop -p 127.0.0.1:5176:5176 newsis-shop:ci
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5176/health
           docker stop shop
