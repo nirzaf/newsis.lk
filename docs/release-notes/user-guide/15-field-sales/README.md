@@ -104,6 +104,10 @@ At morning check-in, sellers with multiple routes must choose **Today's route**.
 3. At **Check out**, declare the actual cash handover and explain differences. The closing stock count is optional. Take the closing selfie with GPS. Read any unsent-work warning and reconnect to finish uploading. Preserve every pending record.
 4. Match ERP references and handover with the manager. In **Settlements** recount discrepancies before approving a genuine adjustment. Stock Reconciliation changes stock. Accounts must resolve cash differences independently.
 
+### Automatic route refresh during a shift
+
+For the client release containing [autonomous ERP updates](../../CHANGELOG.md#autonomous-erp-updates-in-field-sales-release-candidate-pr-78), keep the app open and online after saving. When local work is settled, the app checks for fresh route data automatically (the snapshot becomes due after 60 seconds; the next foreground poll retrieves it). A market return's management decision, pending inspection and outstanding balance can then update without a manual sync. **Online · 0 pending** only means outgoing records are acknowledged; compare **Last download** and the balance **As of** time before collecting. A new draft, unresolved transaction, access restriction, stock discrepancy or connection problem can defer the refresh. **Sync & retry** is still available. Follow [recovery guidance](../19-troubleshooting/README.md) and never re-enter an invoice or clear app storage to force a refresh. Confirm the installed app version; the prior signed Android Live 2.8.0 does not have this update.
+
 ```mermaid
 flowchart LR
   A[Approved device] --> B[Download and count]
