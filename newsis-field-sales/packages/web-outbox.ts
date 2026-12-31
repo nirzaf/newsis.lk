@@ -51,6 +51,17 @@ function prerequisites(e: FieldEvent) {
   return ids
 }
 
+// ERPNext checks the vehicle empties balance when a bottle transfer arrives.
+// Collected bottles reach that balance only with their sale, so a transfer
+// waits for every earlier unsent collection or transfer in the same shift.
+// Keep in step with Ledger.kt.
+function movesEmpties(e: FieldEvent) {
+  return e.type === 'bottle_transfer' || (e.type === 'sale' && Array.isArray(e.payload?.bottleReturns) && e.payload.bottleReturns.length > 0)
+}
+
+// Holding these lets independent stops continue. A shift close still stops.
+const holdable = ['sale', 'payment', 'return', 'customer', 'visit', 'bottle_transfer']
+
 type Save = (id: string, patch: Partial<QueueRow>, pause?: SyncHealth) => Promise<void>
 
 export async function drainBrowser(
@@ -128,10 +139,14 @@ export async function drainBrowser(
     if (review) blocked.add(row.id)
   }
 
+  const empties: FieldEvent[] = []
   for (const row of pending.values()) {
     check()
     const event = byId.get(row.id)
     if (!event) break // Without the original event, the shift and effects are unknown.
+    const awaitsEmpties = event.type === 'bottle_transfer' &&
+      empties.some(e => e.sessionId === event.sessionId && pending.has(e.id))
+    if (movesEmpties(event)) empties.push(event)
     if (row.issue === 'damaged') {
       if (!event.sessionId || event.deviceId !== session.deviceId || !event.payload ||
           !['sale', 'return', 'visit', 'payment', 'customer'].includes(event.type)) break
@@ -150,12 +165,12 @@ export async function drainBrowser(
     const allowed = row.status === 'Conflict' && approved.has(row.id)
     const review = (row.status === 'Conflict' && !allowed) || (row.status === 'Failed' && !manual)
     if (legacy && review) continue
-    const dependent = !legacy && prerequisites(event).some(id => id && pending.has(id))
+    const dependent = !legacy && (awaitsEmpties || prerequisites(event).some(id => id && pending.has(id)))
     if (dependent && row.issue !== 'dependency' && row.status === 'Pending') {
       await mark(row, { issue: 'dependency', error: 'Waiting for a linked transaction. If this persists, contact your supervisor.' })
     }
     if (blocked.has(row.id) || dependent || review || (!manual && !allowed && (row.retryAt ?? 0) > Date.now())) {
-      if (!['sale', 'payment', 'return', 'customer', 'visit'].includes(event.type)) break
+      if (!holdable.includes(event.type)) break
       holds.hold(event)
       continue
     }
@@ -175,7 +190,7 @@ export async function drainBrowser(
       if (measured) signal(operation, true)
       if (await failed(row, err, false)) return
       if (legacy && err instanceof ApiError && err.code < 500) continue
-      if (!['sale', 'payment', 'return', 'customer', 'visit'].includes(event.type)) break
+      if (!holdable.includes(event.type)) break
       holds.hold(event)
       continue
     }

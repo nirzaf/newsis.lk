@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   sync: vi.fn(),
   resume: vi.fn(),
   stop: vi.fn(),
+  idle: false,
+  claimIdle: vi.fn(),
+  refresh: vi.fn(),
 }))
 vi.mock('../plugins/native', () => ({ isAndroid: true, Native: { resume: mocks.resume, logout: vi.fn() } }))
 vi.mock('../packages/observability', () => ({ signal: vi.fn() }))
@@ -22,7 +25,9 @@ vi.mock('../packages/store', () => ({
     lastConfirmedSync() { return 0 }
     hasPendingUploads() { return true }
     routeRefreshNotice() { return '' }
-    canPollTransfers() { return true }
+    canPollTransfers() { return !mocks.idle }
+    claimIdleRouteDownload = mocks.claimIdle
+    refresh = mocks.refresh
     stop = mocks.stop
   },
 }))
@@ -34,6 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.resetAllMocks()
   mocks.publish = undefined
+  mocks.idle = false
 })
 
 it('coalesces new committed identities into a follow-up while never retriggering on the same queue status', async () => {
@@ -80,4 +86,27 @@ it('holds a newly committed offline identity until reconnect and then drains onc
   expect(mocks.sync).toHaveBeenCalledWith(false)
   await act(async () => mocks.publish!({ ...snapshot, version: 3, queue: [{ id: 'offline', status: 'Synced', reference: 'PAY-1' }] }))
   expect(mocks.sync).toHaveBeenCalledOnce()
+})
+
+it('does not lose the next idle route download while another sync pass is busy', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const snapshot = { version: 1, state: setup(sample(), 'emulator'), queue: [] }
+  mocks.initial = snapshot
+  mocks.idle = true
+  mocks.resume.mockResolvedValue({ user: 'training', deviceId: 'emulator', roles: [], expiresAt: Date.now() + 60_000 })
+  mocks.refresh.mockResolvedValue(undefined)
+  mocks.claimIdle.mockReturnValue(true)
+  let completed!: () => void
+  mocks.sync.mockImplementationOnce(() => new Promise<void>(resolve => { completed = resolve }))
+    .mockResolvedValue(undefined)
+  render(<App />)
+  await waitFor(() => expect(mocks.sync).toHaveBeenCalledOnce())
+  await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+  expect(mocks.claimIdle).not.toHaveBeenCalled()
+  expect(mocks.sync).toHaveBeenCalledOnce()
+  await act(async () => completed())
+  fireEvent(document, new Event('visibilitychange'))
+  await waitFor(() => expect(mocks.sync).toHaveBeenCalledTimes(2))
+  expect(mocks.claimIdle).toHaveBeenCalledOnce()
+  expect(mocks.sync).toHaveBeenNthCalledWith(2, false)
 })

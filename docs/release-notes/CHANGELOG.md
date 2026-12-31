@@ -23,6 +23,8 @@ This is a client-only change; no new dependency, API, database/DocType migration
 
 **Local verification:** Verified on the isolated branch based on merged main `a7a655c` using Bun 1.5.0: 328/328 tests across 30 files, TypeScript, lint (exit 0, existing 31 warnings and 121 informational diagnostics), separate training and production-configuration bundles, and six targeted synthetic Chromium journeys passed. The browser tests cover a second collection saved during a busy upload, malformed incremental snapshot/full automatic recovery, market-return approval and outstanding refresh, cancelled debt with stock mismatch, independent approval retry, and encrypted outbox/Retry-After/two-tab idempotency. No live ERP/customer data, signed Android build or physical handset test. Final hosted CI is required before release.
 
+**Integration with PR #79:** After merge `4c062c9`, the follow-up was recombined with the bottle-transfer dependency and Android idle refresh changes. During review, the 15-minute idle download claim was guarded against an already-running foreground pass and an active server retry deadline, so the next eligible check can still refresh. A damaged bottle collection payload now fails closed without throwing while evaluating its dependency; no held transfer is sent. Three new regression tests cover these conditions. On the integrated source: 333/333 tests in 30 files, six targeted Chromium journeys, TypeScript, lint (unchanged 31 warnings/121 infos) and both local builds passed. The combined handbook checker passed. These are synthetic/native-bridge tests and do not replace physical Android instrumentation or isolated ERP acceptance.
+
 **Rollout/rollback:** Wait for required validation on the exact PR head. Verify the synthetic browser workflows in training and then the next normal signed client release before inviting real users. Published Android Live 2.8.0 does not include this follow-up; a signed update with increasing versionCode is required. If a regression is found, retain the two verified rollback points plus the live release; use the reviewed client recovery process, preserving all queue and accounting evidence. Do not clear device storage or reverse accounting entries to fix a client refresh. Physical native scheduler, real ERP contention and live load validation remain separate from synthetic tests.
 
 ### Autonomous ERP updates in Field Sales (release candidate, PR #78)
@@ -48,6 +50,17 @@ This is a client-only change; no new dependency, API, database/DocType migration
 **Rollout and acceptance:** Merge only after required validation. Follow the normal [delivery and recovery process](user-guide/18-maintenance-and-backup/README.md). Confirm the exact web release and refresh the client; the published Android Live 2.8.0 (versionCode 27) does not contain this change. Publish the next normal signed version with an increased versionCode and approved release, then update the existing installation without clearing its data. On training with synthetic transactions, confirm a market-return decision and corresponding balance appear automatically on an open invoice and collection screen, a duplicate post is not created, the manual button still works, and pending work survives reconnect. Only then release to real users.
 
 **Rollback:** Retain the live release and two most recent verified rollback points. If the change causes increased load, stale data or unexpected refresh errors, preserve the original local queue and audit receipts, stop the rollout and use normal reviewed release recovery or revert this client-only change. Do not roll back ERP data or cancel/recreate invoices. Android rollback must use a compatible signed corrective release with a valid increasing versionCode; do not uninstall or clear a handset with pending work. Reconcile the queue and ERP references before any replacement.
+
+### Fewer manual retries in Field Sales sync (release candidate)
+
+**Status:** Source change only, built on pull request #78. Not merged or deployed. Android users receive it in the next signed APK with an increased versionCode.
+
+| Area | Previous behaviour | Release-candidate behaviour |
+| --- | --- | --- |
+| Empty bottle transfer after a bottle collection | If the sale that collected the empties was still waiting (one server error, a retry delay or a supervisor review), the transfer was sent first, ERPNext rejected it for missing empties, and every later record in the shift waited for a manual **Sync & retry**. | The transfer waits until earlier collections and transfers in the shift post, then sends automatically. Other visits keep syncing meanwhile. A shift close still waits for all held work. |
+| Android route data between shifts | With no open shift, an Android app left open refreshed only bank choices, so stock, prices and balances stayed at the last start-up or sign-in. | The app downloads settled route data every 15 minutes between shifts, as the browser already does. |
+
+**Operational safeguards:** No change to event IDs, duplicate prevention, approvals, posting controls, stock or credit ledgers, server code, DocTypes or migrations. See the [stale data audit](../../newsis-field-sales/SYNC_PATH_AUDIT.md) for every path reviewed and the items left as suspected.
 
 ### Empty bottle returns in Field Sales
 

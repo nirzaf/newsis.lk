@@ -275,7 +275,10 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     window.addEventListener('online', onlineNow)
     window.addEventListener('offline', onlineNow)
     const poll = () => {
-      if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers())) {
+      // Do not consume the 15-minute idle-download slot while another pass
+      // is running; the next foreground check can claim it instead.
+      if (isAndroid && !session.demo && (!navigator.onLine || (!store.canPollTransfers() &&
+          (running.current || !store.claimIdleRouteDownload())))) {
         void store.refresh().then(() => {
           if (navigator.onLine) void sync(false, !store.hasPendingUploads())
         }).catch(error => {

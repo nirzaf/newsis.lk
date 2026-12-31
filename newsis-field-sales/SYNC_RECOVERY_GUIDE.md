@@ -21,6 +21,8 @@ Open **Sync activity** from the status button. Keep the app data, original phone
 
 After the synchronization reliability follow-up, saving another transaction during a running foreground upload requests one automatic follow-up instead of waiting for the next poll. A malformed incremental route response discards the revision cache, not the accepted local route or pending work. The next eligible automatic download asks for the full data; check the **Last download** time before relying on new balances. An incomplete device check or unconfirmed backup reply never grants new posting authority; keep the original record and follow the same retry and review procedure. See the [follow-up audit](SYNC_RELIABILITY_FOLLOWUP.md).
 
+When the client is idle between shifts, an Android route refresh waits if another foreground sync is running or the server requests a later retry; the next eligible check can claim the slot. A damaged bottle collection cannot release a dependent transfer. Preserve the original record and ask the office to inspect it.
+
 An offline or projected balance can be stale. Do not collect on an invoice reported cancelled until the official status is checked. Android may postpone background work under battery restrictions. Opening the app while online gives it a foreground opportunity. A closed browser does not run an outbox worker.
 
 ## Supervisor and finance procedure

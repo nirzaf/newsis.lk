@@ -1740,3 +1740,67 @@ it.each([new ApiError(408, 'Request timeout'), new TypeError('DNS or TLS failure
     expect(latest().queue[1]).toMatchObject({ id: sale.id, status: 'Synced', reference: 'INV' })
   },
 )
+
+it('waits for an earlier bottle collection before sending a bottle transfer and keeps other stops moving', async () => {
+  // ERPNext checks the vehicle empties balance when it receives a transfer. A
+  // transfer sent while the sale that collected those bottles is still waiting
+  // is rejected as a validation failure, which used to strand the transfer and
+  // every later record until a manual retry.
+  const { store, start, latest } = await route(sample(), true, 3_600_000)
+  const bottles = await store.dispatch('sale', {
+    cash: 0, total: 45000, reference: '', customerId: 'training-1',
+    lines: [{ sku: 'N045', qty: 1, price: 45000, discountBps: 0, taxBps: 0 }],
+    bottleReturns: [{ sku: 'PKG-BTL-005', qty: 2, baseValue: 200, value: 200 }],
+  })
+  const transfer = await store.dispatch('bottle_transfer', { lines: [{ sku: 'PKG-BTL-005', qty: 2 }] })
+  const later = await store.dispatch('sale', {
+    cash: 45000, total: 45000, reference: '', customerId: 'training-2',
+    lines: [{ sku: 'N045', qty: 1, price: 45000, discountBps: 0, taxBps: 0 }],
+  })
+  let collected = false
+  let available = true
+  vi.mocked(push).mockImplementation(async (_, event) => {
+    if (event.id === bottles.id) {
+      if (!available) throw new ApiError(503, 'Service unavailable. Changes are queued.')
+      collected = true
+    }
+    if (event.id === transfer.id && !collected)
+      throw new ApiError(417, 'Request rejected. Review the record before retrying.')
+    return { reference: 'ERP-' + event.type + '-' + event.id.slice(0, 8) }
+  })
+  available = false
+  await store.sync()
+  const row = (id: string) => latest().queue.find(q => q.id === id)!
+  expect(vi.mocked(push).mock.calls.map(([, e]) => e.id)).not.toContain(transfer.id)
+  expect(row(transfer.id)).toMatchObject({ status: 'Pending', issue: 'dependency' })
+  expect(row(later.id).status).toBe('Synced')
+  // The next automatic pass, after the sale's retry time, delivers both in order.
+  available = true
+  store.stop()
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now + 20 * 60_000)
+  const restarted = start()
+  await restarted.initialize()
+  await restarted.sync()
+  expect(row(bottles.id).status).toBe('Synced')
+  expect(row(transfer.id).status).toBe('Synced')
+  const order = vi.mocked(push).mock.calls.map(([, e]) => e.id)
+  expect(order.filter(id => id === transfer.id)).toHaveLength(1)
+  expect(order.lastIndexOf(bottles.id)).toBeLessThan(order.indexOf(transfer.id))
+})
+
+
+it('fails closed on a damaged bottle collection payload without aborting the browser outbox scan with an exception', async () => {
+  const { drainBrowser } = await import('../packages/web-outbox')
+  const damaged = { id: 'damaged', type: 'sale', deviceId: 'test', sessionId: 'shift', payload: null } as unknown as import('../packages/contracts').FieldEvent
+  const transfer = { id: 'transfer', type: 'bottle_transfer', deviceId: 'test', sessionId: 'shift',
+    payload: { lines: [{ sku: 'PKG-BTL-005', qty: 1 }] } } as unknown as import('../packages/contracts').FieldEvent
+  const saved = vi.fn(async () => {})
+  await expect(drainBrowser(
+    { user: 'training', deviceId: 'test', roles: [], expiresAt: Date.now() + 60_000 },
+    { status: 'Active' }, [{ id: 'damaged', status: 'Pending' }, { id: 'transfer', status: 'Pending' }],
+    [damaged, transfer], false, saved, () => {},
+  )).resolves.toBeUndefined()
+  expect(saved).toHaveBeenCalledWith('damaged', expect.objectContaining({ status: 'Failed', issue: 'damaged' }), undefined)
+  expect(push).not.toHaveBeenCalled()
+})
