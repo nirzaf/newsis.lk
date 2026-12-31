@@ -67,13 +67,13 @@ it('reuses unchanged server collections and never reuses edited local stock', as
     .mockResolvedValueOnce(
       message({
         ...head,
-        products: [{ sku: 'one', stock: 3 }],
+        products: [{ sku: 'one', stock: 3, name: 'One', unit: 'pc', group: 'Goods', price: 100 }],
         customers: [],
         invoices: [],
         revisions: 'a.b.c',
       }),
     )
-    .mockResolvedValueOnce(message({ ...head, customers: [{ id: 'customer' }], revisions: 'a.d.c' }))
+    .mockResolvedValueOnce(message({ ...head, customers: [{ id: 'customer', name: 'Customer', address: '', phone: '', creditLimit: 0, outstanding: 0 }], revisions: 'a.d.c' }))
     .mockResolvedValueOnce(message({ ...head, route: 'South', revisions: 'a.d.c' }))
   vi.stubGlobal('fetch', api)
   const original = await download(session)
@@ -83,6 +83,52 @@ it('reuses unchanged server collections and never reuses edited local stock', as
   expect(refreshed.products[0].stock).toBe(3)
   expect(refreshed.customers[0].id).toBe('customer')
   await expect(download(session)).rejects.toThrow(/Incomplete route/)
+})
+
+it.each([
+  { products: [{ sku: 'one', stock: 3 }] },
+  { products: [{ sku: 'one', stock: 3, name: 'One', unit: 'pc', group: 'Goods', price: 100 },
+    { sku: 'one', stock: 4, name: 'Duplicate', unit: 'pc', group: 'Goods', price: 100 }] },
+  { revisions: 'a.b' },
+  { revisions: 123 },
+  { revisions: 'a.b.c', products: null },
+])('clears a malformed incremental route cache and requests the complete data on recovery %j', async malformed => {
+  const { download } = await import('../packages/client')
+  const session = { user: 'rep', roles: [], deviceId: 'test', csrfToken: 'test', expiresAt: Date.now() + 60_000 }
+  const head = { user: 'rep', salesperson: 'Rep', route: 'North', warehouse: 'Van' }
+  const full = { ...head, products: [{ sku: 'one', name: 'One', stock: 3, unit: 'pc', group: 'Goods', price: 100 }],
+    customers: [], invoices: [], revisions: 'a.b.c' }
+  const api = vi.fn()
+    .mockResolvedValueOnce(Response.json({ message: full }))
+    .mockResolvedValueOnce(Response.json({ message: { ...head, revisions: 'd.b.c', ...malformed } }))
+    .mockResolvedValueOnce(Response.json({ message: full }))
+  vi.stubGlobal('fetch', api)
+  expect((await download(session)).products[0].stock).toBe(3)
+  await expect(download(session)).rejects.toThrow()
+  expect((await download(session)).products[0].stock).toBe(3)
+  expect(api.mock.calls[2][0]).toContain('revisions=full')
+})
+
+it('does not reuse a previous revision after a standalone compatibility response or salesperson change', async () => {
+  const { download } = await import('../packages/client')
+  const session = { user: 'rep', roles: [], deviceId: 'test', csrfToken: 'test', expiresAt: Date.now() + 60_000 }
+  const head = { user: 'rep', salesperson: 'Rep', route: 'North', warehouse: 'Van' }
+  const products = [{ sku: 'one', name: 'One', stock: 3, unit: 'pc', group: 'Goods', price: 100 }]
+  const full = { ...head, products, customers: [], invoices: [], revisions: 'a.b.c' }
+  const api = vi.fn()
+    .mockResolvedValueOnce(Response.json({ message: full }))
+    .mockResolvedValueOnce(Response.json({ message: { ...head, products, customers: [], invoices: [] } }))
+    .mockResolvedValueOnce(Response.json({ message: full }))
+    .mockResolvedValueOnce(Response.json({ message: { ...head, salesperson: 'Another', revisions: 'a.b.c' } }))
+    .mockResolvedValueOnce(Response.json({ message: full }))
+  vi.stubGlobal('fetch', api)
+  await download(session)
+  await download(session)
+  await download(session)
+  expect(api.mock.calls[2][0]).toContain('revisions=full')
+  await expect(download(session)).rejects.toThrow(/Incomplete route/)
+  await download(session)
+  expect(api.mock.calls[4][0]).toContain('revisions=full')
 })
 
 const account = { user: 'seller', roles: [], deviceId: 'web', csrfToken: 'test', expiresAt: Date.now() + 600000 }
@@ -96,6 +142,18 @@ it.each([
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message })))
   await expect(push(account, original)).rejects.toThrow(/confirm/)
 })
+
+it.each([{ exc: '' }, { error: null }, { exception: false }, { exc_type: '' }])(
+  'rejects conflicting error fields in receipt and backup envelopes even when falsey %j',
+  async field => {
+    const { push, rpc } = await import('../packages/client')
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...field, message: { reference: 'INV' } }))
+      .mockResolvedValueOnce(Response.json({ ...field, message: { state: 'Saved' } })))
+    await expect(push(account, original)).rejects.toThrow(/confirm/)
+    await expect(rpc('backup_pending', account, { event: original })).rejects.toThrow(/confirm/)
+  },
+)
 
 it('handles captive portals and exposes only recognised business reasons', async () => {
   const { push } = await import('../packages/client')

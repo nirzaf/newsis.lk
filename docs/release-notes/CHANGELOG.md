@@ -8,6 +8,25 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 ## 31 December 2026
 
+### Field Sales synchronization reliability follow-up (release candidate)
+
+The follow-up review of [the sync architecture and earlier 160-condition matrix](../../newsis-field-sales/SYNC_RELIABILITY_FOLLOWUP.md) identifies four residual client-side defects. The applied fixes are additive to PR #78 and preserve the existing one-minute settled-shift refresh, exponential error backoff, manual sync and ERPNext permissions.
+
+| Change | Previous issue | Intended effect |
+| --- | --- | --- |
+| Coalesced committed-event wake | A new transaction saved during an active outbox batch could lose its immediate sync trigger. | A distinct durable event gets a follow-up automatically when the current pass completes, without overlapping drain or turning status changes into retry loops. |
+| Validated route snapshot cache | Malformed or duplicate revision-bearing master data could remain cached and reused on unchanged-collection responses; standalone data did not invalidate earlier revisions. | Validate the complete hydrated snapshot before caching, reject explicit invalid collection/scope/revision data, and request the full route on the next eligible automatic retry. The last accepted route and balances remain intact. |
+| Browser financial acknowledgement parity | Wrong-event or contradictory checkpoint evidence and falsey error envelopes could be mistaken for confirmed backup/receipt. | Reject ambiguous acknowledgements while retaining the original queued UUID, existing review/Retry-After rules and independent eligible stops. |
+| Device registration validation | Malformed shift/revision/approval hints or offline work-window fields could poison local state. | Reject incomplete device information before applying a new access grant or local work window; preserve pending records and retry through the normal authoritative gateway. |
+
+This is a client-only change; no new dependency, API, database/DocType migration, native scheduling policy, financial posting behaviour or Android release version is included. The new cache validation may require a full download after malformed responses; monitor response time and resource use during training. Automatic sync must never invent an approval, force stock, discard pending transactions or duplicate accounting entries. See [recovery](../../newsis-field-sales/SYNC_RECOVERY_GUIDE.md).
+
+**Local verification:** Verified on the isolated branch based on merged main `a7a655c` using Bun 1.5.0: 328/328 tests across 30 files, TypeScript, lint (exit 0, existing 31 warnings and 121 informational diagnostics), separate training and production-configuration bundles, and six targeted synthetic Chromium journeys passed. The browser tests cover a second collection saved during a busy upload, malformed incremental snapshot/full automatic recovery, market-return approval and outstanding refresh, cancelled debt with stock mismatch, independent approval retry, and encrypted outbox/Retry-After/two-tab idempotency. No live ERP/customer data, signed Android build or physical handset test. Final hosted CI is required before release.
+
+**Integration with PR #79:** After merge `4c062c9`, the follow-up was recombined with the bottle-transfer dependency and Android idle refresh changes. During review, the 15-minute idle download claim was guarded against an already-running foreground pass and an active server retry deadline, so the next eligible check can still refresh. A damaged bottle collection payload now fails closed without throwing while evaluating its dependency; no held transfer is sent. Three new regression tests cover these conditions. On the integrated source: 333/333 tests in 30 files, six targeted Chromium journeys, TypeScript, lint (unchanged 31 warnings/121 infos) and both local builds passed. The combined handbook checker passed. These are synthetic/native-bridge tests and do not replace physical Android instrumentation or isolated ERP acceptance.
+
+**Rollout/rollback:** Wait for required validation on the exact PR head. Verify the synthetic browser workflows in training and then the next normal signed client release before inviting real users. Published Android Live 2.8.0 does not include this follow-up; a signed update with increasing versionCode is required. If a regression is found, retain the two verified rollback points plus the live release; use the reviewed client recovery process, preserving all queue and accounting evidence. Do not clear device storage or reverse accounting entries to fix a client refresh. Physical native scheduler, real ERP contention and live load validation remain separate from synthetic tests.
+
 ### Autonomous ERP updates in Field Sales (release candidate, PR #78)
 
 **Status:** Source change only; [pull request #78](https://github.com/nirzaf/newsis.lk/pull/78) is proposed for release. The installed client version and deployment must be verified separately. This does not enable or change the separate empty-bottle configuration or return rules.

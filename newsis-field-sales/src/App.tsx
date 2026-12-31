@@ -197,6 +197,8 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
   const [online, network] = useState(navigator.onLine)
   const [store] = useState(() => new FieldStore(session, set))
   const running = useRef(false)
+  const committedWake = useRef(false)
+  const observedTail = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (session.demo || !production) return
     const error = () => signal('exception', true)
@@ -212,30 +214,44 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     if (!session.demo && online && backlog !== undefined) signal('pending', false, backlog)
   }, [session.demo, online, backlog])
   const sync = useCallback(
-    async (manual = true, banksOnly = false) => {
-      if (running.current) return
+    async (manual = true, banksOnly = false, newCommit = false) => {
       if (session.demo) {
         if (manual) show('Sample data stays on this device.')
         return
       }
+      if (running.current) {
+        // The current outbox pass captures a batch. A transaction committed
+        // while it is busy must get a follow-up, not lose its observer wake.
+        if (newCommit) committedWake.current = true
+        return
+      }
       running.current = true
-      if (!banksOnly) busy(true)
+      let onlyBanks = banksOnly
+      let explicit = manual
       try {
-        if (banksOnly) {
-          await store.refreshBanks()
-          return
-        }
-        const before = store.lastConfirmedSync()
-        await store.sync(manual)
-        if (navigator.onLine && store.lastConfirmedSync() !== before && !store.hasPendingUploads()) signal('sync')
-        show(store.routeRefreshNotice())
+        do {
+          committedWake.current = false
+          if (onlyBanks) await store.refreshBanks()
+          else {
+            busy(true)
+            const before = store.lastConfirmedSync()
+            await store.sync(explicit)
+            if (navigator.onLine && store.lastConfirmedSync() !== before && !store.hasPendingUploads()) signal('sync')
+            show(store.routeRefreshNotice())
+          }
+          // A follow-up for a new durable event is automatic, never manual
+          // authority to bypass an existing review or retry deadline.
+          onlyBanks = false
+          explicit = false
+        } while (committedWake.current && navigator.onLine)
       } catch (e) {
         signal('sync', true)
         if ((e as { code?: unknown })?.code === 'AUTH_REQUIRED')
           await exit('Sign in to resume. Saved transactions are retained.')
         else if (e instanceof ApiError && [401, 403].includes(e.code)) await exit(e.message)
-        else if (!banksOnly) show(message(e))
+        else if (!onlyBanks) show(message(e))
       } finally {
+        committedWake.current = false
         running.current = false
         busy(false)
       }
@@ -259,7 +275,10 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     window.addEventListener('online', onlineNow)
     window.addEventListener('offline', onlineNow)
     const poll = () => {
-      if (isAndroid && !session.demo && (!navigator.onLine || (!store.canPollTransfers() && !store.claimIdleRouteDownload()))) {
+      // Do not consume the 15-minute idle-download slot while another pass
+      // is running; the next foreground check can claim it instead.
+      if (isAndroid && !session.demo && (!navigator.onLine || (!store.canPollTransfers() &&
+          (running.current || !store.claimIdleRouteDownload())))) {
         void store.refresh().then(() => {
           if (navigator.onLine) void sync(false, !store.hasPendingUploads())
         }).catch(error => {
@@ -282,10 +301,19 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     }
   }, [store, sync, exit, session.demo])
   const tail = snapshot?.queue.at(-1)
-  const pending = tail?.status === 'Pending' ? tail.id : undefined
+  const tailId = tail?.id ?? ''
+  const pending = tail?.status === 'Pending'
+  const ready = !!snapshot
   useEffect(() => {
-    if (online && pending) void sync(false)
-  }, [pending, online, sync])
+    if (!ready) return
+    const previous = observedTail.current
+    observedTail.current = tailId
+    // Initial/resumed work is handled by initialize and reconnect. Only a
+    // distinct newly committed queue identity requests an immediate follow-up;
+    // status transitions on the same ID must never create a retry loop.
+    if (previous !== undefined && previous !== tailId && pending && navigator.onLine)
+      void sync(false, false, true)
+  }, [ready, tailId, pending, sync])
   return (
     <>
       {err && (

@@ -811,6 +811,117 @@ test('auto-refresh removes cancelled balances with no movement and when vehicle 
   expect(pushes).toBe(0)
 })
 
+test('a second collection committed during a busy upload is posted automatically without waiting for the timer', async ({ page, context }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI against synthetic ERP responses only')
+  await page.setViewportSize({ width: 360, height: 760 })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 7.29, longitude: 80.63, accuracy: 5 })
+  const now = new Date()
+  const customers = ['a', 'b'].map(id => ({ id, name: 'Outlet ' + id, phone: '', address: '',
+    creditLimit: 0, outstanding: 10000 }))
+  const invoices = customers.map(c => ({
+    id: 'INV-' + c.id, reference: 'INV-' + c.id, customerId: c.id, createdAt: now.toISOString(),
+    total: 10000, outstanding: 10000, paid: 0, lines: [{ sku: 'X', qty: 1, price: 10000, taxBps: 0, discountBps: 0 }],
+  }))
+  type Upload = { id: string; payload: { customerId: string } }
+  const uploads: Upload[] = []
+  let releaseFirst!: () => void
+  const first = new Promise<void>(resolve => { releaseFirst = resolve })
+  await page.route('**/api/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('.').pop()
+    let message: unknown = {}
+    if (method === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'fixture' }
+    if (method === 'register') message = { status: 'Active', openSession: 'shift' }
+    if (method === 'bootstrap') message = {
+      user: 'seller', salesperson: 'Seller', route: 'North', warehouse: 'Van',
+      products: [{ sku: 'X', name: 'Sample', unit: 'pc', group: 'Goods', price: 10000, stock: 10 }],
+      customers, invoices,
+    }
+    if (method === 'push') {
+      const { event } = route.request().postDataJSON()
+      uploads.push(event)
+      if (uploads.length === 1) await first
+      message = { eventId: event.id, reference: 'PAY-' + event.payload.customerId }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('fixture')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('button.nf-status')).toContainText('0 pending')
+  page.on('dialog', dialog => dialog.accept())
+  const collect = async (name: string) => {
+    await page.getByRole('button', { name: 'Collections', exact: true }).click()
+    await page.getByText(name, { exact: true }).first().click()
+    await page.getByLabel('Amount received').fill('25')
+    await page.getByRole('button', { name: 'Record payment' }).click()
+    await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible()
+  }
+  try {
+    await collect('Outlet a')
+    await expect.poll(() => uploads.length).toBe(1)
+    await collect('Outlet b')
+    expect(uploads).toHaveLength(1)
+    expect(uploads[0].payload.customerId).toBe('a')
+  } finally {
+    releaseFirst()
+  }
+  await expect.poll(() => uploads.length, { timeout: 5000 }).toBe(2)
+  expect(uploads[1].payload.customerId).toBe('b')
+  expect(new Set(uploads.map(event => event.id)).size).toBe(2)
+  await expect(page.locator('button.nf-status')).toContainText('0 pending')
+})
+
+test('a malformed incremental route response retains the old balance and automatically retries a full download', async ({ page }) => {
+  test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI against synthetic ERP responses only')
+  await page.setViewportSize({ width: 360, height: 760 })
+  const now = new Date()
+  await page.clock.install({ time: now })
+  const product = { sku: 'X', name: 'Sample', unit: 'pc', group: 'Goods', price: 10000, stock: 10 }
+  const scope = { user: 'seller', salesperson: 'Seller', route: 'North', warehouse: 'Van' }
+  const customer = { id: 'shop', name: 'Test Outlet', phone: '', address: '', creditLimit: 0, outstanding: 10000 }
+  const invoice = { id: 'INV-1', reference: 'INV-1', customerId: 'shop', createdAt: now.toISOString(),
+    total: 10000, outstanding: 10000, paid: 0, lines: [{ sku: 'X', qty: 1, price: 10000, discountBps: 0, taxBps: 0 }] }
+  const requests: string[] = []
+  let pushes = 0
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url())
+    const method = url.pathname.split('.').pop()
+    let message: unknown = {}
+    if (method === 'session') message = { user: 'seller', roles: ['Field Salesperson'], csrfToken: 'fixture' }
+    if (method === 'register') message = { status: 'Active', openSession: 'shift' }
+    if (method === 'push') pushes++
+    if (method === 'bootstrap') {
+      requests.push(url.searchParams.get('revisions') ?? '')
+      if (requests.length === 1) message = { ...scope, products: [product], customers: [customer],
+        invoices: [invoice], revisions: 'a.b.c' }
+      else if (requests.length === 2) message = { ...scope, products: [product, product], revisions: 'd.b.c' }
+      else message = { ...scope, products: [product], customers: [{ ...customer, outstanding: 5000 }],
+        invoices: [{ ...invoice, outstanding: 5000 }], revisions: 'a.e.f' }
+    }
+    await route.fulfill({ json: { message } })
+  })
+  await page.goto('/')
+  await page.locator('[name=username]').fill('seller')
+  await page.locator('[name=password]').fill('fixture')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'Collections', exact: true }).click()
+  await page.getByText('Test Outlet', { exact: true }).first().click()
+  const due = page.locator('.nf-row').filter({ hasText: 'ERP outstanding' })
+  await expect(due).toContainText('100.00')
+  await page.clock.fastForward(65_000)
+  await expect(page.getByText('Duplicate SKU in allocation')).toBeVisible()
+  await expect(due).toContainText('100.00')
+  expect(requests).toEqual(['full', 'a.b.c'])
+  // The automatic route retry's existing failure backoff applies. No manual click.
+  await page.clock.fastForward(125_000)
+  await expect(due).toContainText('50.00')
+  await expect(page.getByText('Duplicate SKU in allocation')).toHaveCount(0)
+  expect(requests).toEqual(['full', 'a.b.c', 'full'])
+  expect(pushes).toBe(0)
+})
+
 test('a settled online shift automatically displays approved market returns and outstanding balances', async ({ page }) => {
   test.skip(process.env.VITE_FIELD_ENV !== 'production', 'Live UI with synthetic ERP responses')
   await page.setViewportSize({ width: 360, height: 760 })

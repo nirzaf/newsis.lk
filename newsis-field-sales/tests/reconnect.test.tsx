@@ -301,3 +301,22 @@ it('keeps downloading Android route data between shifts while the app stays open
   expect(commit.events).toEqual([])
   expect(JSON.parse(commit.state).customers[0].outstanding).toBe(7000)
 })
+
+
+it('does not consume an Android idle refresh slot while the server has requested backoff', async () => {
+  const { FieldStore } = await import('../packages/store')
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const state = setup(sample(), 'emulator')
+  const retryAt = now + 120_000
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [],
+    syncHealth: { lastAttempt: now, retryAt, serverLimit: true, attempts: 1 },
+  })
+  const store = new FieldStore({ deviceId: 'emulator', user: 'training', roles: [], expiresAt: now + 600_000 }, () => {})
+  await store.initialize()
+  expect(store.claimIdleRouteDownload()).toBe(false)
+  now = retryAt
+  expect(store.claimIdleRouteDownload()).toBe(true)
+  expect(store.claimIdleRouteDownload()).toBe(false)
+})

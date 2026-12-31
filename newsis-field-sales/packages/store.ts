@@ -1,6 +1,6 @@
 import { reconcileCancellations } from './invoice-cancellations'
 import { backoff, drainBrowser, pauseFor } from './web-outbox'
-import { canRefreshRoute, confirmedReference } from './confirmation'
+import { canRefreshRoute, confirmedReference, validReference } from './confirmation'
 import { bankDirectorySchema } from './policy'
 import { signal } from './observability'
 import { displayError } from './sync-status'
@@ -154,8 +154,15 @@ export class FieldStore {
   private remember(access: Registration) {
     if (!access || typeof access.status !== 'string' ||
         [access.approvedIds, access.pendingIds].some(ids => ids !== undefined &&
-          (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length)) ||
-        [access.recovery, access.readOnly].some(flag => flag !== undefined && typeof flag !== 'boolean'))
+          (!Array.isArray(ids) || ids.some(id => !validReference(id)) || new Set(ids).size !== ids.length)) ||
+        [access.recovery, access.readOnly, access.invoiceChanges].some(flag => flag !== undefined && typeof flag !== 'boolean') ||
+        (access.openSession != null && !validReference(access.openSession)) ||
+        (access.transferRevision !== undefined && (typeof access.transferRevision !== 'string' ||
+          access.transferRevision.length > 194)) ||
+        (access.offlinePermit !== undefined && (typeof access.offlinePermit !== 'string' ||
+          !access.offlinePermit.trim() || access.offlinePermit.length > 2048)) ||
+        (access.offlineHours !== undefined && (!Number.isInteger(access.offlineHours) ||
+          access.offlineHours < 1 || access.offlineHours > 12)))
       throw new ApiError(502, 'Device check incomplete. Please retry later.')
     if (access.status !== 'Active') throw new ApiError(403, 'Device access ended. Contact your manager.')
     this.access = access
@@ -534,6 +541,7 @@ export class FieldStore {
     if (!snapshot || this.session.demo || snapshot.state.sessionId || snapshot.state.draft ||
         snapshot.state.pendingRecovery || !canRefreshRoute(snapshot.state, snapshot.queue)) return false
     const now = Date.now()
+    if (snapshot.syncHealth?.serverLimit && snapshot.syncHealth.retryAt > now) return false
     if (now - Math.max(this.lastDownload, this.lastIdleRouteCheck) < 15 * 60_000) return false
     this.lastIdleRouteCheck = now
     return true
