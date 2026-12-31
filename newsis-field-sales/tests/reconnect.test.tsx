@@ -267,3 +267,37 @@ it('freezes the Android pending shift on read-only registration and resumes that
   expect(JSON.parse(disk.state).events).toEqual([checkin])
   expect(store.hasPendingUploads()).toBe(true)
 })
+
+it('keeps downloading Android route data between shifts while the app stays open', async () => {
+  // Before check-in the browser refreshes a settled route every 15 minutes. An
+  // Android device left open used to refresh only bank choices until restart.
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const data = sample()
+  data.policy!.version = 1
+  const state = setup(data, 'emulator')
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 3_600_000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({ version: 3, state: JSON.stringify(state), queue: [] })
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active' })
+  vi.mocked(Native.bootstrap).mockResolvedValue({ data: JSON.stringify(data) })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await waitFor(() => expect(Native.bootstrap).toHaveBeenCalledOnce())
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  // A recent download is not repeated on every foreground poll.
+  fireEvent(document, new Event('visibilitychange'))
+  await waitFor(() => expect(Native.registration).toHaveBeenCalledTimes(3))
+  expect(Native.bootstrap).toHaveBeenCalledOnce()
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now + 16 * 60_000)
+  data.customers[0].outstanding = 7000
+  vi.mocked(Native.bootstrap).mockResolvedValue({ data: JSON.stringify(data) })
+  fireEvent(document, new Event('visibilitychange'))
+  await waitFor(() => expect(Native.bootstrap).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledTimes(2))
+  const [commit] = vi.mocked(Native.commit).mock.calls[1]
+  expect(commit.events).toEqual([])
+  expect(JSON.parse(commit.state).customers[0].outstanding).toBe(7000)
+})

@@ -259,7 +259,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
     window.addEventListener('online', onlineNow)
     window.addEventListener('offline', onlineNow)
     const poll = () => {
-      if (isAndroid && !session.demo && (!navigator.onLine || !store.canPollTransfers())) {
+      if (isAndroid && !session.demo && (!navigator.onLine || (!store.canPollTransfers() && !store.claimIdleRouteDownload()))) {
         void store.refresh().then(() => {
           if (navigator.onLine) void sync(false, !store.hasPendingUploads())
         }).catch(error => {

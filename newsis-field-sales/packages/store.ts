@@ -54,6 +54,7 @@ export class FieldStore {
   private window?: RecoveryState['workWindow']
   private lastDownload = 0
   private lastAutomaticShiftAttempt = 0
+  private lastIdleRouteCheck = 0
   private automaticShiftFailures = 0
   private routeRefreshError?: { error: unknown }
   private browser: boolean
@@ -524,6 +525,18 @@ export class FieldStore {
   canPollTransfers() {
     return !!this.data?.state.sessionId && !this.data.state.draft && !this.data.state.pendingRecovery &&
       canRefreshRoute(this.data.state, this.data.queue)
+  }
+  // Between shifts the browser downloads a settled route every 15 minutes.
+  // Android foreground polls otherwise refresh only bank choices, so ask for a
+  // full pass on the same schedule. A failed download waits for the next slot.
+  claimIdleRouteDownload() {
+    const snapshot = this.data
+    if (!snapshot || this.session.demo || snapshot.state.sessionId || snapshot.state.draft ||
+        snapshot.state.pendingRecovery || !canRefreshRoute(snapshot.state, snapshot.queue)) return false
+    const now = Date.now()
+    if (now - Math.max(this.lastDownload, this.lastIdleRouteCheck) < 15 * 60_000) return false
+    this.lastIdleRouteCheck = now
+    return true
   }
   sync(manual = false): Promise<void> {
     if (!this.data || this.session.demo) return Promise.resolve()
