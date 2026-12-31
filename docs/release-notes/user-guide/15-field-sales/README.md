@@ -119,6 +119,17 @@ flowchart LR
 
 [Manager reports](../16-reports-and-analytics/README.md) · [Sync recovery](../19-troubleshooting/README.md) · [Route stock and accounts](../06-inventory-management/README.md)
 
+## Empty bottle returns
+
+The feature appears only after a System Manager configures and enables **Bottle Return Settings**. NEWSIS accounting approves the valuation and tax treatment first.
+
+1. At checkout, open **Empty bottle returns**. Enter the bottles collected for each size. The value starts at the base value and can be changed for this customer on this invoice only. Add a reason when you change it. Check the product gross total, bottle return credit and net amount payable before confirming. This works offline and syncs with the invoice.
+2. Open **More → Empty bottles** to see the bottles in the vehicle. Enter the quantities and choose **Send bottles**. The transfer shows as pending sync, then awaiting storekeeper, then accepted or rejected.
+3. On the management **Bottle returns** page, the storekeeper counts each transfer and accepts the counted quantity. Any shortage or excess is recorded. A rejected transfer returns to the vehicle.
+4. The storekeeper records the inspection. Only approved bottles move to the Bottle Store and can be issued to production. A manager can reverse a bottle return once, which cancels its credit and the vehicle receipt. The page also holds the six bottle reports.
+
+See the [bottle return design notes](../../../../newsis-field-sales/docs/BOTTLE_RETURNS.md) for documents, controls and setup.
+
 ## Use an Android training device
 
 Use only the assigned **Demo 1.2** build on a training handset. Earlier builds can point to the previous training address. Keep one installation, permit GPS, check device approval online and complete a sample check-in before visiting a shop. Use synthetic data only. Do not install a debug build over an active device to resolve a queue error. Refer pairing, paper width and upgrade questions to the [Android notes](../../../../newsis-field-sales/docs/ANDROID.md).
