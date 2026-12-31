@@ -1,4 +1,5 @@
 import { validReference } from './confirmation'
+import { setup } from './engine'
 import { production } from './environment'
 const deviceKey = production ? 'newsis-live-device' : 'newsis-device'
 import type { Bootstrap, FieldEvent } from './contracts'
@@ -107,7 +108,9 @@ async function request<T>(path: string, post?: object, csrf?: string): Promise<T
     )
   }
   const response = await res.json().catch(() => null)
-  if (!response || typeof response !== 'object' || !('message' in response) || response.exc || response.exc_type || response.error || response.exception)
+  const acknowledgement = path.endsWith('.push') || path.endsWith('.backup_pending')
+  if (!response || typeof response !== 'object' || !('message' in response) || response.exc || response.exc_type || response.error || response.exception ||
+      (acknowledgement && ['exc', 'exc_type', 'error', 'exception'].some(key => key in response)))
     throw incomplete()
   return response.message as T
 }
@@ -202,27 +205,49 @@ export async function download(s: Session, route?: string): Promise<Bootstrap> {
         (await Native.bootstrap({ deviceId: s.deviceId, route, revisions: prior?.revisions ?? 'full' })).data,
       )
     : await rpc<Bootstrap & { revisions?: string }>(path, s)
-  if (!data.revisions) return data
-  if (data.user !== s.user) throw new Error('Download belongs to another salesperson.')
-  const merged = { ...data, revisions: data.revisions }
-  const next = data.revisions.split('.')
-  const previous = prior?.revisions.split('.')
-  for (const [i, key] of (['products', 'customers', 'invoices'] as const).entries()) {
-    if (Array.isArray(data[key])) continue
-    if (
-      !prior ||
-      prior.route !== data.route ||
-      prior.warehouse !== data.warehouse ||
-      !next[i] ||
-      next[i] !== previous?.[i]
-    ) {
-      masters.delete(s)
+  try {
+    if (!data || typeof data !== 'object' || Array.isArray(data))
       throw new Error('Incomplete route download. Retry to refresh all records.')
+    if (data.user !== s.user) throw new Error('Download belongs to another salesperson.')
+    if (data.revisions === undefined || data.revisions === '') {
+      // A server that does not send revisions has supplied a standalone snapshot.
+      // Never retain an older incremental cache across that compatibility boundary.
+      masters.delete(s)
+      return data
     }
-    Object.assign(merged, { [key]: prior[key] })
+    if (typeof data.revisions !== 'string' || data.revisions.length > 194)
+      throw new Error('Incomplete route download. Retry to refresh all records.')
+    const merged = { ...data, revisions: data.revisions }
+    const next = data.revisions.split('.')
+    const previous = prior?.revisions.split('.')
+    if (next.length !== 3 || next.some(part => !part.trim() || part.trim() !== part))
+      throw new Error('Incomplete route download. Retry to refresh all records.')
+    for (const [i, key] of (['products', 'customers', 'invoices'] as const).entries()) {
+      if (Array.isArray(data[key])) continue
+      // An unchanged collection is absent, not explicitly null or malformed.
+      // Do not hide a broken server response behind a cached array.
+      if (
+        key in data ||
+        !prior ||
+        prior.route !== data.route ||
+        prior.warehouse !== data.warehouse ||
+        prior.salesperson !== data.salesperson ||
+        !next[i] ||
+        next[i] !== previous?.[i]
+      ) throw new Error('Incomplete route download. Retry to refresh all records.')
+      Object.assign(merged, { [key]: prior[key] })
+    }
+    // A revision token is not proof that its payload is usable. Validate the
+    // complete hydrated master before accepting it for any later incremental
+    // request. In particular, duplicate or foreign records must not become
+    // a permanently reused invalid cache even when their revision is unchanged.
+    setup(merged, s.deviceId)
+    masters.set(s, structuredClone(merged))
+    return merged
+  } catch (error) {
+    masters.delete(s)
+    throw error
   }
-  masters.set(s, structuredClone(merged))
-  return merged
 }
 export async function push(s: Session, event: FieldEvent) {
   const result = await rpc<{ eventId?: string; reference: string; conflict?: string; state?: string; reason?: string }>(

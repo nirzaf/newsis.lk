@@ -1379,18 +1379,42 @@ it('retries a failed cancellation read without blocking uploads or trusting a mi
   expect(push).toHaveBeenCalledTimes(2)
 })
 
-it('does not turn malformed backup results into a durable checkpoint and continues another stop', async () => {
+it.each([
+  { state: 'Unknown' },
+  { state: 'Saved', eventId: 'another-event' },
+  { state: 'Saved', reference: 'another-invoice' },
+  { state: 'Saved', conflict: 'another-review' },
+])('does not turn malformed backup results into a durable checkpoint and continues another stop %j', async malformed => {
   const { store, sale, latest } = await route()
   const other = await store.dispatch('sale', { ...sale.payload, customerId: 'training-1', reference: '', cash: 45000 })
   vi.mocked(rpc).mockImplementation(async (name, _, body) => {
     if (name === 'register') return { status: 'Active', recovery: true }
-    if ((body as { event: { id: string } }).event.id === sale.id) return { state: 'Unknown' }
+    if ((body as { event: { id: string } }).event.id === sale.id) return malformed
     return { state: 'Saved' }
   })
   vi.mocked(push).mockResolvedValue({ reference: 'OK' })
   await store.sync()
   expect(vi.mocked(push).mock.calls.map(([, e]) => e.id)).toEqual([latest().queue[0].id, other.id])
   expect(latest().queue[1]).toMatchObject({ status: 'Pending', issue: 'backup', retryAt: expect.any(Number) })
+})
+
+it.each([
+  { openSession: { id: 'other' } }, { openSession: '' }, { transferRevision: 12 },
+  { invoiceChanges: 'true' }, { offlinePermit: { permit: 'invalid' } }, { offlineHours: 99 },
+  { approvedIds: [' '] }, { pendingIds: [' pending '] },
+])('rejects malformed registration hints before they mutate a saved queue or permit %j', async hint => {
+  const { store, latest } = await route()
+  const original = structuredClone(latest())
+  vi.mocked(rpc).mockResolvedValueOnce({ status: 'Active', ...hint })
+  await expect(store.sync()).rejects.toMatchObject({ code: 502 })
+  expect(latest().state).toEqual(original.state)
+  expect(latest().queue).toEqual(original.queue)
+  expect(push).not.toHaveBeenCalled()
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active' })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync(true)
+  expect(latest().queue.every(row => row.status === 'Synced')).toBe(true)
+  expect(vi.mocked(push).mock.calls.map(([, event]) => event.id)).toEqual(original.state.events.map(event => event.id))
 })
 
 it('isolates transient backup failures without losing the held allocation or hammering backup', async () => {

@@ -104,9 +104,12 @@ export async function drainBrowser(
     }
     let state: string
     try {
-      const result = await rpc<{ state: string }>('backup_pending', session, { event, conflict: row.status === 'Conflict' })
+      const result = await rpc<{ state: string; eventId?: string }>('backup_pending', session, { event, conflict: row.status === 'Conflict' })
+      // Match native acknowledgement rules: optional echoes must identify this
+      // event, and checkpoint replies cannot also claim a posted/conflict receipt.
       if (!['Saved', 'Approved', 'Recorded', 'Pending', 'Rejected'].includes(result?.state) ||
-          ['error', 'exception', 'exc', 'exc_type'].some(key => key in result))
+          (result.eventId !== undefined && result.eventId !== event.id) ||
+          ['reference', 'conflict', 'error', 'exception', 'exc', 'exc_type'].some(key => key in result))
         throw new ApiError(502, 'Backup not confirmed.')
       state = result.state
       consecutiveFailures = 0

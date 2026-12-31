@@ -19,6 +19,8 @@ Open **Sync activity** from the status button. Keep the app data, original phone
 |Storage full or unable to save|Release space outside NEWSIS. Check Sync activity and the original draft before continuing|If the result is uncertain, ask support to verify the original before entering any new transaction|
 |Vehicle count differs|Report the affected item, vehicle and actual count. Do not force a stock adjustment or resell disputed pieces|Confirmed cancellations can still remove debt. Unexplained inventory stays under review|
 
+After the synchronization reliability follow-up, saving another transaction during a running foreground upload requests one automatic follow-up instead of waiting for the next poll. A malformed incremental route response discards the revision cache, not the accepted local route or pending work. The next eligible automatic download asks for the full data; check the **Last download** time before relying on new balances. An incomplete device check or unconfirmed backup reply never grants new posting authority; keep the original record and follow the same retry and review procedure. See the [follow-up audit](SYNC_RELIABILITY_FOLLOWUP.md).
+
 An offline or projected balance can be stale. Do not collect on an invoice reported cancelled until the official status is checked. Android may postpone background work under battery restrictions. Opening the app while online gives it a foreground opportunity. A closed browser does not run an outbox worker.
 
 ## Supervisor and finance procedure
