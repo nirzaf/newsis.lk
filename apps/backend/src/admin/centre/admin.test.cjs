@@ -169,3 +169,17 @@ test("all 11 routes render with shared components and role-specific actions", ()
     delete global.window
   }
 })
+
+test("offer editor keeps existing offers opted out and saves the pop-up flag without changing eligibility", () => {
+  const item = {...create("offers"),name:"Test",title:"Test",promotionId:"promo",productIds:["rose"]}
+  assert.notEqual(item.popup,true)
+  const original = upsert(defaultDocument(),"offers",item)
+  const changed = upsert(original,"offers",{...item,popup:true})
+  assert.deepEqual(differences(original,changed),["Promotional offer"])
+  const stored = forRequest(changed).offers[0]
+  assert.equal(stored.popup,true)
+  assert.equal(stored.promotionId,"promo")
+  assert.deepEqual(stored.productIds,["rose"])
+  assert.equal(documentSchema.safeParse(forRequest(changed)).success,true)
+  assert.equal(documentSchema.safeParse(forRequest(upsert(changed,"offers",{...stored,popup:undefined}))).success,true)
+})

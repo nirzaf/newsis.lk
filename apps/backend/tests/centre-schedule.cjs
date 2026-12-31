@@ -59,3 +59,21 @@ test("invalid destinations, media, colours, executable text and duplicate identi
   ]) assert.equal(documentSchema.safeParse({...doc,heroes:[{...doc.heroes[0],...patch},doc.heroes[1]]}).success,false)
   assert.equal(documentSchema.safeParse({...doc,themes:[{...theme,tokens:{text:"#FFFFFF"}}]}).success,false)
 })
+
+test("home pop-up is optional, validated and only present on the eligible published offer", () => {
+  const version = initial()
+  const row = {id:"popup",name:"Pop-up",title:"Pop-up",enabled:true,flash:false,popup:true,locations:["offers"],startsAt:iso(10),endsAt:iso(20)}
+  version.draft.offers = [row]
+  assert.deepEqual(published(version,at(11)).document.offers, [])
+  version.live.offers = [row]
+  assert.equal(documentSchema.safeParse(version.live).success,true)
+  assert.match(publicationProblem({...version.live,offers:[{...row,image:"/images/offer.png"}]}),/alternative text/)
+  assert.equal(publicationProblem({...version.live,offers:[{...row,image:"/images/offer.png",alt:"Offer artwork"}]}),undefined)
+  assert.deepEqual(published(version,at(9)).document.offers,[])
+  assert.equal(published(version,at(10)).document.offers[0].popup,true)
+  assert.deepEqual(published(version,at(20)).document.offers,[])
+  const legacy = {...row}; delete legacy.popup
+  assert.equal(documentSchema.safeParse({...version.live,offers:[legacy]}).success,true)
+  assert.equal(documentSchema.safeParse({...version.live,offers:[{...row,popup:"true"}]}).success,false)
+  assert.equal(documentSchema.safeParse({...version.live,offers:[{...row,popup:null}]}).success,false)
+})

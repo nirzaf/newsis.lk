@@ -1,4 +1,5 @@
 import Layout from "@/components/layout"
+import PromotionPopup from "@/components/centre-popup"
 import { storefrontRegions } from "@/lib/data/regions"
 import { adminOrigin, CentreContext, centreQuery, useCentreReading } from "@/lib/centre/context"
 import { mediaLink, nextBoundary, themeStyle } from "@/lib/centre/snapshot"
@@ -112,6 +113,7 @@ function RootComponent() {
         <QueryClientProvider client={queryClient}>
           <CentreContext.Provider value={reading}>
             <Layout />
+            <PromotionPopup preview={preview} />
           </CentreContext.Provider>
         </QueryClientProvider>
 

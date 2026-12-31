@@ -23,6 +23,7 @@ export function isSnapshot(value: unknown): value is Snapshot {
     && doc.offers.every(item => (!item.deal || typeof item.deal.label === "string" && typeof item.deal.code === "string")
       && (!item.deal?.prices || Array.isArray(item.deal.prices) && item.deal.prices.every(row =>
         typeof row?.title === "string" && typeof row.handle === "string" && typeof row.productId === "string"))
+      && (item.popup === undefined || typeof item.popup === "boolean")
       && (!item.terms || typeof item.terms === "string")
       && (!item.locations || Array.isArray(item.locations)))
     && doc.announcements.every(item => (!item.locations || Array.isArray(item.locations))
