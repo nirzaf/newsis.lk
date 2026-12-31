@@ -54,6 +54,7 @@ export class FieldStore {
   private window?: RecoveryState['workWindow']
   private lastDownload = 0
   private lastAutomaticShiftAttempt = 0
+  private automaticShiftFailures = 0
   private routeRefreshError?: { error: unknown }
   private browser: boolean
   private chain = Promise.resolve()
@@ -409,6 +410,7 @@ export class FieldStore {
       await this.write({ ...this.data, state: withHistory(fresh, state), lastSync: Date.now() })
       this.lastDownload = Date.now()
       this.routeRefreshError = undefined
+      this.automaticShiftFailures = 0
     })
   saveDraft = (draft?: State['draft']) =>
     this.serial(async () => {
@@ -544,7 +546,11 @@ export class FieldStore {
       this.lastDownload, this.lastAutomaticShiftAttempt,
       Math.min(now, this.data.state.downloadedAt ?? 0),
     )
-    const activeShiftDue = !!shift && now - lastShiftPull >= 60_000
+    // Back off repeated automatic failures (1, 2, 4, 8, then 15 minutes) so a
+    // stock conflict that waits for the warehouse does not pull the full route
+    // every minute for the rest of the shift.
+    const shiftInterval = Math.min(60_000 * 2 ** this.automaticShiftFailures, 15 * 60_000)
+    const activeShiftDue = !!shift && now - lastShiftPull >= shiftInterval
     // A matching registration hint can trigger a download but never supplies a stock count.
     const refresh = async (access?: Registration) => {
       const previous = this.data.state.policy?.returnStock
@@ -553,13 +559,15 @@ export class FieldStore {
         !access.readOnly && access.transferRevision !== undefined && access.transferRevision !== (revision ?? '')
       const refreshShift = !!shift && shift === this.data.state.sessionId && (manual || !!changed || activeShiftDue)
       if (!refreshShift && (!shouldDownload || this.data.state.sessionId)) return
-      if (!manual && !changed && activeShiftDue) this.lastAutomaticShiftAttempt = Date.now()
+      const automatic = !manual && !changed && activeShiftDue
+      if (automatic) this.lastAutomaticShiftAttempt = Date.now()
       try {
         await this.updateRoute(refreshShift)
       } catch (error) {
         // A routine registration poll is not confirmation that a rejected
         // route snapshot is current. Keep the safe notice until a pull succeeds.
         if (refreshShift) this.routeRefreshError = { error }
+        if (automatic) this.automaticShiftFailures = Math.min(this.automaticShiftFailures + 1, 4)
         throw error
       }
     }
@@ -694,6 +702,7 @@ export class FieldStore {
       await this.write({ ...this.data, state: withHistory(updated, snapshot.state), lastSync: Date.now() })
       this.lastDownload = Date.now()
       this.routeRefreshError = undefined
+      this.automaticShiftFailures = 0
     })
   }
 }

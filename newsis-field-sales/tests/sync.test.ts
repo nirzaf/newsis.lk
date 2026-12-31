@@ -485,6 +485,46 @@ it('bounds failed periodic shift refreshes and never replaces an offline or draf
   expect(push).toHaveBeenCalledTimes(2)
 })
 
+it('backs off repeated failed automatic shift refreshes and resets after a successful pull', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const { store, latest } = await route(sample(), true, 7_200_000)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const original = structuredClone(latest())
+  const bad = sample()
+  bad.products[0].stock = 18
+  vi.mocked(download).mockResolvedValue(bad)
+  const calls = () => vi.mocked(download).mock.calls.length
+  const base = calls()
+  // First automatic attempt after one minute fails, then waits 2, 4, 8 and 15 minutes.
+  now += 60_000
+  await expect(store.sync()).rejects.toThrow('Vehicle stock changed')
+  expect(calls()).toBe(base + 1)
+  for (const [minutes, failures] of [[2, 2], [4, 3], [8, 4], [15, 5], [15, 6]] as const) {
+    now += minutes * 60_000 - 1
+    await store.sync()
+    expect(calls()).toBe(base + failures - 1)
+    now += 1
+    await expect(store.sync()).rejects.toThrow('Vehicle stock changed')
+    expect(calls()).toBe(base + failures)
+  }
+  expect(latest().state.products).toEqual(original.state.products)
+  expect(latest().queue).toEqual(original.queue)
+  const good = sample()
+  good.products[0].stock = 17
+  vi.mocked(download).mockResolvedValue(good)
+  now += 15 * 60_000
+  await store.sync()
+  expect(calls()).toBe(base + 7)
+  expect(store.routeRefreshNotice()).toBe('')
+  // After a success the normal one-minute interval applies again.
+  now += 60_000
+  await store.sync()
+  expect(calls()).toBe(base + 8)
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
 it('preserves a draft saved during an automatic download and applies the new snapshot only after the draft is finished', async () => {
   let now = Date.now()
   vi.spyOn(Date, 'now').mockImplementation(() => now)
