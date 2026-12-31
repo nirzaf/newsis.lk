@@ -10,6 +10,7 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 
 - [Add products](admin-reference.md#add-products) · Products
 - [Allocate a collection](15-field-sales/README.md#collect-an-outstanding-balance) · Field Sales from check-in to settlement
+- [Approve bottles for reuse](15-field-sales/README.md#receive-and-inspect-bottles) · Field Sales from check-in to settlement
 - [Allocate stock](admin-reference.md#allocate-stock) · Orders
 - [Apply a Payment Entry](09-payment-management/README.md) · Payments, cash and invoices
 - [Approve a seller device](15-field-sales/README.md#prepare-a-route-and-approve-a-device) · Field Sales from check-in to settlement
@@ -140,13 +141,17 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 - [Read stock availability](admin-reference.md#read-stock-availability) · Inventory
 - [Receive or correct stock](admin-reference.md#receive-or-correct-stock) · Inventory
 - [Receive returned goods](admin-reference.md#receive-returned-goods) · Orders
+- [Receive a bottle transfer](15-field-sales/README.md#receive-and-inspect-bottles) · Field Sales from check-in to settlement
 - [Reconcile a failed order projection](13-erpnext-integration/README.md) · ERPNext integration and reconciliation
 - [Reconcile with ERPNext](admin-reference.md#reconcile-with-erpnext) · Workflows
 - [Record a visit](15-field-sales/README.md#visit-or-register-a-shop) · Field Sales from check-in to settlement
+- [Record empty bottle returns](15-field-sales/README.md#record-bottles-at-checkout) · Field Sales from check-in to settlement
 - [Record an advance](09-payment-management/README.md#match-an-early-receipt-to-the-sales-order) · Payments, cash and invoices
 - [Recover a shop password](03-storefront/README.md#register-or-recover-an-account) · Shopping and checkout on NEWSIS.lk
 - [Recover an offline queue](19-troubleshooting/README.md#recover-a-failed-synchronisation) · Troubleshooting and escalation
 - [Refund a payment](admin-reference.md#refund-a-payment) · Orders
+- [Reverse a bottle return](15-field-sales/README.md#reverse-a-bottle-return) · Field Sales from check-in to settlement
+- [Review bottle reports](15-field-sales/README.md#bottle-reports) · Field Sales from check-in to settlement
 - [Register a customer account](03-storefront/README.md#register-or-recover-an-account) · Shopping and checkout on NEWSIS.lk
 - [Register a shop with a map pin](15-field-sales/README.md#visit-or-register-a-shop) · Field Sales from check-in to settlement
 - [Rename a displayed field](admin-reference.md#rename-a-displayed-field) · Property labels
@@ -178,6 +183,7 @@ Use Find in page for a task or keyword. Follow the task name for instructions. A
 - [Set up a local verification build](22-technical-documentation/README.md#set-up-local-verification) · Technical documentation
 - [Set up a region](admin-reference.md#set-up-a-region) · Regions
 - [Set up two-factor authentication](admin-reference.md#set-up-two-factor-authentication) · My profile
+- [Send bottles to the Bottle Store](15-field-sales/README.md#send-bottles-to-the-bottle-store) · Field Sales from check-in to settlement
 - [Settle a field shift](15-field-sales/README.md#return-stock-and-close-the-day) · Field Sales from check-in to settlement
 - [Ship a parcel](admin-reference.md#ship-a-parcel) · Orders
 - [Sign in or recover access](admin-reference.md#sign-in-or-recover-access) · My profile

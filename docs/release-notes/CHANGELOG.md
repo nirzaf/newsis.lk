@@ -6,6 +6,21 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## 31 December 2026
+
+### Empty bottle returns in Field Sales
+
+`03e805f`, `53ae0c4`, merged as `1afd290` in pull request #74. Installed but switched off until a System Manager completes the [switch-on steps](user-guide/15-field-sales/README.md#switch-on-bottle-returns).
+
+| Change | Operational effect |
+| --- | --- |
+| Representatives [record empty bottles at checkout](user-guide/15-field-sales/README.md#record-bottles-at-checkout) by size, with a base value they can change for one invoice. The invoice shows gross total, bottle credit and net amount payable. | Collect only the net amount. Offline entries sync with the invoice and never post twice. The base value changes only when a manager edits it. |
+| Bottles join the vehicle's own empty bottle stock, separate from saleable stock. Representatives [send them to the Bottle Store](user-guide/15-field-sales/README.md#send-bottles-to-the-bottle-store) from **More → Empty bottles**. | Shift stock counts and sales availability are unchanged. Transfers wait for the storekeeper and show their status on the device. |
+| Storekeepers [count and inspect bottles](user-guide/15-field-sales/README.md#receive-and-inspect-bottles) on the new **Bottle returns** management page. | Only counted bottles are received. Shortage and excess are recorded. Only approved bottles can be issued to production. |
+| Managers [reverse a bottle return](user-guide/15-field-sales/README.md#reverse-a-bottle-return) once, and cancelling the invoice does the same. Six [bottle reports](user-guide/15-field-sales/README.md#bottle-reports) cover vehicles, customers, transfers, the Bottle Store, value overrides and manufacturing issues. | Posted bottle records cannot be edited or cancelled outside the reversal. |
+
+Before go-live, NEWSIS must confirm bottle item codes, valuation and accounts, the tax treatment of the credit, who inspects, shortage handling and base values. See the [decisions list](user-guide/15-field-sales/README.md#decisions-before-go-live) and the [design notes](../../newsis-field-sales/docs/BOTTLE_RETURNS.md). The new bottle records need a database migration that the automatic delivery does not apply.
+
 ## 28 December 2026
 
 ### Field Sales 2.6
