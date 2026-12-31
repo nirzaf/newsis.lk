@@ -14,6 +14,7 @@ Start with the [guide for your job](user-guide/roles/README.md). If you are help
 | Commerce guides and permissions | [Access and invitations](user-guide/02-user-management/README.md) |
 | Pack units and catalogue publication | [Product checklist](user-guide/04-product-management/README.md) |
 | Field Sales 1.6 and Frappe app 0.4.0 (pilot candidate) | [Check your workspace](user-guide/15-field-sales/README.md) |
+| Autonomous ERP return decisions and balances in Field Sales (release candidate, PR #78) | [Detailed release notes](CHANGELOG.md#autonomous-erp-updates-in-field-sales-release-candidate-pr-78) · [Automatic refresh](user-guide/15-field-sales/README.md#automatic-route-refresh-during-a-shift) |
 | Empty bottle returns in Field Sales (switched off until set up) | [Bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) and [decisions before go-live](user-guide/15-field-sales/README.md#decisions-before-go-live) |
 | Checkout stock checks and finance review | [Order processing](user-guide/08-order-management/README.md) and [cash matching](user-guide/09-payment-management/README.md) |
 | Search engines, AI assistants and list pages in the shop | [Search and AI discovery](../seo/README.md) and [its open points](../seo/implementation-checklist.md) |

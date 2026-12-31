@@ -285,8 +285,9 @@ function Sync() {
 							data.
 						</small>
 					) : (
-						!state.readOnly &&
-						!state.policy && <small>Connect to refresh route settings.</small>
+						!state.readOnly && (!state.policy
+							? <small>Connect to refresh route settings.</small>
+							: state.sessionId && <small>While online with settled work, route data refreshes automatically during the shift.</small>)
 					)}
 					<button
 						type="button"

@@ -24,7 +24,7 @@ afterEach(() => {
   vi.resetAllMocks()
   vi.unstubAllGlobals()
 })
-async function route(initial = sample(), online = true) {
+async function route(initial = sample(), online = true, lifetime = 50_000) {
   let disk: NativeSnapshot = { version: 0, state: null, queue: [] }
   vi.mocked(loadBrowser).mockImplementation(async () => structuredClone(disk))
   vi.mocked(saveBrowser).mockImplementation(async (_, next) => {
@@ -39,7 +39,7 @@ async function route(initial = sample(), online = true) {
   })
   let saved: Snapshot
   const start = () =>
-    new FieldStore({ user: 'training', roles: [], deviceId: 'test', expiresAt: Date.now() + 50000 }, (s) => {
+    new FieldStore({ user: 'training', roles: [], deviceId: 'test', expiresAt: Date.now() + lifetime }, (s) => {
       saved = s
     })
   const store = start()
@@ -391,6 +391,182 @@ it('refreshes contacts, full catalogue and history on a settled shift without du
   await expect(restored.sync(true)).rejects.toThrow('Vehicle stock changed')
   expect(latest().state.products[0].stock).toBe(17)
 })
+it('automatically downloads inspected returns and confirmed balances while an open shift has no pending uploads', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const { store, sale, latest, start } = await route(sample(), true, 600_000)
+  const returned = await store.dispatch('return', {
+    invoiceId: sale.id, sku: 'N045', qty: 1, damaged: true, category: 'Damage', reason: 'Broken seal',
+  })
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' })
+    .mockResolvedValueOnce({ reference: 'INV-1' }).mockResolvedValueOnce({ reference: 'RETURN-1' })
+  await store.sync()
+  expect(latest().queue.every(row => row.status === 'Synced')).toBe(true)
+  expect(latest().state.policy?.pendingReturns?.[0]?.id).toBe(returned.id)
+  const original = structuredClone(latest())
+  const downloaded = sample()
+  downloaded.products[0].stock = 17
+  downloaded.customers[0].outstanding = 15000
+  downloaded.policy!.pendingReturns = []
+  downloaded.policy!.returnHistory = [{
+    id: returned.id, at: new Date(now).toISOString(), customerId: sale.payload.customerId,
+    invoiceId: 'INV-1', status: 'Approved', note: 'CN-1', category: 'Damage', warehouse: 'Quarantine',
+    items: [{ sku: 'N045', qty: 1, freeIssue: false }],
+  }]
+  downloaded.invoices.push({
+    ...original.state.invoices[0], id: 'INV-1', reference: 'INV-1', outstanding: 15000,
+  })
+  vi.mocked(download).mockResolvedValue(downloaded)
+  vi.mocked(rpc).mockResolvedValue({ status: 'Active', openSession: original.state.sessionId, transferRevision: '' })
+  now += 59_999
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(latest().state.policy?.pendingReturns).toHaveLength(1)
+  now += 1
+  await Promise.all([store.sync(), store.sync(), store.sync()])
+  expect(download).toHaveBeenCalledTimes(2)
+  expect(latest().state.customers[0]).toMatchObject({ serverDue: 15000, outstanding: 15000 })
+  expect(latest().state.invoices[0]).toMatchObject({ id: sale.id, reference: 'INV-1', outstanding: 15000 })
+  expect(latest().state.policy?.pendingReturns).toEqual([])
+  expect(latest().state.policy?.returnHistory?.[0]).toMatchObject({
+    id: returned.id, invoiceId: 'INV-1', status: 'Approved', note: 'CN-1',
+  })
+  expect(latest().state.downloadedAt).toBe(now)
+  expect(latest().state.events).toEqual(original.state.events)
+  expect(latest().queue).toEqual(original.queue)
+  expect(push).toHaveBeenCalledTimes(3)
+  store.stop()
+  const restarted = start()
+  await restarted.initialize()
+  await restarted.sync()
+  expect(download).toHaveBeenCalledTimes(2)
+  expect(push).toHaveBeenCalledTimes(3)
+})
+
+it('bounds failed periodic shift refreshes and never replaces an offline or draft snapshot', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const { store, sale, latest } = await route(sample(), true, 600_000)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  now += 60_000
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(latest().state.draft).toEqual(draft)
+  await store.saveDraft()
+  const online = navigator.onLine
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(1)
+  Object.defineProperty(navigator, 'onLine', { value: online, configurable: true })
+  const original = structuredClone(latest())
+  const bad = sample()
+  bad.products[0].stock = 18
+  vi.mocked(download).mockResolvedValue(bad)
+  await expect(store.sync()).rejects.toThrow('Vehicle stock changed')
+  expect(latest().state.products).toEqual(original.state.products)
+  expect(latest().queue).toEqual(original.queue)
+  await store.sync()
+  expect(download).toHaveBeenCalledTimes(2)
+  expect(store.routeRefreshNotice()).toContain('Vehicle stock changed')
+  const good = sample()
+  good.products[0].stock = 17
+  good.customers[0].outstanding = 25000
+  good.invoices.push({ ...original.state.invoices[0], id: 'INV-1', reference: 'INV-1', outstanding: 25000 })
+  vi.mocked(download).mockResolvedValue(good)
+  // Explicit sync remains available even before the automatic retry deadline.
+  await store.sync(true)
+  expect(download).toHaveBeenCalledTimes(3)
+  expect(latest().state.customers[0].serverDue).toBe(25000)
+  expect(store.routeRefreshNotice()).toBe('')
+  expect(latest().queue).toEqual(original.queue)
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
+it('backs off repeated failed automatic shift refreshes and resets after a successful pull', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const { store, latest } = await route(sample(), true, 7_200_000)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const original = structuredClone(latest())
+  const bad = sample()
+  bad.products[0].stock = 18
+  vi.mocked(download).mockResolvedValue(bad)
+  const calls = () => vi.mocked(download).mock.calls.length
+  const base = calls()
+  // First automatic attempt after one minute fails, then waits 2, 4, 8 and 15 minutes.
+  now += 60_000
+  await expect(store.sync()).rejects.toThrow('Vehicle stock changed')
+  expect(calls()).toBe(base + 1)
+  for (const [minutes, failures] of [[2, 2], [4, 3], [8, 4], [15, 5], [15, 6]] as const) {
+    now += minutes * 60_000 - 1
+    await store.sync()
+    expect(calls()).toBe(base + failures - 1)
+    now += 1
+    await expect(store.sync()).rejects.toThrow('Vehicle stock changed')
+    expect(calls()).toBe(base + failures)
+  }
+  expect(latest().state.products).toEqual(original.state.products)
+  expect(latest().queue).toEqual(original.queue)
+  const good = sample()
+  good.products[0].stock = 17
+  vi.mocked(download).mockResolvedValue(good)
+  now += 15 * 60_000
+  await store.sync()
+  expect(calls()).toBe(base + 7)
+  expect(store.routeRefreshNotice()).toBe('')
+  // After a success the normal one-minute interval applies again.
+  now += 60_000
+  await store.sync()
+  expect(calls()).toBe(base + 8)
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
+it('preserves a draft saved during an automatic download and applies the new snapshot only after the draft is finished', async () => {
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const { store, sale, latest } = await route(sample(), true, 600_000)
+  vi.mocked(push).mockResolvedValueOnce({ reference: 'SHIFT' }).mockResolvedValueOnce({ reference: 'INV-1' })
+  await store.sync()
+  const original = structuredClone(latest())
+  const updated = sample()
+  updated.products[0].stock = 17
+  updated.customers[0].outstanding = 22000
+  updated.invoices.push({
+    ...original.state.invoices[0], id: 'INV-1', reference: 'INV-1', outstanding: 22000,
+  })
+  let arriving!: (value: typeof updated) => void
+  let started!: () => void
+  const beginning = new Promise<void>(resolve => { started = resolve })
+  vi.mocked(download).mockImplementationOnce(() => new Promise(resolve => {
+    arriving = resolve
+    started()
+  })).mockResolvedValue(updated)
+  now += 60_000
+  const refreshing = store.sync()
+  await beginning
+  const draft = { customerId: sale.payload.customerId, lines: sale.payload.lines }
+  await store.saveDraft(draft)
+  arriving(updated)
+  await refreshing
+  expect(latest().state.draft).toEqual(draft)
+  expect(latest().state.downloadedAt).toBe(original.state.downloadedAt)
+  expect(latest().state.events).toEqual(original.state.events)
+  expect(latest().queue).toEqual(original.queue)
+  expect(download).toHaveBeenCalledTimes(2)
+  await store.saveDraft()
+  now += 60_000
+  await store.sync()
+  expect(latest().state.draft).toBeUndefined()
+  expect(latest().state.customers[0].serverDue).toBe(22000)
+  expect(latest().state.events).toEqual(original.state.events)
+  expect(latest().queue).toEqual(original.queue)
+  expect(push).toHaveBeenCalledTimes(2)
+})
+
 it('preserves a pending mixed free and discounted sale across logout and replay', async () => {
   const { store, start, latest } = await route()
   const base = { sku: 'N045', price: 45000, qty: 1, discountBps: 0, taxBps: 0 }

@@ -121,6 +121,33 @@ it('applies an open-shift transfer through Android bootstrap and a state-only le
   expect(screen.getByText(/N066 · 29 Dec/)).toBeTruthy()
 })
 
+it('automatically refreshes a stale settled Android shift without transfer changes or another invoice upload', async () => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
+  const data = sample()
+  data.policy!.version = 1
+  const state = setup(data, 'emulator')
+  state.sessionId = 'shift'
+  state.downloadedAt = Date.now() - 65_000
+  vi.mocked(Native.resume).mockResolvedValue({
+    deviceId: 'emulator', user: 'training', roles: ['Field Salesperson'], expiresAt: Date.now() + 60_000,
+  })
+  vi.mocked(Native.load).mockResolvedValue({
+    version: 3, state: JSON.stringify(state), queue: [], lastSync: Date.now() - 1000,
+  })
+  vi.mocked(Native.registration).mockResolvedValue({ status: 'Active', openSession: 'shift', transferRevision: '' })
+  data.customers[0].outstanding = 5000
+  vi.mocked(Native.bootstrap).mockResolvedValue({ data: JSON.stringify(data) })
+  vi.mocked(Native.commit).mockResolvedValue({ version: 4 })
+  render(<App />)
+  await waitFor(() => expect(Native.commit).toHaveBeenCalledOnce())
+  const [commit] = vi.mocked(Native.commit).mock.calls[0]
+  expect(commit.events).toEqual([])
+  expect(JSON.parse(commit.state).customers[0]).toMatchObject({ outstanding: 5000, serverDue: 5000 })
+  expect(Native.sync).not.toHaveBeenCalled()
+  expect(Native.bootstrap).toHaveBeenCalledOnce()
+})
+
 it('refreshes Android banks on resume during a draft without a route download', async () => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)

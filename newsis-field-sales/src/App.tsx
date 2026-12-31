@@ -228,7 +228,7 @@ function Rep({ session, exit }: { session: Session; exit: (msg?: string) => Prom
         const before = store.lastConfirmedSync()
         await store.sync(manual)
         if (navigator.onLine && store.lastConfirmedSync() !== before && !store.hasPendingUploads()) signal('sync')
-        show('')
+        show(store.routeRefreshNotice())
       } catch (e) {
         signal('sync', true)
         if ((e as { code?: unknown })?.code === 'AUTH_REQUIRED')
