@@ -97,6 +97,37 @@ class Delivery(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.components(files, src)
 
+    def test_bottle_doctypes_need_exact_operator_copy_on_both_sites(self):
+        repo = Path(__file__).resolve().parents[2]
+        for name in release.BOTTLE_SCHEMA:
+            self.assertTrue((repo / name).is_file(), name)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp).resolve()), patch.object(release, "read") as read:
+            src = release.ROOT / "src"
+            files = list(release.BOTTLE_SCHEMA)
+            with self.assertRaises(ValueError):
+                release.components(files)
+            with self.assertRaises(ValueError):
+                release.components(files, src)
+            for root in (src, release.ROOT / "verified-schema"):
+                for name in files:
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text("reviewed")
+            read.assert_not_called()
+            for states in (["f"], ["t", "f"]):
+                read.side_effect = states
+                with self.assertRaises(ValueError):
+                    release.components(files, src)
+            self.assertEqual(read.call_args.args[-1], "sales-pilot.local")
+            read.side_effect = None
+            read.return_value = "t"
+            self.assertEqual(release.components(files, src), {"erp", "orders"})
+            self.assertEqual(release.components(files[:1], src), {"erp", "orders"})
+            with self.assertRaises(ValueError):
+                release.components(files + [f"{release.DOCTYPES}/bottle_new/bottle_new.json"], src)
+            (src / files[0]).write_text("changed")
+            with self.assertRaises(ValueError):
+                release.components(files, src)
+
     def test_field_proxy_requires_manual_install(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(release, "ERP", Path(tmp)):
             src = Path(tmp) / "src"
