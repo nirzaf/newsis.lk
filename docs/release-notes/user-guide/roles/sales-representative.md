@@ -10,7 +10,8 @@ Visit assigned shops, record sales and return the right goods and cash.
 
 1. Open [the route guide](../15-field-sales/README.md). Download online, count stock and check in with GPS.
 2. Record visits, choose paid and free packs, review discounts and print the saved receipt. Allocate collections to the original invoices.
-3. Count cash, reconcile stock and close online. Follow [queue recovery](../19-troubleshooting/README.md) for any unsent event.
+3. Where bottle returns are switched on, enter collected empties at checkout and send them to the Bottle Store from **More → Empty bottles**. See [bottle returns](../15-field-sales/README.md#record-bottles-at-checkout).
+4. Count cash, reconcile stock and close online. Follow [queue recovery](../19-troubleshooting/README.md) for any unsent event.
 
 ## Practice case
 

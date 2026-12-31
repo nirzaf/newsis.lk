@@ -8,6 +8,7 @@
 | API | A controlled way for systems to exchange information |
 | Authorisation | Permission to proceed with a payment. Check for actual receipt separately. |
 | BOM | Bill of Materials, the approved components and quantities for production |
+| Bottle Store | Factory store for empty bottles approved for reuse in production. Returned bottles wait in a separate awaiting-inspection store until approved. |
 | Capture | Recording or collecting a payment against an authorisation. For manual cash verify physical receipt first. |
 | COD | Cash on delivery where explicitly agreed |
 | Delivery Note | ERPNext record of goods dispatched or returned |

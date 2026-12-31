@@ -11,6 +11,7 @@ Protect counted stock and keep web availability separate from vehicle stock.
 1. Match receipts to physical packs and the correct warehouse in [inventory](../06-inventory-management/README.md).
 2. Check [online reservations](../13-erpnext-integration/README.md) before release. Use [Van stock](../15-field-sales/README.md) only between reconciled shifts.
 3. Recount damaged or missing goods and retain the approved adjustment reference.
+4. Count incoming bottle transfers and record inspections on the **Bottle returns** page. Issue bottles to production only from the Bottle Store. See [receive and inspect bottles](../15-field-sales/README.md#receive-and-inspect-bottles).
 
 ## Practice case
 

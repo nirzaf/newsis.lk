@@ -4,7 +4,7 @@
 
 ## What the numbers mean
 
-The [A–Z index](user-guide/feature-index.md) maps **142 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 50 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
+The [A–Z index](user-guide/feature-index.md) maps **148 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 56 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
 The tables below map **179 of 179 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 

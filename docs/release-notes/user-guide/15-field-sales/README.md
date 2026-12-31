@@ -121,14 +121,90 @@ flowchart LR
 
 ## Empty bottle returns
 
-The feature appears only after a System Manager configures and enables **Bottle Return Settings**. NEWSIS accounting approves the valuation and tax treatment first.
+Bottle returns are installed but switched off. They appear on devices and in management only after the [switch-on steps](#switch-on-bottle-returns) are complete. NEWSIS accounting must first settle the [open decisions](#decisions-before-go-live).
 
-1. At checkout, open **Empty bottle returns**. Enter the bottles collected for each size. The value starts at the base value and can be changed for this customer on this invoice only. Add a reason when you change it. Check the product gross total, bottle return credit and net amount payable before confirming. This works offline and syncs with the invoice.
-2. Open **More → Empty bottles** to see the bottles in the vehicle. Enter the quantities and choose **Send bottles**. The transfer shows as pending sync, then awaiting storekeeper, then accepted or rejected.
-3. On the management **Bottle returns** page, the storekeeper counts each transfer and accepts the counted quantity. Any shortage or excess is recorded. A rejected transfer returns to the vehicle.
-4. The storekeeper records the inspection. Only approved bottles move to the Bottle Store and can be issued to production. A manager can reverse a bottle return once, which cancels its credit and the vehicle receipt. The page also holds the six bottle reports.
+```mermaid
+flowchart LR
+  A[Checkout with bottles] --> B[Credit on invoice]
+  A --> C[Vehicle empty bottles]
+  C --> D[Send to Bottle Store]
+  D --> E{Storekeeper count}
+  E -->|Counted| F[Awaiting inspection]
+  E -->|Rejected| C
+  F --> G{Inspection}
+  G -->|Approved| H[Bottle Store for production]
+  G -->|Rejected| I[Rejected bottles]
+```
 
-See the [bottle return design notes](../../../../newsis-field-sales/docs/BOTTLE_RETURNS.md) for documents, controls and setup.
+### Record bottles at checkout
+
+1. At checkout, open **Empty bottle returns**. Each bottle size shows its base value per bottle.
+2. Enter the bottles collected for each size. The value starts at the base value. Change it if this customer agreed a different value. The change applies to this invoice only and never changes the base value for other customers. Add a reason when you change it.
+3. Check **Product gross total**, **Bottle return credit** and **Net amount payable**. The credit cannot be more than the invoice total. Collect only the net amount, then confirm the sale.
+4. The printed receipt and invoice list each size, quantity and value, then the gross total, bottle credit and net amount payable.
+
+This works offline. The bottles sync with the invoice. A retried sync never adds the credit or the bottles twice. After sync, ERPNext records a credit against the invoice and adds the bottles to the vehicle's empty bottle stock.
+
+### Send bottles to the Bottle Store
+
+1. During your shift, open **More → Empty bottles** to see the bottles in the vehicle. The count includes returns still waiting to sync.
+2. Enter the quantity to send for each size, add a remark if needed and choose **Send bottles**. You can do this offline.
+3. Follow the transfer status: **Pending sync**, **Synced, awaiting storekeeper**, then **Accepted** or **Rejected**. An accepted transfer shows the received quantity and any shortage or excess. A rejected transfer returns the bottles to the vehicle.
+
+The bottles are not received at the factory until the storekeeper counts them.
+
+### Receive and inspect bottles
+
+A Field Warehouse Officer opens **Bottle returns** in management. Nobody can check a transfer they sent.
+
+1. Under **Transfers awaiting check**, count each size physically and enter the count. Choose **Accept counted bottles**. Only the counted quantity is received. A shortage or excess is recorded against the transfer. Choose **Reject transfer** with a reason to return all its bottles to the vehicle.
+2. Under **Inspection and reuse approval**, clean and inspect the bottles awaiting inspection. Enter the approved and rejected quantity for each size, then choose **Record inspection**.
+3. Approved bottles move to the Bottle Store and become available to production. Rejected bottles move to the rejected bottle store or are written off.
+
+ERPNext refuses any manufacturing issue or stock movement of bottles still in a vehicle, in transit or awaiting inspection.
+
+### Reverse a bottle return
+
+A Field Sales Manager can reverse a posted bottle return under **Recent bottle returns** with a reason. The representative who recorded it cannot. The reversal cancels the credit and the vehicle receipt once and keeps the record marked **Reversed**. Cancelling the sales invoice reverses its bottle return automatically. If the bottles have already been sent to the Bottle Store, deal with that transfer first. Never edit a posted bottle record directly.
+
+Managers can also change the base value per bottle under **Base return values**. The new value applies to future invoices only.
+
+### Bottle reports
+
+Choose a report on the **Bottle returns** page and an optional date range:
+
+| Report | Shows |
+| --- | --- |
+| Vehicle bottle stock | Empty bottles by vehicle, sales representative and size |
+| Customer bottle returns | Customer, invoice, representative, date, size, quantity and credit |
+| Bottle transfers | Transfer, source, destination, sent and received quantities and differences |
+| Bottle Store balance | Bottles by size in transit, awaiting inspection, approved and rejected |
+| Return value overrides | Base value, edited value, difference, representative, customer and invoice |
+| Manufacturing issues | Approved bottles issued to production by size |
+
+### Switch on bottle returns
+
+A System Manager completes these steps after the open decisions are settled:
+
+1. An operator runs the database migration that adds the bottle records. Until then the feature does nothing.
+2. Check the item master. Reuse or create one stock item per physical bottle specification, for example `PKG-BTL-100` for 100 ml. Keep bottles out of sales items.
+3. Create a **Bottle Type** for each item with its size and base return value.
+4. Create warehouses: one empty bottle warehouse for each sales vehicle, bottles in transit, Bottle Store awaiting inspection, the Bottle Store and, optionally, rejected bottles. Never reuse a vehicle, finished goods or damaged goods store.
+5. In **Bottle Return Settings**, link each vehicle to its empty bottle warehouse. Select the warehouses, the bottle return credit account, the adjustment account, the cost centre and the valuation method. Then tick **Enabled**.
+6. Ask representatives to refresh their route download. Test one sale, transfer, count and inspection on training first.
+
+### Decisions before go-live
+
+NEWSIS must confirm these before switching the feature on in production:
+
+1. The live item codes and physical specification for each bottle size.
+2. How returned bottles are valued and which accounts receive the credit and adjustments. The default is zero value, so the customer credit is never used as bottle stock cost.
+3. Whether the bottle credit should reduce the taxable amount. It currently does not.
+4. Who inspects and approves bottles for reuse, and whether that person must differ from the storekeeper who counted them.
+5. Whether a shortage is written off, as now, or charged back to the representative's vehicle.
+6. The base value per size, and whether a changed value needs a limit or a required reason.
+
+The [bottle return design notes](../../../../newsis-field-sales/docs/BOTTLE_RETURNS.md) list every ERPNext document, control and test.
 
 ## Use an Android training device
 
