@@ -1,0 +1,165 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Return",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Warehouse Officer",
+   "read": 1
+  },
+  {
+   "role": "Field Accounts Officer",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "event_id",
+   "label": "Transaction Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sales_invoice",
+   "label": "Sales Invoice",
+   "fieldtype": "Link",
+   "options": "Sales Invoice",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "customer",
+   "label": "Customer",
+   "fieldtype": "Link",
+   "options": "Customer",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "agent",
+   "label": "Sales Representative",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sales_person",
+   "label": "Sales Person",
+   "fieldtype": "Link",
+   "options": "Sales Person"
+  },
+  {
+   "fieldname": "vehicle",
+   "label": "Vehicle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "empties_warehouse",
+   "label": "Empty Bottle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "occurred",
+   "label": "Recorded At",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "invoice_total",
+   "label": "Product Gross Total",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "total_credit",
+   "label": "Bottle Return Credit",
+   "fieldtype": "Currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "net_payable",
+   "label": "Net Amount Payable",
+   "fieldtype": "Currency"
+  },
+  {
+   "fieldname": "journal_entry",
+   "label": "Credit Journal Entry",
+   "fieldtype": "Link",
+   "options": "Journal Entry"
+  },
+  {
+   "fieldname": "stock_entry",
+   "label": "Vehicle Receipt Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "state",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Posted\nReversed",
+   "default": "Posted",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reversed_by",
+   "label": "Reversed By",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "reversed_at",
+   "label": "Reversed At",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "reversal_reason",
+   "label": "Reversal Reason",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "items",
+   "label": "Bottles",
+   "fieldtype": "Table",
+   "options": "Bottle Return Item",
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "event_id",
+  "sales_invoice",
+  "customer",
+  "agent",
+  "sales_person",
+  "vehicle",
+  "empties_warehouse",
+  "occurred",
+  "invoice_total",
+  "total_credit",
+  "net_payable",
+  "journal_entry",
+  "stock_entry",
+  "state",
+  "reversed_by",
+  "reversed_at",
+  "reversal_reason",
+  "items"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "autoname": "field:event_id"
+}

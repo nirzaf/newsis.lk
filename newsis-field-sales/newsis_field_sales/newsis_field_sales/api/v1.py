@@ -23,7 +23,7 @@ from ..access import (
 )
 from ..customer_scope import field_only, route_stops
 from ..install import REP, MANAGER, ACCOUNTS, STOCK
-from .. import catalog, operations, finance, notifications, policy, reporting, tour
+from .. import bottles, catalog, operations, finance, notifications, policy, reporting, tour
 
 from ..stock import vehicle_load
 from ..stock import request_transfer as request_transfer
@@ -63,6 +63,7 @@ HANDLERS = {
     "order": finance.order,
     "return": finance.credit_note,
     "payment": finance.payment,
+    "bottle_transfer": bottles.dispatch,
 }
 
 
@@ -192,6 +193,7 @@ def bootstrap(
         result["policy"].update(
             returns.snapshot(ctx, [c["id"] for c in result["customers"]])
         )
+        result["policy"].update(bottles.snapshot(ctx))
         movements = returns.vehicle_movements(ctx)
         if movements is not None:
             result["policy"]["returnStock"] = movements
@@ -260,7 +262,7 @@ def _apply_event(ctx, event, key, session_id, kind):
     if kind in ("checkin", "checkout"):
         consistent(payload.get("photo"), "Attendance requires a selfie")
     point = None
-    if kind in ("sale", "return", "payment", "order", "transfer", "load"):
+    if kind in ("sale", "return", "payment", "order", "transfer", "load", "bottle_transfer"):
         from ..access import gps
 
         point = event.get("location")
@@ -757,3 +759,42 @@ def assign_route(
     from ..setup_sales import assign
 
     return assign(seller, vehicle, route, customers, create, additional, revision)
+
+
+@frappe.whitelist(methods=["GET"])
+def bottle_desk():
+    return bottles.desk()
+
+
+@frappe.whitelist(methods=["POST"])
+def bottle_accept(transferId: str, received: dict, remark: str = ""):
+    _posting_ready(configuration())
+    return bottles.accept(transferId, received, remark)
+
+
+@frappe.whitelist(methods=["POST"])
+def bottle_reject(transferId: str, reason: str):
+    _posting_ready(configuration())
+    return bottles.reject(transferId, reason)
+
+
+@frappe.whitelist(methods=["POST"])
+def bottle_inspect(inspectionId: str, decisions: dict, remark: str = ""):
+    _posting_ready(configuration())
+    return bottles.inspect(inspectionId, decisions, remark)
+
+
+@frappe.whitelist(methods=["POST"])
+def bottle_reverse(returnId: str, reason: str):
+    _posting_ready(configuration())
+    return bottles.reverse(returnId, reason)
+
+
+@frappe.whitelist(methods=["POST"])
+def bottle_value(sku: str, baseValue: int):
+    return bottles.set_value(sku, baseValue)
+
+
+@frappe.whitelist(methods=["GET"])
+def bottle_report(report: str, fromDate: str = "", toDate: str = ""):
+    return bottles.report(report, fromDate, toDate)

@@ -2,6 +2,7 @@ import { navigation, pages, Workspace, type Page } from './Workspace'
 import { BusinessSettings, ApprovalCentre, VehicleTransfer } from './Business'
 import { CollectionsDesk } from './CollectionsDesk'
 import { SalesExposure } from './SalesExposure'
+import { BottleDesk } from './BottleDesk'
 import { SupervisorReports } from './SupervisorReports'
 import { ManagementReports } from './ManagementReports'
 import { SalesSetup } from './SalesSetup'
@@ -36,7 +37,7 @@ import { rpc, type Session } from '../../packages/client'
 type RecordRow = Record<string, unknown>
 type DashboardData = { asOf: string; postingEnabled?: boolean } & Record<string, RecordRow[]>
 const metrics = [Banknote, ReceiptText, Users, Target]
-const panelPages: Page[] = ['approvals', 'reports', 'exposure', 'setup', 'business']
+const panelPages: Page[] = ['approvals', 'reports', 'exposure', 'setup', 'business', 'bottles']
 // Keep technical IDs searchable and exportable. Review always shows the full row.
 const registerColumns: Partial<Record<Page, string[]>> = {
   transactions: ['reference', 'customerId', 'user', 'type', 'amount', 'createdAt', 'status'],
@@ -334,6 +335,9 @@ export default function Dashboard({ session, logout }: { session: Session; logou
         </>
       )}
       {manager && key === 'exposure' && <SalesExposure session={session} />}
+      {(manager || warehouse || accounts) && key === 'bottles' && (
+        <BottleDesk session={session} manager={manager} warehouse={warehouse} locked={locked} />
+      )}
       {(accounts || manager) && key === 'collections' && (
         <CollectionsDesk session={session} locked={locked} holdsOnly={!accounts} />
       )}

@@ -44,7 +44,7 @@ export class InvoiceHolds {
   next(event: FieldEvent) {
     if (!this.held.size) return 'ready'
     if (!this.session || event.sessionId !== this.session ||
-        !['sale', 'order', 'payment', 'return', 'visit', 'customer', 'load', 'transfer'].includes(event.type))
+        !['sale', 'order', 'payment', 'return', 'visit', 'customer', 'load', 'transfer', 'bottle_transfer'].includes(event.type))
       return 'stop'
     // Only a missing registration blocks the whole outlet. A held invoice
     // must still allow a later, independent visit by the same customer.

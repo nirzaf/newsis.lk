@@ -48,6 +48,7 @@ import { VehicleLoad } from "./Capture";
 import { Catalog, History, Receipt, ReturnPage } from "./Billing";
 import { Review, Orders } from "./Orders";
 import { Reports } from "./Reports";
+import { Bottles, BottlesRow } from "./Bottles";
 import { Collections } from "./Collections";
 import { Native, isAndroid } from "../../../plugins/native";
 import "./mobile.css";
@@ -70,6 +71,7 @@ const kinds: Record<Kind, string> = {
 	return: "Return",
 	load: "Depot load",
 	transfer: "Vehicle transfer",
+	bottle_transfer: "Bottle transfer",
 };
 type View = { name: Page; id?: string; fresh?: boolean };
 
@@ -148,6 +150,7 @@ function More() {
 					tone="sky"
 					onClick={() => go("Stock")}
 				/>
+				<BottlesRow />
 				<Row
 					label="Invoices & returns"
 					icon={ReceiptText}
@@ -607,6 +610,8 @@ function Screen({ view }: { view: View }) {
 			return <ReturnPage id={view.id || ""} />;
 		case "Sync":
 			return <Sync />;
+		case "Bottles":
+			return <Bottles />;
 		case "Printer":
 			return (
 				<>

@@ -218,7 +218,7 @@ def order(ctx, p, record):
         "Legacy orders cannot be submitted. Keep the original for supervisor review.",
     )
     require(
-        not {"cash", "payments", "returnCredit", "allocations"}.intersection(p),
+        not {"cash", "payments", "returnCredit", "allocations", "bottleReturns"}.intersection(p),
         "Pre Orders cannot include payments",
     )
     if "review" in p:
@@ -301,20 +301,26 @@ def sale(ctx, p, record):
     company = ctx.settings.company
     policy = config()
     consistent(not shortages, "Replenish vehicle stock before retrying.")
+    from . import bottles
+
+    # Empty bottles collected at billing reduce the amount payable through their own
+    # credit voucher. Validate before the invoice exists so a bad row posts nothing.
+    bottle_plan = bottles.prepare_sale(ctx, p, total)
+    bottle_credit = bottle_plan.credit if bottle_plan else 0
     offset = 0
     if "returnCredit" in p:
         note = p["returnCredit"]
         require(isinstance(note, dict) and set(note) == {"note", "amount"})
         offset = integer(note["amount"], 1, total)
-    covered = cash + offset + sum(part for _, part, _ in pending)
-    require(covered <= total, "Payments and credit note exceed invoice total")
+    covered = cash + offset + bottle_credit + sum(part for _, part, _ in pending)
+    require(covered <= total, "Payments, credit note and bottle credit exceed invoice total")
     consistent(
         policy["creditSales"] is True or covered == total,
         "Credit sales are disabled. Cover the full invoice amount.",
     )
     # Uncleared payments cover checkout but remain credit exposure until clearance.
     review.check_terms(
-        ctx, p, customer, record, total - cash - offset, exceptional=exceptional
+        ctx, p, customer, record, total - cash - offset - bottle_credit, exceptional=exceptional
     )
     record.mobile_reference = text(p.get("reference"))
     posting = today()
@@ -369,6 +375,10 @@ def sale(ctx, p, record):
 
         apply_credit(ctx, doc, p["returnCredit"])
         review.audit(record, returnCredit=p["returnCredit"])
+    if bottle_plan:
+        # After any credit note: apply_credit refuses an invoice that already has a journal.
+        bottle_return = bottles.post_sale(ctx, bottle_plan, doc, record)
+        review.audit(record, bottleReturn=bottle_return.name, bottleCredit=bottle_credit)
     record.customer = customer
     record.amount = money(total)
     record.cash = money(cash)

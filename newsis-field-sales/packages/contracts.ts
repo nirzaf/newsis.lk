@@ -73,6 +73,18 @@ export interface Invoice {
   returnEligible?: boolean
   lines: Line[]
   returned?: Record<string, number>
+  /** Empty bottle credit applied at billing, in cents. Included in paid. */
+  bottleCredit?: number
+}
+/** One empty bottle size collected during billing. Value is editable for this sale only. */
+export interface BottleReturn {
+  sku: string
+  qty: number
+  /** Base value the device displayed from the master, in cents. */
+  baseValue: number
+  /** Value applied to this transaction, in cents. Never written back to the master. */
+  value: number
+  reason?: string
 }
 export interface Bootstrap {
   policy?: import('./policy').Policy
@@ -164,6 +176,7 @@ export interface Payloads {
     creditApproval?: string
     offline?: boolean
     returnCredit?: { note: string; amount: number }
+    bottleReturns?: BottleReturn[]
     customerId: string
     reference: string
     lines: Line[]
@@ -189,6 +202,7 @@ export interface Payloads {
     photo?: string
     backPhoto?: string
   }
+  bottle_transfer: { lines: { sku: string; qty: number }[]; remark?: string }
   return: {
     freeIssue?: boolean
     /** Empty only for a separately approved, unlinked return with a customerId. */

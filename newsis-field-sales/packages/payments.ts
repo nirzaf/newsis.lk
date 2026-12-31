@@ -1,3 +1,4 @@
+import { bottleCredit } from './bottles'
 import { z } from 'zod'
 import type { Payloads, Customer, Invoice } from './contracts'
 import type { Policy } from './policy'
@@ -143,7 +144,7 @@ export function validateSalePayments(
   policy?: Policy,
   collected = new Date().toISOString(),
 ) {
-  const credit = p.returnCredit?.amount ?? 0
+  const credit = (p.returnCredit?.amount ?? 0) + bottleCredit(p.bottleReturns)
   const pending = p.payments === undefined ? 0 : validateLines(p.payments, policy, true, collected, p.cash)
   if (pending + p.cash + credit > p.total) throw new Error('Payments exceed invoice total')
 }

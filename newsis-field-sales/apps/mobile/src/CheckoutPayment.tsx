@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react'
 import type { Customer } from '../../../packages/contracts'
 import { money, Submit, useDesk, when } from './desk'
 import { usePayments } from './PaymentFields'
+import { bottleCredit, bottleTypes } from '../../../packages/bottles'
+import { BottleReturnFields, bottleRows, type BottleInput } from './Bottles'
 
 export function CheckoutPayment({
   customer,
@@ -19,15 +21,20 @@ export function CheckoutPayment({
   const available =
     state.policy?.returnCredits?.filter((c) => c.customerId === customer.id && c.amount > 0) ?? []
   const note = available.find((c) => c.note === selected)
-  const applied = Math.min(note?.amount ?? 0, total)
-  const { fields, cash, proposed, lines, needs } = usePayments(total - applied, true)
+  const types = bottleTypes(state.policy)
+  const [bottleInput, setBottleInput] = useState<BottleInput>({})
+  const { rows: bottles, errors: bottleErrors } = bottleRows(types, bottleInput)
+  const bottleTotal = bottleCredit(bottles)
+  const applied = Math.min(note?.amount ?? 0, Math.max(0, total - bottleTotal))
+  const { fields, cash, proposed, lines, needs } = usePayments(Math.max(0, total - applied - bottleTotal), true)
   const payments = lines.filter((line) => line.method !== 'Cash')
   const cheque = payments.find((line) => line.method === 'Cheque')?.amount ?? 0
-  const owing = total - cash - applied
+  const owing = total - cash - applied - bottleTotal
   const projected = customer.outstanding + owing
   const excess = Math.max(0, projected - customer.creditLimit)
   const block = creditCheck({ ...state, online }, customer, owing)
-  const valid = !needs.length && !block
+  const bottleBlock = bottleTotal > total ? 'Bottle credit cannot exceed the invoice total' : ''
+  const valid = !needs.length && !block && !bottleErrors.length && !bottleBlock
   return (
     <form
       className="nf-stack"
@@ -41,6 +48,7 @@ export function CheckoutPayment({
             total,
             reference: '',
             ...(note && applied ? { returnCredit: { note: note.note, amount: applied } } : {}),
+            ...(bottles.length ? { bottleReturns: bottles } : {}),
             ...(payments.length ? { payments } : {}),
           })
           update({ customerId: '', lines: [] })
@@ -49,6 +57,9 @@ export function CheckoutPayment({
       }}
     >
       {children}
+      {total > 0 && types.length > 0 && (
+        <BottleReturnFields types={types} input={bottleInput} change={setBottleInput} gross={total} />
+      )}
       {total > 0 && available.length > 0 && (
         <label className="nf-card nf-stack">
           Approved return credit
@@ -67,7 +78,7 @@ export function CheckoutPayment({
           )}
         </label>
       )}
-      {applied === total && applied > 0 ? <p>Fully covered by approved return credit.</p> : fields}
+      {applied + bottleTotal === total && total > 0 ? <p>Fully covered by credit.</p> : fields}
       <section className="nf-card nf-stack">
         <h2>Customer balance</h2>
         <div className="nf-row">
@@ -91,14 +102,19 @@ export function CheckoutPayment({
             Return credit<strong>{money(applied)}</strong>
           </div>
         )}
-        {proposed + applied <= total && (
+        {!!bottleTotal && (
+          <div className="nf-row">
+            Bottle return credit<strong>{money(bottleTotal)}</strong>
+          </div>
+        )}
+        {proposed + applied + bottleTotal <= total && (
           <>
             <div className="nf-row">
-              Invoice after clearance<strong>{money(total - proposed - applied)}</strong>
+              Invoice after clearance<strong>{money(total - proposed - applied - bottleTotal)}</strong>
             </div>
             <div className="nf-row">
               Projected customer balance
-              <strong>{money(customer.outstanding + total - proposed - applied)}</strong>
+              <strong>{money(customer.outstanding + total - proposed - applied - bottleTotal)}</strong>
             </div>
           </>
         )}
@@ -132,8 +148,8 @@ export function CheckoutPayment({
         {block && <p role="alert">{block}</p>}
         <small>Projections assume ERPNext accepts the invoice and all payments clear.</small>
       </section>
-      <Submit disabled={!valid} needs={[...needs, block]}>
-        Confirm sale · {money(total)}
+      <Submit disabled={!valid} needs={[...needs, block, ...bottleErrors, bottleBlock]}>
+        Confirm sale · {money(total - bottleTotal)}
       </Submit>
     </form>
   )

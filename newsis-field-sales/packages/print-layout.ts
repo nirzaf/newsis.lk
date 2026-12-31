@@ -1,3 +1,4 @@
+import { bottleCredit, bottleSummary } from './bottles'
 import { validAllocations } from './invoice-holds'
 import { BarcodeFormat, QRCodeWriter } from '@zxing/library'
 import { confirmedReference, projectedInvoices } from './confirmation'
@@ -41,7 +42,7 @@ function codeSvg(value: string) {
 function balanceChange(p: Payloads['sale'] | Payloads['payment']) {
   if ('total' in p) {
     const cheques = (p.payments ?? []).reduce((n, l) => n + (l.method === 'Cheque' ? l.amount : 0), 0)
-    return p.total - p.cash - (p.returnCredit?.amount ?? 0) - cheques
+    return p.total - p.cash - (p.returnCredit?.amount ?? 0) - bottleCredit(p.bottleReturns) - cheques
   }
   let allocated = p.allocations.reduce((n, a) => n + a.amount, 0)
   let change = 0
@@ -190,7 +191,7 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80, sa
   out.push(rule)
   if (event.type === 'sale') {
     const p = event.payload
-    const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0))
+    const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0) + bottleCredit(p.bottleReturns))
     const columns = (v: string[]) => v.map((s, i) => s.padStart([3, 5, 8, 9, 7, 10][i])).join('')
     out.push(
       '# Name',
@@ -224,6 +225,19 @@ export function receipt(data: Snapshot, id: string, copy = false, width = 80, sa
       'Accepted above items in this invoice',
     )
     if (p.returnCredit) out.push(pair('Includes return credit', money(p.returnCredit.amount)))
+    if (p.bottleReturns?.length) {
+      const bottles = bottleSummary(t.total, p.bottleReturns)
+      out.push(center('Empty Bottle Returns'))
+      for (const b of p.bottleReturns) {
+        const type = data.state.policy?.bottleTypes?.find((x) => x.sku === b.sku)
+        out.push(pair(clean(type ? type.sizeMl + ' ml' : b.sku) + ' ' + b.qty + ' x ' + money(b.value), money(b.qty * b.value)))
+      }
+      out.push(
+        pair('Product Gross Total', money(bottles.gross)),
+        pair('Bottle Return Credit', money(bottles.bottleCredit)),
+        pair('Net Amount Payable', money(bottles.net)),
+      )
+    }
   } else {
     const p = event.payload
     for (const a of p.allocations)
@@ -294,7 +308,7 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false, sample = f
   const r = record(data, id)
   requireRule(r.event.type === 'sale', 'Invoices require a saved sale')
   const p = r.event.payload
-  const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0))
+  const t = totals(data, id, p.lines, p.cash + (p.returnCredit?.amount ?? 0) + bottleCredit(p.bottleReturns))
   const field = (name: string, v: unknown) => '<div><strong>' + name + '</strong> ' + esc(v) + '</div>'
   const amounts = (name: string, value: number) => '<div>' + name + '<span>' + money(value) + '</span></div>'
   const pages: string[][] = [[]]
@@ -330,6 +344,11 @@ export function invoiceHtml(data: Snapshot, id: string, copy = false, sample = f
     '</section></div><div class="totals"><b>Payment</b><section>' +
     amounts(r.projected ? 'Recorded incl. credits' : 'Paid Amount', t.paid) +
     (p.returnCredit ? amounts('Includes return credit', p.returnCredit.amount) : '') +
+    (p.bottleReturns?.length
+      ? amounts('Product gross total', t.total) +
+        amounts('Bottle return credit', bottleCredit(p.bottleReturns)) +
+        amounts('Net amount payable', t.total - bottleCredit(p.bottleReturns))
+      : '') +
     (p.payments ?? [])
       .map((part) => amounts(esc(part.method) + ' ' + esc(r.status(part.method)), part.amount))
       .join('') +

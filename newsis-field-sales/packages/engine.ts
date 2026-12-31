@@ -2,6 +2,7 @@ import { stopId } from './visits'
 import { validLocation } from './locations'
 import { duplicateOutlet, nextStop, outletPhone, validBr, validNic } from './outlets'
 import { policySchema } from './policy'
+import { applyBottleReturns, applyBottleTransfer, validateBottleReturns } from './bottles'
 import { businessDay, creditCheck, grant, invoiceCreditBlock, needsDiscount } from './sale-rules'
 import { reportSchema } from './reporting'
 import {
@@ -357,6 +358,10 @@ export function apply(s: State, e: FieldEvent): State {
         z.string().trim().min(1).max(400).safeParse(p.reason).success,
         'Give the reason for transfer',
       )
+      break
+    }
+    case 'bottle_transfer': {
+      next.policy = applyBottleTransfer(s.policy, e.payload, e.id, e.createdAt)
       break
     }
     case 'checkin':
@@ -732,7 +737,13 @@ export function apply(s: State, e: FieldEvent): State {
             next.policy.returnCredits = next.policy.returnCredits?.filter((r) => r !== reserved)
         }
       }
-      const owing = total - cash - offset
+      const bottles = e.type === 'sale' ? e.payload.bottleReturns : undefined
+      let bottleCredit = 0
+      if (bottles !== undefined) {
+        bottleCredit = validateBottleReturns(bottles, s.policy, total)
+        requireRule(offset + cash + tender + bottleCredit <= total, 'Payments and bottle credit exceed invoice total')
+      }
+      const owing = total - cash - offset - bottleCredit
       if (e.type === 'sale') {
         validateSalePayments(e.payload, s.policy, e.createdAt)
         // Evidence covers tender at checkout but remains outstanding until confirmed.
@@ -764,9 +775,13 @@ export function apply(s: State, e: FieldEvent): State {
         createdAt: e.createdAt,
         dueDate: businessDay(e.createdAt, s.policy?.creditDays ?? 30),
         total,
-        paid: cash + offset,
+        paid: cash + offset + bottleCredit,
+        ...(bottles ? { bottleCredit } : {}),
         lines: structuredClone(lines),
       })
+      // Collected empties join the vehicle's bottle balance once, with the invoice.
+      const bottlePolicy = next.policy ?? s.policy
+      if (bottles && bottlePolicy) next.policy = applyBottleReturns(bottlePolicy, bottles)
       if (e.payload.payments) recordPending(c, next.invoices[next.invoices.length - 1], e.payload.payments)
       break
     }

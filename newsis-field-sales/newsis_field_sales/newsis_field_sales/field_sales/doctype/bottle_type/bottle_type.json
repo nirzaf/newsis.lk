@@ -1,0 +1,71 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Type",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Field Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Warehouse Officer",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "item_code",
+   "label": "Bottle Item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bottle_size_ml",
+   "label": "Bottle Size (ml)",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "base_value",
+   "label": "Base Return Value",
+   "fieldtype": "Currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Default credit per returned bottle. A representative may edit the value on one transaction only."
+  },
+  {
+   "fieldname": "valuation_rate",
+   "label": "Returned Bottle Valuation Rate",
+   "fieldtype": "Currency",
+   "description": "Used only when Bottle Return Settings uses a fixed valuation. Never derived from the customer credit."
+  },
+  {
+   "fieldname": "enabled",
+   "label": "Enabled",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "field_order": [
+  "item_code",
+  "bottle_size_ml",
+  "base_value",
+  "valuation_rate",
+  "enabled"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "autoname": "field:item_code"
+}

@@ -12,6 +12,7 @@ import {
   Menu,
   PackageOpen,
   PanelLeft,
+  Recycle,
   ReceiptText,
   Route,
   Settings2,
@@ -30,6 +31,7 @@ export const pages = {
   sessions: ['Attendance', Clock3],
   visits: ['Visits', MapPin],
   stock: ['Van stock', PackageOpen],
+  bottles: ['Bottle returns', Recycle],
   collections: ['Collections', Wallet],
   receivables: ['Receivables', FileText],
   settlements: ['Settlements', Banknote],
@@ -47,6 +49,7 @@ type Group = { title: string; items: Page[] }
 
 const groups: Group[] = [
   { title: 'Field operations', items: ['transactions', 'routes', 'sessions', 'visits', 'stock'] },
+  { title: 'Bottle returns', items: ['bottles'] },
   { title: 'Finance', items: ['collections', 'receivables', 'settlements'] },
   { title: 'Management', items: ['approvals', 'devices', 'incidents'] },
   { title: 'Insights', items: ['reports', 'exposure'] },
@@ -56,6 +59,7 @@ const groups: Group[] = [
 export function navigation(manager: boolean, accounts: boolean, warehouse: boolean) {
   const visible = (page: Page) => {
     if (page === 'setup') return manager && production
+    if (page === 'bottles') return manager || warehouse || accounts
     if (page === 'approvals' || manager) return true
     if (page === 'stock') return warehouse
     return accounts && ['transactions', 'collections', 'receivables', 'settlements'].includes(page)

@@ -95,6 +95,30 @@ export const policySchema = z.object({
   returnCredits: z
     .array(z.object({ customerId: z.string(), note: z.string(), amount: z.number().int().positive() }))
     .optional(),
+  bottleTypes: z
+    .array(z.object({
+      sku: z.string().min(1),
+      name: z.string(),
+      sizeMl: z.number().int().nonnegative(),
+      baseValue: z.number().int().nonnegative(),
+    }))
+    .optional(),
+  bottleStock: z.record(z.string(), z.number().int()).optional(),
+  bottleTransfers: z
+    .array(z.object({
+      id: z.string(),
+      at: z.string(),
+      status: z.enum(['Pending', 'Pending Acceptance', 'Accepted', 'Rejected']),
+      note: z.string(),
+      lines: z.array(z.object({
+        sku: z.string(),
+        sent: z.number().int().nonnegative(),
+        received: z.number().int().nonnegative(),
+        shortage: z.number().int().nonnegative(),
+        excess: z.number().int().nonnegative(),
+      })),
+    }))
+    .optional(),
   pendingReturns: z
     .array(
       z.object({

@@ -1,0 +1,108 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Inspection",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Warehouse Officer",
+   "read": 1
+  },
+  {
+   "role": "Field Accounts Officer",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "inspection_id",
+   "label": "Inspection Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "inspector",
+   "label": "Inspected By",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "inspected_at",
+   "label": "Inspected At",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source_warehouse",
+   "label": "Awaiting Inspection Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "approved_warehouse",
+   "label": "Bottle Store",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rejected_warehouse",
+   "label": "Rejected Bottle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse"
+  },
+  {
+   "fieldname": "approval_entry",
+   "label": "Approval Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "rejection_entry",
+   "label": "Rejection Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "remark",
+   "label": "Remark",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "items",
+   "label": "Bottles",
+   "fieldtype": "Table",
+   "options": "Bottle Inspection Item",
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "inspection_id",
+  "inspector",
+  "inspected_at",
+  "source_warehouse",
+  "approved_warehouse",
+  "rejected_warehouse",
+  "approval_entry",
+  "rejection_entry",
+  "remark",
+  "items"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "autoname": "field:inspection_id"
+}

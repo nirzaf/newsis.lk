@@ -268,3 +268,83 @@ def training_catalogue():
                 price_list_rate=rate,
                 valid_from=add_days(today(), -1),
             )
+
+
+BOTTLES = (
+    # Item code, size in ml, base return value in LKR. Synthetic training values only.
+    ("PKG-BTL-005", 5, 2),
+    ("PKG-BTL-010", 10, 3),
+    ("PKG-BTL-060", 60, 8),
+    ("PKG-BTL-100", 100, 12),
+    ("PKG-BTL-200", 200, 18),
+)
+BOTTLE_WAREHOUSES = (
+    "LORRY 1 DAG EMPTIES",
+    "LORRY 2 LO EMPTIES",
+    "BOTTLES IN TRANSIT",
+    "BOTTLE STORE AWAITING INSPECTION",
+    "BOTTLE STORE",
+    "REJECTED BOTTLES",
+)
+
+
+def seed_bottles():
+    """Bottle return master data for the training site only. Safe to call repeatedly."""
+    guard()
+    require(frappe.db.exists("Company", COMPANY) and frappe.db.count("Company") == 1)
+    for name in BOTTLE_WAREHOUSES:
+        if not frappe.db.exists("Warehouse", f"{name} - NCH"):
+            insert("Warehouse", company=COMPANY, warehouse_name=name, parent_warehouse="All Warehouses - NCH")
+    if not frappe.db.exists("Item Group", "Packaging"):
+        insert("Item Group", item_group_name="Packaging", parent_item_group="All Item Groups", is_group=0)
+    for sku, size, value in BOTTLES:
+        if not frappe.db.exists("Item", sku):
+            insert(
+                "Item",
+                item_code=sku,
+                item_name=f"Empty Bottle {size} ml",
+                item_group="Packaging",
+                is_stock_item=1,
+                is_sales_item=0,
+                is_purchase_item=1,
+                stock_uom="Pcs",
+            )
+        if not frappe.db.exists("Bottle Type", sku):
+            insert("Bottle Type", item_code=sku, bottle_size_ml=size, base_value=value, enabled=1)
+    account = "Bottle Return Credit - NCH"
+    if not frappe.db.exists("Account", account):
+        parent = frappe.db.get_value(
+            "Account", dict(company=COMPANY, root_type="Expense", is_group=1, parent_account=["is", "set"]), "name"
+        )
+        insert(
+            "Account",
+            company=COMPANY,
+            account_name="Bottle Return Credit",
+            parent_account=parent,
+            root_type="Expense",
+            is_group=0,
+        )
+    company = frappe.get_doc("Company", COMPANY)
+    config = frappe.get_single("Bottle Return Settings")
+    config.update(
+        dict(
+            enabled=1,
+            transit_warehouse="BOTTLES IN TRANSIT - NCH",
+            quarantine_warehouse="BOTTLE STORE AWAITING INSPECTION - NCH",
+            bottle_store="BOTTLE STORE - NCH",
+            rejected_warehouse="REJECTED BOTTLES - NCH",
+            credit_account=account,
+            adjustment_account=company.stock_adjustment_account,
+            cost_center=company.cost_center,
+            valuation_mode="Zero",
+        )
+    )
+    config.set(
+        "vehicles",
+        [
+            dict(vehicle=WAREHOUSE, empties_warehouse="LORRY 1 DAG EMPTIES - NCH"),
+            dict(vehicle="LORRY 2 LO - NCH", empties_warehouse="LORRY 2 LO EMPTIES - NCH"),
+        ],
+    )
+    config.save()
+    return "Bottle returns ready"

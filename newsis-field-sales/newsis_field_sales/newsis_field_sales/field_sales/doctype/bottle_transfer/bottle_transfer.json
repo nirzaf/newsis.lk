@@ -1,0 +1,165 @@
+{
+ "doctype": "DocType",
+ "name": "Bottle Transfer",
+ "module": "Field Sales",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Sales Manager",
+   "read": 1
+  },
+  {
+   "role": "Field Warehouse Officer",
+   "read": 1
+  },
+  {
+   "role": "Field Accounts Officer",
+   "read": 1
+  }
+ ],
+ "fields": [
+  {
+   "fieldname": "transfer_id",
+   "label": "Transfer Id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "agent",
+   "label": "Sales Representative",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "vehicle",
+   "label": "Vehicle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_warehouse",
+   "label": "From Empty Bottle Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "transit_warehouse",
+   "label": "In Transit Warehouse",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "destination_warehouse",
+   "label": "Bottle Store Awaiting Inspection",
+   "fieldtype": "Link",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sent_at",
+   "label": "Sent At",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "Status",
+   "fieldtype": "Select",
+   "options": "Pending Acceptance\nAccepted\nRejected",
+   "default": "Pending Acceptance",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remark",
+   "label": "Representative Remark",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "dispatch_entry",
+   "label": "Dispatch Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "receipt_entry",
+   "label": "Receipt Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "shortage_entry",
+   "label": "Shortage Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "excess_entry",
+   "label": "Excess Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "return_entry",
+   "label": "Rejection Return Stock Entry",
+   "fieldtype": "Link",
+   "options": "Stock Entry"
+  },
+  {
+   "fieldname": "accepted_by",
+   "label": "Storekeeper",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "accepted_at",
+   "label": "Checked At",
+   "fieldtype": "Datetime"
+  },
+  {
+   "fieldname": "store_remark",
+   "label": "Storekeeper Remark",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "items",
+   "label": "Bottles",
+   "fieldtype": "Table",
+   "options": "Bottle Transfer Item",
+   "reqd": 1
+  }
+ ],
+ "field_order": [
+  "transfer_id",
+  "agent",
+  "vehicle",
+  "source_warehouse",
+  "transit_warehouse",
+  "destination_warehouse",
+  "sent_at",
+  "state",
+  "remark",
+  "dispatch_entry",
+  "receipt_entry",
+  "shortage_entry",
+  "excess_entry",
+  "return_entry",
+  "accepted_by",
+  "accepted_at",
+  "store_remark",
+  "items"
+ ],
+ "track_changes": 1,
+ "engine": "InnoDB",
+ "modified": "2026-12-31 00:00:00.000000",
+ "autoname": "field:transfer_id"
+}
