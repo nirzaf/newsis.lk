@@ -19,7 +19,8 @@ export interface NativeSnapshot {
 export interface FieldSalesNative {
   expenseLoad(options: { owner: string }): Promise<{ version: number; body: string }>
   expenseSave(options: { owner: string; version: number; body: string }): Promise<{ version: number }>
-  expenseRpc(options: { owner: string; method: 'expense_snapshot' | 'expense_submit' | 'expense_receipt'; arguments: object }): Promise<unknown>
+  expenseSync(options: { owner: string; manual: boolean }): Promise<{ error: string }>
+  expenseRpc(options: { owner: string; method: 'expense_receipt'; arguments: object }): Promise<unknown>
   login(options: { username: string; password: string; deviceId: string }): Promise<NativeSession>
   resume(): Promise<NativeSession>
   biometric(options: { enabled?: boolean }): Promise<{ enabled: boolean }>

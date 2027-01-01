@@ -6,6 +6,18 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## 1 January 2027
+
+### Android autonomous expense synchronization (release candidate)
+
+**What changed:** Expense uploads in the Android client use a separate, persistent WorkManager job and the same native drain for manual/foreground requests. Saving a receipt commits to the existing encrypted journal before scheduling work; a pending original can now be delivered while the app is normally backgrounded or its process has been reclaimed and connectivity is available. The existing sales outbox, invoice/stock/return/payment flows, authentication, backend schema, receipt policy, spending limits, approval and accounting behavior are not changed. Browser sync still needs an active page. This candidate targets Live 2.11.0/versionCode 30 and Training 2.5/versionCode 16; it is not a signed public release.
+
+**Reliability and safety:** Network and battery constraints, bounded batches, exponential jittered retries, persisted server backoff and exact mutation replay. Strict acknowledgement validation checks the full response, UUID, revision and owner before removing the original receipt. One native drain prevents foreground/background overlap; short atomic journal updates preserve newly recorded expenses and don't touch the sales ledger version. Compare-and-swap form saves rebase only explicit version conflicts. A lost acknowledgement or process interruption preserves the immutable original. Permission/device/session changes stop delivery; no work crosses owners. A 423 pause retains the confirmed-unaccepted original without repeated uploads, permits independent corrections to proceed and checks for authorized reopening; validation/revision conflicts remain for review. An explicit manual refresh cannot bypass server Retry-After. No credentials/images in WorkManager payloads or logs.
+
+**Verification steps (training only):** Install the separately verified higher-version training APK on an isolated emulator/handset. Use an approved training representative and synthetic receipt. With network unavailable record an expense once and verify its local pending state. Leave the app normally (Home/recents, not force-stop); restore connectivity and allow Android to schedule the worker. Confirm the original UUID/receipt reaches the training ERP exactly once, then reopen and verify the accepted status/history and unchanged sales queue. Repeat with dropped response, process restart, concurrent form save, session/account change, paused new entries, a validation rejection and server Retry-After. Keep manual Refresh expense status as a fallback. A physical handset test is still required: WorkManager execution depends on Android/OEM battery and background restrictions; explicit force-stop normally requires the app to reopen. Don't test finance with fictitious production data.
+
+**Recovery:** Preserve the encrypted journal and original IDs; never clear app storage, recreate an expense, or undo a financial record to resolve a retry. The existing setting to pause only new expense entries remains available to authorized operators. Use standard signed APK release gates, two verified rollback points plus the live release, and the existing operator-approved acceptance process. No production configuration or data changed in this candidate. See [expense management guide](../../newsis-field-sales/EXPENSE_MANAGEMENT.md) and the pull request for actual verified tests.
+
 ## 31 December 2026
 
 ### Commerce dependency security fixes (release candidate)
