@@ -73,6 +73,7 @@ function show(record){
  el.append(create("h3",record.company));el.append(create("p",(r.customer_name||r.customer)+" · "+r.date));
  if(r.amount!==undefined)el.append(create("p","Total "+money(r.amount)));
  if(r.taxes!==undefined)el.append(create("p","Net "+money(r.net)+" · Tax "+money(r.taxes)));
+ if(r.rounding_adjustment!==undefined&&r.rounding_adjustment!==0)el.append(create("p","Before rounding "+money(r.before_rounding)+" · Rounding adjustment "+(r.rounding_adjustment>0?"+":"")+money(r.rounding_adjustment)));
  if(record.submitted)el.append(create("p",record.kind==="Receivables Report"?"Prepared snapshot; current balances may change.":"Customer transaction summary. Verify statutory print requirements before operational use."));
  if(r.lines)addTable(el,["Item","Quantity","Selling rate","Amount"],r.lines.map(x=>[x.sku+" · "+x.name,x.qty+" "+(x.uom||""),money(x.rate),money(x.amount)]));
  if(r.mode)el.append(create("p","Payment mode: "+r.mode+" · Reference: "+r.reference));

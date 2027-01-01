@@ -509,10 +509,14 @@ def build_invoice(cfg, payload):
             },
         )
     doc.set_missing_values()
+    # Match ERPNext AccountsController.validate's native order. Its tax
+    # population is also required for a template attached only to an item.
+    # Do not construct tax rows or override tax/rounding settings ourselves.
+    doc.set_taxes_and_charges()
     doc.calculate_taxes_and_totals()
     if (
         any(cents(i.rate) <= 0 or cents(i.price_list_rate) <= 0 for i in doc.items)
-        or cents(doc.grand_total) <= 0
+        or cents(doc.rounded_total or doc.grand_total) <= 0
     ):
         invalid()
     return doc
@@ -520,11 +524,17 @@ def build_invoice(cfg, payload):
 
 def invoice_view(doc):
     # Explicit projection. Never serialize a Frappe document or child row.
+    # ERPNext calculates outstanding from rounded_total or grand_total. The
+    # safe displayed/printed amount must equal that effective native payable.
+    before_rounding = cents(doc.grand_total)
+    payable = cents(doc.rounded_total or doc.grand_total)
     return dict(
         customer=doc.customer,
         customer_name=doc.customer_name,
         date=str(doc.posting_date),
-        amount=cents(doc.grand_total),
+        amount=payable,
+        before_rounding=before_rounding,
+        rounding_adjustment=payable - before_rounding,
         net=cents(doc.net_total),
         taxes=cents(doc.total_taxes_and_charges),
         lines=[

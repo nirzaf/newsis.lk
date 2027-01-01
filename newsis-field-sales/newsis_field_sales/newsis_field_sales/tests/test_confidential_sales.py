@@ -79,6 +79,8 @@ class TestConfidentialSales(IntegrationTestCase):
             dict(customer="Training Shop 1", lines=[dict(sku="N045", qty=qty)]),
         )
         self.assertEqual(r["view"]["amount"], 45000 * qty)
+        self.assertEqual(r["view"]["before_rounding"], 45000 * qty)
+        self.assertEqual(r["view"]["rounding_adjustment"], 0)
         return key, r
 
     def test_native_invoice_and_receipt_exact_replay(self):
@@ -177,6 +179,114 @@ class TestConfidentialSales(IntegrationTestCase):
                 "stock_value",
             ):
                 self.assertNotIn(forbidden, json_keys)
+
+    def configure_item_only_tax(self):
+        """Synthetic fixture. Use the actual ERPNext tax-template controller."""
+        frappe.set_user("Administrator")
+        frappe.db.set_single_value(
+            "Accounts Settings", "add_taxes_from_item_tax_template", 1
+        )
+        frappe.db.set_single_value(
+            "Accounts Settings", "add_taxes_from_taxes_and_charges_template", 0
+        )
+        frappe.db.set_single_value("Global Defaults", "disable_rounded_total", 0)
+        frappe.db.set_value("Currency", "LKR", "smallest_currency_fraction_value", 1)
+        frappe.clear_document_cache("Currency", "LKR")
+        parent = frappe.db.get_value(
+            "Account",
+            {
+                "company": pilot.COMPANY,
+                "account_name": "Duties and Taxes",
+                "is_group": 1,
+            },
+            "name",
+        )
+        self.assertTrue(parent)
+        account = frappe.get_doc(
+            doctype="Account",
+            account_name="Confidential Synthetic Sales Tax",
+            parent_account=parent,
+            company=pilot.COMPANY,
+            account_type="Tax",
+            is_group=0,
+        ).insert()
+        template = frappe.get_doc(
+            doctype="Item Tax Template",
+            title="Confidential Synthetic Item Tax",
+            company=pilot.COMPANY,
+            taxes=[{"tax_type": account.name, "tax_rate": 7.5}],
+        ).insert()
+        item = frappe.get_doc("Item", "N045")
+        item.append("taxes", {"item_tax_template": template.name})
+        item.save()
+        frappe.clear_cache()
+        frappe.set_user(USER)
+        return account.name
+
+    def test_item_tax_only_preview_and_effective_rounded_payable(self):
+        account = self.configure_item_only_tax()
+        # LKR 450 × 7.5% = 33.75. Rounding to whole rupees yields
+        # +0.25 for one item and -0.25 for three. Check both signs.
+        for qty, expected_grand, expected_payable in (
+            (1, 48375, 48400),
+            (3, 145125, 145100),
+        ):
+            with self.subTest(qty=qty):
+                request_id = str(uuid4())
+                draft = c.save_draft(
+                    request_id,
+                    "Invoice",
+                    0,
+                    dict(
+                        customer="Training Shop 1",
+                        lines=[dict(sku="N045", qty=qty)],
+                    ),
+                )
+                view = draft["view"]
+                self.assertEqual(view["net"], 45000 * qty)
+                self.assertEqual(view["taxes"], 3375 * qty)
+                self.assertEqual(view["before_rounding"], expected_grand)
+                self.assertEqual(
+                    view["rounding_adjustment"], expected_payable - expected_grand
+                )
+                self.assertEqual(view["amount"], expected_payable)
+                posted = c.submit_draft(request_id, draft["revision"])
+                self.assertEqual(posted, c.submit_draft(request_id, draft["revision"]))
+                self.assertEqual(posted, c.printable(request_id))
+                self.assertEqual(posted["view"], view)
+                doc = frappe.get_doc("Sales Invoice", posted["voucher"])
+                self.assertEqual(doc.docstatus, 1)
+                self.assertEqual(len(doc.taxes), 1)
+                self.assertEqual(doc.taxes[0].account_head, account)
+                self.assertEqual(c.cents(doc.taxes[0].tax_amount), 3375 * qty)
+                self.assertEqual(c.cents(doc.grand_total), expected_grand)
+                self.assertEqual(
+                    c.cents(doc.rounding_adjustment), expected_payable - expected_grand
+                )
+                self.assertEqual(c.cents(doc.rounded_total), expected_payable)
+                self.assertEqual(c.cents(doc.outstanding_amount), expected_payable)
+                # Customer receipt must settle exactly the amount displayed.
+                receipt_id = str(uuid4())
+                receipt = c.save_draft(
+                    receipt_id,
+                    "Receipt",
+                    0,
+                    dict(
+                        customer="Training Shop 1",
+                        mode="Cash",
+                        reference="QA-" + receipt_id,
+                        allocations=[dict(invoice=doc.name, amount=expected_payable)],
+                    ),
+                )
+                c.submit_draft(receipt_id, receipt["revision"])
+                self.assertEqual(
+                    c.cents(
+                        frappe.db.get_value(
+                            "Sales Invoice", doc.name, "outstanding_amount"
+                        )
+                    ),
+                    0,
+                )
 
     def test_deny_cross_customer_forged_input_and_stale_revision(self):
         self.assertEqual(

@@ -14,6 +14,8 @@ A dedicated, opt-in workspace permits a scoped user to submit ordinary customer 
 
 **How to review:** In a synthetic isolated test environment, sign in with the new role, choose an assigned customer, preview and submit an ordinary sales invoice, allocate and submit an incoming receipt, prepare the resulting receivables report. Repeated submission must return the original voucher; stale or over-allocated receipts cannot post; another customer's documents, raw ERP endpoints, cost reports, prepared attachments and linked file routes must not be exposed. Confirm safe outputs contain selling amounts only and ordinary staff workflows remain unchanged. Browser summary print is not statutory invoice certification.
 
+**Invoice accuracy review fixes:** ERPNext now populates native tax rows before the preview calculation, including taxes supplied only by an item tax template. Customer previews, submitted records and safe print summaries use the effective rounded receivable and explain nonzero rounding adjustments. Synthetic regression coverage checks both rounding directions and collecting the exact payable balance. No changes to tax configuration, role assignment or financial data in production.
+
 **Release status:** Isolated source/testing candidate only; no production user, permission, posting configuration or records changed. [Detailed handoff, acceptance and rollback](../../deploy/ci/confidential-sales-handoff.md). Separate explicit approval is required before merge or production adoption.
 
 ## 1 January 2027
