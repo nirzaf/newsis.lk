@@ -684,7 +684,67 @@ def expense_acceptance_summary():
     return summary
 
 
+# One operator-owned adoption, not a general gateway installer. These reviewed
+# digests bind both candidate policies and the actual observability/APK overlay.
+# Any future proxy edits remain under their existing, fail-closed review gates.
+BOTTLE_READ_BASE = "5f975300f0a2a658ff4aa2521806f6469054773d"
+BOTTLE_READ_SHA = {
+    "live": "b9a13f24e967c746264d31eb51ceca08baec827ee5ad1cbeb1aa8d8ea120ce1e",
+    "training": "1d9191507120a5eb71624e82bd3370f2f94b2f0e163ff8bc899f9a0b590db85d",
+    "observed": "a5f9c6d378f983e5f70eac26ec63c62c29056e7df326d5e2e76306f0496c93f7",
+}
+BOTTLE_READ_FILES = {*EXPENSE_PROXY, "deploy/ci/release.py",
+                     "deploy/ci/test_bottle_gateway.py", "deploy/ci/bottle-read-gateway.md",
+                     "deploy/ci/test-bottle-gateway.sh", "deploy/ci/check.sh",
+                     "docs/release-notes/CHANGELOG.md"}
+
+
+def bottle_read_candidate(files, src):
+    paths = set(files) - {""}
+    if src is None or not set(EXPENSE_PROXY) <= paths <= BOTTLE_READ_FILES:
+        return False
+    return all(protected_file(src / path, src) and digest(src / path) == BOTTLE_READ_SHA[key]
+               for path, key in zip(EXPENSE_PROXY, ("live", "training")))
+
+
+def bottle_read_adoption(src):
+    """Read back host evidence; never install, reload nginx, or access bottle data."""
+    scope = "bottle-desk-get-v1"
+    evidence = ROOT / "operator-evidence" / scope
+    approval = evidence / "approved.json"
+    if not protected_file(approval, ROOT, private=True):
+        raise ValueError("Bottle desk read routes require separate operator adoption")
+    raw, training, observed = ERP / "field-live/production.conf", DEMO / "sales.conf", ERP / "field-live/observed.conf"
+    try:
+        record = json.loads(approval.read_text())
+        valid = ((ROOT / "last").read_text().strip() == BOTTLE_READ_BASE
+                 and record == {"scope": scope, "previous_release": BOTTLE_READ_BASE, "policies": BOTTLE_READ_SHA,
+                            "controller": digest(Path(__file__))}
+                 and all(public_copy(src / n, src, ROOT / "verified-schema" / n, ROOT) for n in EXPENSE_PROXY)
+                 and public_copy(src / EXPENSE_PROXY[0], src, raw, ERP)
+                 and public_copy(src / EXPENSE_PROXY[1], src, training, DEMO)
+                 and protected_file(observed, ERP)
+                 and [digest(raw), digest(training), digest(observed)] ==
+                     [BOTTLE_READ_SHA[k] for k in ("live", "training", "observed")])
+        if not valid:
+            raise ValueError("Bottle desk read-route evidence does not match")
+        for container, policy in (("erpnext-field-web-1", observed), ("newsis-field-web-1", training)):
+            dest = "/etc/nginx/conf.d/default.conf"
+            mounts = json.loads(read("docker", "inspect", "--format", "{{json .Mounts}}", container))
+            matches = [m for m in mounts if m.get("Destination") == dest]
+            if (len(matches) != 1 or matches[0].get("Type") != "bind" or matches[0].get("RW") is not False
+                    or matches[0].get("Source") != str(policy)
+                    or read("docker", "exec", container, "sha256sum", dest).split()[0] != digest(policy)):
+                raise ValueError("Bottle desk read-route mount mismatch")
+            read("docker", "exec", container, "nginx", "-t")
+    except (KeyError, TypeError, IndexError, OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError("Bottle desk read-route adoption not verified") from exc
+    return {"scope": scope, "policies": BOTTLE_READ_SHA, "approval": digest(approval)}
+
+
 def expense_paths_changed(files, src):
+    if bottle_read_candidate(files, src):
+        return False
     if any(name in EXPENSE_SCHEMA or name == EXPENSE_PROXY[1] for name in files):
         return True
     if EXPENSE_PROXY[0] in files and src is not None:
@@ -773,6 +833,9 @@ def components(files, src=None):
         if not bottles_applied(src):
             raise ValueError("Operator-managed bottle return DocTypes not verified")
         selected.update(("erp", "orders"))
+    bottle_reads = bottle_read_candidate(files, src)
+    if bottle_reads:
+        bottle_read_adoption(src)
     expense_change = expense_paths_changed(files, src)
     if expense_change:
         if not expense_adopted(src):
@@ -780,6 +843,8 @@ def components(files, src=None):
         if any(name in EXPENSE_SCHEMA for name in files):
             selected.update(("erp", "orders"))
     for name in files:
+        if bottle_reads and name in EXPENSE_PROXY:
+            continue
         if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA:
             continue
         if expense_change and (name in EXPENSE_SCHEMA or name in EXPENSE_PROXY):
@@ -1211,7 +1276,25 @@ def prepare(src, sha, selected, images, work):
     return files, projects
 
 
+def already_verified_bottle_read(sha):
+    """A retried delivery of the exact adopted read-route release also retains sources."""
+    for path in ROOT.glob(f"{sha}-*/receipt.json"):
+        if not protected_file(path, ROOT):
+            continue
+        try:
+            record = json.loads(path.read_text())
+            adoption = record.get("bottle_read_gateway") or {}
+            if (record.get("commit") == sha and record.get("previous") == BOTTLE_READ_BASE
+                    and adoption.get("scope") == "bottle-desk-get-v1"
+                    and adoption.get("policies") == BOTTLE_READ_SHA):
+                return True
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return False
+
+
 def release(sha, number, attempt):
+    """Return whether successful delivery must preserve every existing source checkout."""
     work = Path(tempfile.mkdtemp(prefix=sha + "-", dir=ROOT))
     current(sha)
     last = (ROOT / "last").read_text().strip()
@@ -1219,7 +1302,7 @@ def release(sha, number, attempt):
         raise ValueError("Set a verified baseline")
     if sha == last:
         verify()
-        return
+        return already_verified_bottle_read(sha)
     src = work / "src"
     run(
         "git",
@@ -1238,6 +1321,7 @@ def release(sha, number, attempt):
     files = read("git", "diff", "--no-renames", "--name-only", "-z", last, sha, cwd=src).split("\0")
     expense_change = expense_paths_changed(files, src)
     selected = components(files, src)
+    bottle_summary = bottle_read_adoption(src) if bottle_read_candidate(files, src) else None
     expense_summary = expense_acceptance_summary() if expense_change else None
     print("Releasing", sha, sorted(selected), flush=True)
     if any(p.is_symlink() for p in src.rglob("*")):
@@ -1309,6 +1393,10 @@ def release(sha, number, attempt):
         "attempt": attempt,
         "completed": int(time.time()),
     }
+    if bottle_summary:
+        if not active(sha, number, attempt) or bottle_read_adoption(src) != bottle_summary:
+            raise RuntimeError("Bottle desk gateway evidence changed before recording release")
+        receipt["bottle_read_gateway"] = bottle_summary
     if expense_change:
         receipt["expense_acceptance"] = expense_summary
     atomic(work / "receipt.json", json.dumps(receipt).encode())
@@ -1320,9 +1408,13 @@ def release(sha, number, attempt):
     except OSError:
         print("Warning: failed to refresh telemetry release metadata", flush=True)
     print("Healthy", sha, flush=True)
+    # The narrowly adopted read gateway does not perform the normal component
+    # backup. Preserve all existing source rollback points on this release.
+    return bool(bottle_summary)
 
 
 def poll():
+    """Return whether optional source retirement is allowed after a published receipt."""
     sha = read("git", "ls-remote", REPO, "refs/heads/main").split()[0]
     if not re.fullmatch(SHA, sha):
         raise RuntimeError("Invalid main revision")
@@ -1340,19 +1432,19 @@ def poll():
         return
     atomic(marker, key.encode())
     try:
-        release(sha, number, attempt)
+        retain_all_sources = release(sha, number, attempt)
     except Exception:
         receipt(number, attempt, "failed-" + sha)
         raise
     receipt(number, attempt, sha)
-    return True
+    return not retain_all_sources
 
 
 if __name__ == "__main__":
     with (ROOT / "release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        deployed = poll()
+        retirement_allowed = poll()
     cleanup = HERE / "retire_source.py"
-    if deployed and cleanup.is_file():
+    if retirement_allowed and cleanup.is_file():
         # Retention is independent of release health. Keep files on any uncertainty.
         subprocess.run(["python3", "-I", cleanup, "--apply"], check=False)
