@@ -33,6 +33,9 @@
 .ns-invoice table { font-size:7.5pt }
 .print-format .ns-invoice .ns-name { width:auto; text-align:left }
 .ns-invoice .ns-sign { flex-direction:column; gap:12mm }
+{% else %}
+.ns-invoice { display:flex; flex-direction:column; min-height:248mm }
+.ns-invoice footer { margin-top:auto }
 {% endif %}
 </style>
 <div class="ns-invoice">
