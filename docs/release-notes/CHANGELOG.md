@@ -6,6 +6,16 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## Field Sales: Bottle returns desk and reports (read-only release candidate)
+
+**Symptom:** The management page said “Could not load bottle returns. Check access and retry.” The Live gateway returned 404 without sending the read request to ERPNext; changing the user's roles or reinstalling the app would not repair this.
+
+**Scope:** Forward the two existing read endpoints for the desk and reports in Live and training. Existing sign-in, workspace and Field Sales role checks still apply. No stock, credit, approval, value-changing, expense, Android or permissions changes. Bottle transaction buttons are **not** restored by this read-only correction.
+
+**How to verify after operator rollout:** Sign in as an existing authorized manager, warehouse or accounts user and open **Field Sales → Bottle returns**. Confirm the desk loads (it may legitimately be empty), or the expected “not enabled” notice appears if disabled. If enabled, open one appropriate report; do not create a return or credit for testing. No mobile update required. A generic load error after rollout warrants checking the new request's status rather than granting broader access.
+
+**Release safety:** Real nginx with a synthetic upstream tests both gateways, workspace and upstream denial, all five excluded transaction routes, and unknown routes. The operator must check the live mounted gateway, not just the source template. See the [operator handoff, checksums and rollback](../../deploy/ci/bottle-read-gateway.md). No live publication is implied by this entry.
+
 ## 1 January 2027
 
 ### Android autonomous expense synchronization (release candidate)
