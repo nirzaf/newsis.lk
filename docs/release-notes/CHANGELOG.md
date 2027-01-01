@@ -6,6 +6,18 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## Cost-confidential customer sales & receivables workspace (isolated candidate)
+
+A dedicated, opt-in workspace permits a scoped user to submit ordinary customer invoices and incoming receipts without exposing manufacturing costs, raw valuations, purchase rates, profits or general ledger records. It replaces unrestricted standard ERP screens for that account, not for all staff. A private journal records approved input, current draft version, authenticated requester, redacted preview and posted voucher. Native ERP validations, stock, credit and accounting checks remain in force. Duplicate or racing submissions are handled with stable request IDs, locks and the same-request retry protocol.
+
+**Operator safeguards:** New role/profile and schema are not applied to any existing user. Native cost-bearing routes and generic report/export/print/file/Insights/realtime authentication fail closed for the dedicated identity, including role drift or expired scope. Existing Auto Email Report delivery omits restricted recipients without editing the report schedule or affecting ordinary recipients. Customer receivables snapshots are prepared, reopened and printed in the safe workspace; no arbitrary native report is enabled. Standard ERP staff retain their existing interfaces. Only ordinary LKR invoices and allocated incoming receipts are in scope; no advances/refunds/cancellations, nonstandard stock/unit pricing or supplier and journal operations.
+
+**How to review:** In a synthetic isolated test environment, sign in with the new role, choose an assigned customer, preview and submit an ordinary sales invoice, allocate and submit an incoming receipt, prepare the resulting receivables report. Repeated submission must return the original voucher; stale or over-allocated receipts cannot post; another customer's documents, raw ERP endpoints, cost reports, prepared attachments and linked file routes must not be exposed. Confirm safe outputs contain selling amounts only and ordinary staff workflows remain unchanged. Browser summary print is not statutory invoice certification.
+
+**Invoice accuracy review fixes:** ERPNext now populates native tax rows before the preview calculation, including taxes supplied only by an item tax template. Customer previews, submitted records and safe print summaries use the effective rounded receivable and explain nonzero rounding adjustments. Synthetic regression coverage checks both rounding directions and collecting the exact payable balance. No changes to tax configuration, role assignment or financial data in production.
+
+**Release status:** Isolated source/testing candidate only; no production user, permission, posting configuration or records changed. [Detailed handoff, acceptance and rollback](../../deploy/ci/confidential-sales-handoff.md). Separate explicit approval is required before merge or production adoption.
+
 ## Engineering · validation time and release checks
 
 Pull requests report affected applications and the checks they need. A final check verifies the results against the tested revision. Field Sales browser checks can run alongside Android verification. Main releases and the nightly schedule run the full suite. Only a main push can enter the deployment workflow. See the [delivery guide](../../deploy/ci/README.md).

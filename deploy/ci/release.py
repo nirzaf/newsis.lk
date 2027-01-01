@@ -822,6 +822,140 @@ def centre_applied(src):
     ) == "t"
 
 
+# The restricted workspace is dormant until a separately approved operator
+# installs this single empty journal. Source/CI cannot create approval or schema.
+CONFIDENTIAL_SCHEMA = f"{DOCTYPES}/confidential_sales_request/confidential_sales_request.json"
+CONFIDENTIAL_SHA = "32f38d5595393a9d0757d78cfd74e10b51840f05ac1ac4149813b7f668b4f605"
+CONFIDENTIAL_SCOPE = "confidential-journal-dormant-v1"
+CONFIDENTIAL_SITES = (("erpnext-backend-1", SITE), ("newsis-field-backend-1", "sales-pilot.local"))
+CONFIDENTIAL_CHECK = r"""
+import json, os, sys, frappe
+site, candidate = sys.argv[1], json.loads(sys.argv[2])
+frappe.init(site=site, sites_path=os.path.abspath("sites"))
+frappe.connect()
+try:
+    name = "Confidential Sales Request"
+    ready = (candidate["name"] == name
+        and "newsis_confidential_sales" not in frappe.conf
+        and not frappe.db.exists("Role", {"role_name": ["in", [
+            "NEWSIS Customer Sales & Receivables", "NEWSIS Confidential Posting Service"]]})
+        and not frappe.db.exists("Role Profile", "NEWSIS Sales & Receivables - No Cost")
+        and frappe.db.exists("DocType", name)
+        and frappe.db.table_exists(name, cached=False))
+    if ready:
+        doc = frappe.get_doc("DocType", name)
+        meta = frappe.get_meta(name, cached=False)
+        fields = candidate["fields"]
+        keys = ("fieldname", "label", "fieldtype", "options", "default")
+        flagkeys = ("reqd", "read_only", "unique", "permlevel")
+        def simplified(f):
+            return tuple(str(f.get(k) or "") for k in keys) + tuple(int(f.get(k) or 0) for k in flagkeys)
+        flags = ("read", "write", "create", "delete", "submit", "cancel", "amend", "report", "export",
+                 "import", "share", "print", "email", "select", "if_owner", "permlevel")
+        def permissions(rows):
+            return sorted((p.get("role"), *(int(p.get(k) or 0) for k in flags)) for p in rows)
+        columns = frappe.db.get_table_columns(name)
+        indexes = frappe.db.sql("SHOW INDEX FROM `tabConfidential Sales Request`", as_dict=True)
+        unique = {r["Key_name"] for r in indexes if not r["Non_unique"] and r["Column_name"] == "request_id"}
+        ready = bool(
+            doc.module == candidate["module"] and doc.autoname == candidate["autoname"]
+            and int(doc.track_changes or 0) == candidate["track_changes"]
+            and not doc.issingle and not doc.istable and not doc.is_submittable
+            and [simplified(f) for f in doc.fields] == [simplified(f) for f in fields]
+            and permissions(doc.permissions) == permissions(candidate["permissions"])
+            and permissions(meta.permissions) == permissions(candidate["permissions"])
+            and all(f["fieldname"] in columns for f in fields)
+            and any(sum(r["Key_name"] == key for r in indexes) == 1 for key in unique)
+            and not frappe.db.exists("Custom DocPerm", {"parent": name})
+            and not frappe.db.exists("Custom Field", {"dt": name})
+            and not frappe.db.exists("Property Setter", {"doc_type": name})
+            and frappe.db.count(name) == 0)
+    print("t" if ready else "f")
+finally:
+    frappe.destroy()
+"""
+
+
+def confidential_evidence(item):
+    """The approval and adoption are protected operator evidence, never checkout files."""
+    if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+        return None
+    relative, checksum = item["path"], item["sha256"]
+    if (not isinstance(relative, str) or Path(relative).is_absolute()
+            or not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum)):
+        return None
+    path = ROOT / relative
+    boundary = ROOT / "operator-evidence" / CONFIDENTIAL_SCOPE
+    if not path.is_relative_to(boundary) or not protected_file(path, ROOT, private=True):
+        return None
+    return path if path.stat().st_size and digest(path) == checksum else None
+
+
+def confidential_adopted(src):
+    """Fail closed on absent, active, changed or unreviewed journal adoption."""
+    if src is None:
+        return None
+    source, installed = src / CONFIDENTIAL_SCHEMA, ROOT / "verified-schema" / CONFIDENTIAL_SCHEMA
+    controller = src / "deploy/ci/release.py"
+    receipt = ROOT / "operator-evidence" / CONFIDENTIAL_SCOPE / "adoption.json"
+    try:
+        if not (public_copy(source, src, installed, ROOT)
+                and digest(source) == CONFIDENTIAL_SHA
+                and protected_file(controller, src)
+                and digest(controller) == digest(Path(__file__))
+                and protected_file(receipt, ROOT, private=True)
+                and protected_file(ROOT / "last", ROOT)):
+            return None
+        tree = read("git", "rev-parse", "HEAD^{tree}", cwd=src)
+        last = (ROOT / "last").read_text().strip()
+        if not re.fullmatch(SHA, tree) or not re.fullmatch(SHA, last):
+            return None
+        context = dict(scope=CONFIDENTIAL_SCOPE, previous_release=last, candidate_tree=tree,
+                       controller_sha256=digest(controller), schema_sha256=CONFIDENTIAL_SHA)
+        evidence = json.loads(receipt.read_text())
+        if set(evidence) != {*context, "approval", "sites", "adopted_at"} or any(evidence[k] != v for k, v in context.items()):
+            return None
+        approval = confidential_evidence(evidence["approval"])
+        if approval is None:
+            return None
+        consent = json.loads(approval.read_text())
+        sites = {site for _, site in CONFIDENTIAL_SITES}
+        required = {*context, "sites", "not_before", "not_after", "approved_at", "decision", "authorization_ref"}
+        if (set(consent) != required or any(consent[k] != v for k, v in context.items())
+                or consent["decision"] != "owner-approved-dormant-schema-only"
+                or confidential_evidence(consent["authorization_ref"]) is None
+                or set(consent["sites"]) != sites
+                or not all(type(v) is int for v in (consent["approved_at"], consent["not_before"],
+                                                    consent["not_after"], evidence["adopted_at"]))
+                or not 0 < consent["not_before"] <= consent["approved_at"] <= evidence["adopted_at"] <= int(time.time()) <= consent["not_after"]):
+            return None
+        if not isinstance(evidence["sites"], dict) or set(evidence["sites"]) != sites:
+            return None
+        for container, site in CONFIDENTIAL_SITES:
+            path = confidential_evidence(evidence["sites"][site])
+            if path is None:
+                return None
+            result = json.loads(path.read_text())
+            flags = ("restore_verified", "idempotent_reload_verified", "other_schema_unchanged",
+                     "roles_config_unchanged", "metadata_match", "unique_index_verified")
+            exact = {*context, "site", "backup_sha256", "adopted_at", "before_journal", "after_journal_rows", "proof", *flags}
+            if (set(result) != exact or any(result[k] != v for k, v in context.items())
+                    or result["site"] != site
+                    or type(result["after_journal_rows"]) is not int or result["after_journal_rows"] != 0
+                    or result["before_journal"] not in ("absent", "already_empty_exact")
+                    or not isinstance(result["backup_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", result["backup_sha256"])
+                    or type(result["adopted_at"]) is not int or not consent["approved_at"] <= result["adopted_at"] <= evidence["adopted_at"]
+                    or any(result[k] is not True for k in flags) or confidential_evidence(result["proof"]) is None):
+                return None
+            # Read-only actual metadata and dormant-state attestation at the host.
+            if read("docker", "exec", container, "env/bin/python", "-c", CONFIDENTIAL_CHECK,
+                    site, source.read_text()) != "t":
+                return None
+        return {**context, "receipt_sha256": digest(receipt), "adopted_at": evidence["adopted_at"]}
+    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
+        return None
+
+
 def components(files, src=None):
     selected = set()
     files = tuple(files)
@@ -837,6 +971,13 @@ def components(files, src=None):
     if bottle_reads:
         bottle_read_adoption(src)
     expense_change = expense_paths_changed(files, src)
+    confidential_change = CONFIDENTIAL_SCHEMA in files
+    if confidential_change:
+        if expense_change or any(name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA for name in files):
+            raise ValueError("Confidential journal requires a separately scoped adoption")
+        if not confidential_adopted(src):
+            raise ValueError("Operator-managed dormant confidential journal adoption not verified")
+        selected.update(("erp", "orders"))
     if expense_change:
         if not expense_adopted(src):
             raise ValueError("Operator-managed Field Expense schema/gateway adoption not verified")
@@ -845,7 +986,7 @@ def components(files, src=None):
     for name in files:
         if bottle_reads and name in EXPENSE_PROXY:
             continue
-        if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA:
+        if name in CENTRE_SCHEMA or name in BOTTLE_SCHEMA or (confidential_change and name == CONFIDENTIAL_SCHEMA):
             continue
         if expense_change and (name in EXPENSE_SCHEMA or name in EXPENSE_PROXY):
             continue
@@ -1323,6 +1464,9 @@ def release(sha, number, attempt):
     selected = components(files, src)
     bottle_summary = bottle_read_adoption(src) if bottle_read_candidate(files, src) else None
     expense_summary = expense_acceptance_summary() if expense_change else None
+    confidential_summary = confidential_adopted(src) if CONFIDENTIAL_SCHEMA in files else None
+    if CONFIDENTIAL_SCHEMA in files and not confidential_summary:
+        raise RuntimeError("Dormant confidential journal adoption no longer verified")
     print("Releasing", sha, sorted(selected), flush=True)
     if any(p.is_symlink() for p in src.rglob("*")):
         raise ValueError("Symlinks require review")
@@ -1372,6 +1516,14 @@ def release(sha, number, attempt):
                     raise RuntimeError("Field Expense adoption evidence changed during activation")
             activate(changes, projects, archive, check=check_expense_activation,
                      rollback_check=verify)
+        elif confidential_summary:
+            if confidential_adopted(src) != confidential_summary:
+                raise RuntimeError("Confidential journal adoption changed before activation")
+            def check_confidential_activation():
+                verify()
+                if confidential_adopted(src) != confidential_summary:
+                    raise RuntimeError("Confidential journal is no longer dormant after activation")
+            activate(changes, projects, archive, check=check_confidential_activation, rollback_check=verify)
         else:
             activate(changes, projects, archive)
     else:
@@ -1393,6 +1545,10 @@ def release(sha, number, attempt):
         "attempt": attempt,
         "completed": int(time.time()),
     }
+    if confidential_summary:
+        if not active(sha, number, attempt) or confidential_adopted(src) != confidential_summary:
+            raise RuntimeError("Confidential journal adoption changed before recording release")
+        receipt["confidential_journal_adoption"] = confidential_summary
     if bottle_summary:
         if not active(sha, number, attempt) or bottle_read_adoption(src) != bottle_summary:
             raise RuntimeError("Bottle desk gateway evidence changed before recording release")

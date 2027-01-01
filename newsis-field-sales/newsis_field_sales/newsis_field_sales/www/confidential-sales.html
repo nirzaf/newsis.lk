@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEWSIS · Customer Sales &amp; Receivables</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf4f1;color:#164039;font:16px/1.5 system-ui,sans-serif}header,main{padding:1.25rem max(1rem,calc((100vw - 900px)/2))}header{background:#123d34;color:white;display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.25rem;margin:0}h2{font-size:1.2rem;margin:.25rem 0 1rem}section{background:white;padding:1.25rem;border:1px solid #d5e3dc;border-radius:.7rem;margin-bottom:1rem}button,input,select{font:inherit;min-height:44px}button{background:#11634d;color:white;border:0;padding:.5rem 1rem;border-radius:.45rem;cursor:pointer}button.secondary{background:#d9e9e2;color:#123d34}button:disabled{opacity:.5;cursor:wait}input,select{width:100%;padding:.5rem;border:1px solid #80958b;border-radius:.4rem}label{display:grid;gap:.35rem;margin:.5rem 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #bf801b;outline-offset:2px}.row{display:grid;grid-template-columns:2fr 1fr auto;gap:.65rem;align-items:end}.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem;border-bottom:1px solid #ddd;overflow-wrap:anywhere}#message{min-height:1.5em}#result{white-space:pre-wrap;overflow-wrap:anywhere}#result[hidden]{display:none}@media(max-width:555px){.row{grid-template-columns:1fr}header{align-items:flex-start}}@media print{body{background:white}header,main>section:not(#print-section),#message,#print-btn,#submit{display:none}main{padding:0}#print-section{border:0}}
+</style>
+</head><body><header><h1>NEWSIS · Customer Sales &amp; Receivables</h1><button id="logout" type="button">Sign out</button></header>
+<main>
+<p id="message" role="status" aria-live="polite"></p>
+<section>
+<h2>Customer</h2><label>Assigned customer<select id="customer"></select></label>
+<div class="actions"><button type="button" id="balances" class="secondary">View outstanding invoices</button><button type="button" id="report" class="secondary">Prepare receivables report</button></div>
+<div id="ar"></div>
+</section>
+<section>
+<h2 id="draft-heading">New invoice or receipt</h2>
+<label>Type<select id="kind"><option>Invoice</option><option>Receipt</option></select></label>
+<div id="lines"></div>
+<button type="button" id="add" class="secondary">Add line</button>
+<div id="payment" hidden><label>Payment mode<select id="mode"></select></label><label>Payment reference<input id="reference" maxlength="140"></label></div>
+<div class="actions"><button type="button" id="draft">Save draft &amp; preview</button><button type="button" id="fresh" class="secondary">New transaction</button></div>
+</section>
+<section id="print-section" hidden><h2 id="result-title">Preview</h2><div id="result"></div><div class="actions"><button type="button" id="submit" disabled>Submit reviewed draft</button><button id="print-btn" type="button">Print</button></div></section>
+<section><h2>Saved drafts and receipts</h2><button type="button" id="history" class="secondary">Refresh history</button><ul id="records"></ul></section>
+</main>
+<script>
+(() => {
+"use strict";
+const csrf = {{ csrf | tojson }};
+const $ = id => document.getElementById(id);
+const api = "/api/method/newsis_field_sales.confidential.";
+const money = n => new Intl.NumberFormat("en-LK", {style:"currency",currency:"LKR"}).format(n/100);
+let id = crypto.randomUUID(), revision = 0, busy = false, view = null;
+const message = text => $("message").textContent = text;
+function create(tag,text){const el=document.createElement(tag); if(text!==undefined) el.textContent=String(text); return el;}
+function option(el,value,label){const op=create("option",label);op.value=value;el.append(op)}
+async function call(method, data, post=false, attempt=0){
+ const res = await fetch(api + method + (!post&&data ? "?"+new URLSearchParams(data):""), {
+  method:post?"POST":"GET",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{Accept:"application/json","X-Frappe-CSRF-Token":csrf,...(post?{"Content-Type":"application/json"}:{})},
+  body:post?JSON.stringify(data):undefined
+ });
+ if(res.status===409&&post&&attempt<2){await new Promise(r=>setTimeout(r,250*(attempt+1)));return call(method,data,post,attempt+1)}
+ if(!res.ok) throw Error("Request rejected. Check your entry or ask your manager.");
+ const json=await res.json(); if(!("message" in json)) throw Error("Server did not confirm the request.");
+ return json.message;
+}
+function action(fn){return async()=>{if(busy)return;busy=true;document.querySelectorAll("button").forEach(b=>b.disabled=true);message("Working…");try{await fn();message("Ready");}catch(e){message("Request rejected. Check your entry or ask your manager.");}finally{busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);$("submit").disabled=!view||view.submitted;}}}
+function dirty(){view=null;$("submit").disabled=true;$("print-section").hidden=true}
+function addLine(value="",number=""){
+ let row=create("div");row.className="row";
+ const item=create("input");item.type="text";item.maxLength=140;item.value=value;
+ const q=create("input");q.type="number";q.min="1";q.step=$("kind").value==="Invoice"?"1":"0.01";q.value=number;
+ const a=create("label",$("kind").value==="Invoice"?"Item SKU":"Invoice number");a.append(item);
+ const b=create("label",$("kind").value==="Invoice"?"Quantity":"Payment amount (LKR)");b.append(q);
+ const del=create("button","Remove");del.type="button";del.className="secondary";del.disabled=busy;del.onclick=()=>{row.remove();dirty()};
+ row.append(a,b,del);item.oninput=dirty;q.oninput=dirty;$("lines").append(row);
+}
+function reset(kind=$("kind").value){
+ id=crypto.randomUUID();revision=0;$("customer").disabled=false;$("kind").disabled=false;$("kind").value=kind;
+ $("payment").hidden=kind!=="Receipt";$("lines").replaceChildren();addLine();dirty();
+}
+function payload(){
+ const rows=[...$("lines").children].map(r=>[...r.querySelectorAll("input")].map(i=>i.value));
+ return $("kind").value==="Invoice"?{customer:$("customer").value,lines:rows.map(([sku,qty])=>({sku,qty:Number(qty)}))}:
+ {customer:$("customer").value,mode:$("mode").value,reference:$("reference").value,allocations:rows.map(([invoice,amount])=>({invoice,amount:Math.round(Number(amount)*100)}))};
+}
+function addTable(target,headers,rows){const t=create("table"),head=create("tr");headers.forEach(x=>head.append(create("th",x)));t.append(head);rows.forEach(row=>{const tr=create("tr");row.forEach(x=>tr.append(create("td",x)));t.append(tr)});target.append(t)}
+function show(record){
+ const r=record.view;const el=$("result");el.replaceChildren();$("print-section").hidden=false;
+ $("result-title").textContent=record.submitted?record.kind+(record.voucher?" · "+record.voucher:""):"Review draft · "+record.kind;
+ el.append(create("h3",record.company));el.append(create("p",(r.customer_name||r.customer)+" · "+r.date));
+ if(r.amount!==undefined)el.append(create("p","Total "+money(r.amount)));
+ if(r.taxes!==undefined)el.append(create("p","Net "+money(r.net)+" · Tax "+money(r.taxes)));
+ if(r.rounding_adjustment!==undefined&&r.rounding_adjustment!==0)el.append(create("p","Before rounding "+money(r.before_rounding)+" · Rounding adjustment "+(r.rounding_adjustment>0?"+":"")+money(r.rounding_adjustment)));
+ if(record.submitted)el.append(create("p",record.kind==="Receivables Report"?"Prepared snapshot; current balances may change.":"Customer transaction summary. Verify statutory print requirements before operational use."));
+ if(r.lines)addTable(el,["Item","Quantity","Selling rate","Amount"],r.lines.map(x=>[x.sku+" · "+x.name,x.qty+" "+(x.uom||""),money(x.rate),money(x.amount)]));
+ if(r.mode)el.append(create("p","Payment mode: "+r.mode+" · Reference: "+r.reference));
+ if(r.allocations)addTable(el,["Invoice","Applied amount"],r.allocations.map(x=>[x.invoice,money(x.amount)]));
+ if(r.remaining)addTable(el,["Invoice","Remaining after receipt"],r.remaining.map(x=>[x.invoice,money(x.outstanding)]));
+ if(r.rows)addTable(el,["Invoice","Due","Outstanding"],r.rows.map(x=>[x.invoice,x.due,money(x.outstanding)]));
+ $("print-btn").hidden=!record.submitted;$("submit").hidden=record.submitted;
+}
+async function refresh(){
+ const rows=await call("history");$("records").replaceChildren();
+ rows.forEach(r=>{const li=create("li"),btn=create("button",r.kind+" · "+(r.voucher||r.view.customer)+(" · "+r.status));btn.className="secondary";btn.disabled=busy;btn.onclick=action(async()=>{
+  if(r.submitted){view=null;show(await call("printable",{request_id:r.id}));return}
+  const d=await call("open_request",{request_id:r.id});id=r.id;revision=r.revision;$("kind").value=r.kind;$("customer").value=d.payload.customer;$("customer").disabled=true;$("kind").disabled=true;
+  $("payment").hidden=r.kind!=="Receipt";$("lines").replaceChildren();
+  if(r.kind==="Invoice")d.payload.lines.forEach(x=>addLine(x.sku,x.qty));else {d.payload.allocations.forEach(x=>addLine(x.invoice,x.amount/100));$("mode").value=d.payload.mode;$("reference").value=d.payload.reference;}
+  view=d.record;show(view);
+ });li.append(btn);$("records").append(li)});
+}
+$("kind").onchange=()=>reset($("kind").value);$("customer").onchange=dirty;$("mode").onchange=dirty;$("reference").oninput=dirty;
+$("add").onclick=()=>{addLine();dirty()};$("fresh").onclick=()=>reset();
+$("draft").onclick=action(async()=>{view=await call("save_draft",{request_id:id,kind:$("kind").value,revision,payload:payload()},true);revision=view.revision;$("customer").disabled=true;$("kind").disabled=true;show(view);await refresh()});
+$("submit").onclick=action(async()=>{if(!view||view.submitted||!confirm("Submit this reviewed customer transaction?"))return;const result=await call("submit_draft",{request_id:id,revision},true);reset();show(result);await refresh()});
+$("balances").onclick=action(async()=>{const rows=await call("receivables",{customer_id:$("customer").value});$("ar").replaceChildren();addTable($("ar"),["Invoice","Due","Outstanding"],rows.map(r=>[r.invoice,r.due,money(r.outstanding)]))});
+$("report").onclick=action(async()=>{view=null;show(await call("prepare_receivables",{customer_id:$("customer").value,request_id:crypto.randomUUID()},true));await refresh()});
+$("history").onclick=action(refresh);$("print-btn").onclick=()=>window.print();$("logout").onclick=action(async()=>{await fetch("/api/method/logout",{method:"POST",headers:{"X-Frappe-CSRF-Token":csrf}});location.assign("/login")});
+action(async()=>{const m=await call("workspace");m.customers.forEach(x=>option($("customer"),x.id,x.name));m.modes.forEach(x=>option($("mode"),x,x));reset();await refresh()})();
+})();
+</script></body></html>

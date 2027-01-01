@@ -37,6 +37,7 @@ scheduler_events = {
 extend_doctype_class = {
     "Sales Invoice": ["newsis_field_sales.sales_approval.FieldCredit"],
     "Sales Order": ["newsis_field_sales.sales_approval.FieldCredit"],
+    "Auto Email Report": ["newsis_field_sales.confidential.ConfidentialAutoEmail"],
 }
 permission_query_conditions = {
     "Customer": "newsis_field_sales.visibility.customers",
@@ -52,3 +53,6 @@ doctype_js = {
     "Customer": "public/js/customer_overview.js",
 }
 extend_bootinfo = "newsis_field_sales.customer_sms.boot"
+
+auth_hooks = ["newsis_field_sales.confidential.request_guard"]
+after_request = ["newsis_field_sales.confidential.after_response"]

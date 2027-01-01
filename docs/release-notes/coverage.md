@@ -6,7 +6,7 @@
 
 The [A–Z index](user-guide/feature-index.md) maps **151 named tasks** to instructions. It comprises 92 tasks from the Admin lesson catalogue plus 59 separately selected shop, ERP, field and operating tasks. Tasks describe user actions, not unique backend operations. Several can share a screen. The additional tasks are a curated checklist.
 
-The tables below map **191 of 191 source entries** in seven defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
+The tables below map **200 of 200 source entries** in eight defined sets to a guide. This measures documentation links, not the proportion of functions tested. The totals exclude framework-generated paths, third-party features, site-specific portal menu entries, individual buttons and every possible configured permission. A role-restricted or historical entry is included so readers know its boundary. Do not add route and task totals together.
 
 | Source set | Mapped entries | Evidence in repository |
 | --- | --- | --- |
@@ -16,7 +16,8 @@ The tables below map **191 of 191 source entries** in seven defined sets to a gu
 | [Field Sales route modules](#field-sales-route-modules) | 2 | `newsis-field-sales/src/routes` |
 | [Dashboard tabs](#dashboard-tabs) | 17 | `newsis-field-sales/apps/management/Workspace.tsx` |
 | [Field Sales methods](#field-sales-methods) | 30 | `newsis_field_sales/api/v1.py and expenses.py` |
-| [Field Sales document models](#field-sales-document-models) | 34 | `field_sales/doctype` |
+| [Confidential sales methods](#confidential-sales-methods) | 8 | `newsis_field_sales/confidential.py` |
+| [Field Sales document models](#field-sales-document-models) | 35 | `field_sales/doctype` |
 
 ## Evidence and limits
 
@@ -228,6 +229,19 @@ The tables below map **191 of 191 source entries** in seven defined sets to a gu
 | `GET expense_report` | Company-scoped exact summaries | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
 | `GET expense_export` | Formula-safe XLSX | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
 
+## Confidential sales methods
+
+| Source entry | Purpose and boundary | Instructions |
+| --- | --- | --- |
+| `GET workspace` | Only the explicitly assigned customer scope and payment modes | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `GET receivables` | Redacted current customer AR | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `GET history` | Owner-scoped draft and voucher history | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `GET open_request` | Reopen an authorized owned draft | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `GET printable` | Redacted owned submitted voucher or prepared report | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `POST save_draft` | Versioned permitted transaction input and safe preview | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `POST submit_draft` | Scoped native posting and same-ID replay | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+| `POST prepare_receivables` | Owner-bound historical receivables snapshot | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
+
 ## Field Sales document models
 
 | Source entry | Purpose and boundary | Instructions |
@@ -242,6 +256,7 @@ The tables below map **191 of 191 source entries** in seven defined sets to a gu
 | `Bottle Type` | Frappe site record | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
 | `Bottle Vehicle Warehouse` | Frappe site record | [Empty bottle returns](user-guide/15-field-sales/README.md#empty-bottle-returns) |
 | `Cheque Register` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
+| `Confidential Sales Request` | Command-only audit journal and private redacted snapshot | [Confidential sales workspace](user-guide/15-field-sales/README.md#confidential-sales-workspace) |
 | `Customer Visit` | Frappe site record | [Field Sales from check-in to settlement](user-guide/15-field-sales/README.md) |
 | `Digital Invoice Link` | Frappe site record | [Technical documentation](user-guide/22-technical-documentation/README.md) |
 | `Field Expense` | Separate expense ledger | [Expense management](user-guide/15-field-sales/README.md#expense-management) |
