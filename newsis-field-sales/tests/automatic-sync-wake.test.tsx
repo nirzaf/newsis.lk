@@ -32,7 +32,7 @@ vi.mock('../packages/store', () => ({
   },
 }))
 vi.mock('../apps/mobile/src/Mobile', () => ({
-  default: ({ queue }: Snapshot) => <div>{queue.map(row => row.id + ':' + row.status).join(',')}</div>,
+  default: ({ queue }: Snapshot) => <div>{queue.map(row => row.id + ':' + row.status).join(',') || 'Empty queue'}</div>,
 }))
 afterEach(() => {
   cleanup()
@@ -76,7 +76,8 @@ it('holds a newly committed offline identity until reconnect and then drains onc
   mocks.resume.mockResolvedValue({ user: 'training', deviceId: 'emulator', roles: [], expiresAt: Date.now() + 60_000 })
   mocks.sync.mockResolvedValue(undefined)
   render(<App />)
-  await waitFor(() => expect(mocks.publish).toBeDefined())
+  // The constructor exposes publish before initialize delivers the first snapshot.
+  await screen.findByText('Empty queue')
   await act(async () => mocks.publish!({ ...snapshot, version: 2, queue: [{ id: 'offline', status: 'Pending' }] }))
   await screen.findByText('offline:Pending')
   expect(mocks.sync).not.toHaveBeenCalled()
