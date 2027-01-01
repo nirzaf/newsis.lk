@@ -916,13 +916,28 @@ def prepare_receivables(customer_id: str, request_id: str):
 
 
 def report_recipients(value):
-    """Mirror Frappe Auto Email Report's whitespace-separated recipient parser."""
-    allowed = []
-    for address in (value or "").split():
-        actor = frappe.db.get_value("User", {"email": address}, "name") or address
-        if not restricted(actor):
-            allowed.append(address)
-    return allowed
+    """Canonicalize using Frappe's own parser, including comma and case variants."""
+    from frappe.utils import validate_email_address
+
+    allowed, changed = [], False
+    for token in (value or "").split():
+        addresses = [
+            a.strip().lower()
+            for a in validate_email_address(token).split(",")
+            if a.strip()
+        ]
+        if not addresses:
+            allowed.append(token)
+            continue
+        visible = []
+        for address in addresses:
+            actor = frappe.db.get_value("User", {"email": address}, "name") or address
+            if restricted(actor):
+                changed = True
+            else:
+                visible.append(address)
+        allowed.extend(visible)
+    return allowed, changed
 
 
 class ConfidentialAutoEmail:
@@ -934,8 +949,8 @@ class ConfidentialAutoEmail:
 
     def send(self):
         original = self.email_to
-        recipients = report_recipients(original)
-        if recipients == (original or "").split():
+        recipients, changed = report_recipients(original)
+        if not changed:
             return super().send()
         if not recipients:
             return

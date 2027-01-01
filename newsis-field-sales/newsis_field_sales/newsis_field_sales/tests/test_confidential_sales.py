@@ -254,6 +254,9 @@ class TestConfidentialSales(IntegrationTestCase):
             doc.email_to = OTHER
             doc.send()
             self.assertEqual(forwarded, [normal])
-            doc.email_to = normal
+            doc.email_to = f"{USER.upper()},{normal}"
             doc.send()
             self.assertEqual(forwarded, [normal, normal])
+            doc.email_to = normal
+            doc.send()
+            self.assertEqual(forwarded, [normal, normal, normal])
