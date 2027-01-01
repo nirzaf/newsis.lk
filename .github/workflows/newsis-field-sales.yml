@@ -41,16 +41,38 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck && bun run lint && bun run test
       - run: bun run build
-      - run: bunx playwright install --with-deps chromium && bunx playwright test
-      - name: Verify live manager UI with mocked ERP responses
-        run: VITE_FIELD_ENV=production bunx playwright test tests/setup.spec.ts
-      - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
-      - run: PYTHONPATH=newsis_field_sales python3 -B -m unittest newsis_field_sales.tests.test_expense_rules
-      - run: docker compose -f deploy/compose.yaml config --quiet
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
           log-accepted-android-sdk-licenses: false
+      - run: bunx playwright install --with-deps chromium
+      - name: Verify both browser environments and prepare the Android test image concurrently
+        timeout-minutes: 14
+        run: |
+          set -euo pipefail
+          sdk_log="$RUNNER_TEMP/expense-sdk-setup.log"
+          (
+            set -euo pipefail
+            sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+            echo no | avdmanager create avd --name newsis-expense-ci --package "system-images;android-35;google_apis;x86_64" --force
+          ) >"$sdk_log" 2>&1 &
+          sdk_pid=$!
+          # No Gradle invocation or emulator boot until both independent branches pass.
+          browser_status=0
+          bunx playwright test &&
+            VITE_FIELD_ENV=production bunx playwright test tests/setup.spec.ts || browser_status=$?
+          sdk_status=0
+          wait "$sdk_pid" || sdk_status=$?
+          echo '::group::Android emulator image preparation'
+          cat "$sdk_log"
+          echo '::endgroup::'
+          if (( browser_status != 0 || sdk_status != 0 )); then
+            echo "::error::Browser checks or Android image preparation failed (browser=$browser_status, sdk=$sdk_status)"
+            exit 1
+          fi
+      - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
+      - run: PYTHONPATH=newsis_field_sales python3 -B -m unittest newsis_field_sales.tests.test_expense_rules
+      - run: docker compose -f deploy/compose.yaml config --quiet
       - name: Restore Gradle wrapper and Maven dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -92,8 +114,6 @@ jobs:
           test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd --name newsis-expense-ci --package "system-images;android-35;google_apis;x86_64" --force
           export ANDROID_SERIAL=emulator-5554
           "$ANDROID_HOME/emulator/emulator" -avd newsis-expense-ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/expense-emulator.log" 2>&1 &
           emulator_pid=$!
