@@ -1,0 +1,31 @@
+name: Build one NEWSIS test image
+description: Load the image for local tests and, on a successful main push only, publication by digest.
+inputs:
+  context:
+    required: true
+    description: Explicit allowlisted Docker context
+  image:
+    required: true
+    description: Local image name without the newsis prefix
+  args:
+    required: false
+    description: Public fixture build arguments only
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      with:
+        context: ${{ inputs.context }}
+        build-args: ${{ inputs.args }}
+        tags: newsis-${{ inputs.image }}:ci
+        load: true
+        push: false
+        # BuildKit hashes the base, manifests, locks, patches and build inputs.
+        # Main never imports a review scope. GitHub also isolates PR merge refs.
+        cache-from: |
+          type=gha,scope=newsis-v1-${{ inputs.image }}-${{ runner.os }}-${{ runner.arch }}-main
+          ${{ github.event_name != 'push' && format('type=gha,scope=newsis-v1-{0}-{1}-{2}-review', inputs.image, runner.os, runner.arch) || '' }}
+        cache-to: type=gha,mode=max,scope=newsis-v1-${{ inputs.image }}-${{ runner.os }}-${{ runner.arch }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || 'review' }}

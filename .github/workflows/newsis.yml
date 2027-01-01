@@ -4,7 +4,26 @@ on:
     branches: [main, 'codex/**']
   pull_request:
     branches: [main]
+  merge_group:
+  schedule:
+    - cron: '43 20 * * *'
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: Run every validation (always true on main)
+        type: boolean
+        default: true
+      base_sha:
+        description: Optional comparison SHA on a development branch with force_full off
+        type: string
+
+# Only newer PR events supersede one another. Every release gets a unique group.
+concurrency:
+  group: newsis-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_FULL: ${{ inputs.force_full || vars.NEWSIS_FORCE_FULL == 'true' }}
 
 permissions:
   contents: read
@@ -12,7 +31,6 @@ permissions:
 jobs:
   telemetry-tests:
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,65 +46,123 @@ jobs:
           NEWSIS_RELAY_ENV="$PWD/ops/observability/relay.env.example" docker compose -f ops/observability/compose.yaml config -q
 
   policies:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      handbook_hit: ${{ steps.handbook.outputs.cache-hit == 'true' }}
+      plan: ${{ steps.select.outputs.plan }}
+      storefront: ${{ steps.select.outputs.storefront }}
+      commerce: ${{ steps.select.outputs.commerce }}
+      field: ${{ steps.select.outputs.field }}
+      android: ${{ steps.select.outputs.android }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Determine affected applications
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B deploy/ci/affected.py
       - name: Verify release policy and integration contracts
         run: bash deploy/ci/check.sh
+      - name: Cache handbook dependencies
+        id: handbook
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/newsis-handbook
+          key: docs-${{ runner.os }}-${{ runner.arch }}-node24-pnpm10.34.10-${{ hashFiles('scripts/docs/package.json', 'scripts/docs/pnpm-lock.yaml', 'scripts/docs/pnpm-workspace.yaml') }}
       - name: Validate the NEWSIS handbook and coverage matrix
         run: |
           corepack enable pnpm
-          pnpm --dir scripts/docs install --frozen-lockfile --ignore-scripts
+          echo "Handbook cache hit: ${{ steps.handbook.outputs.cache-hit == 'true' }}" >> "$GITHUB_STEP_SUMMARY"
+          pnpm --dir scripts/docs install --store-dir ~/.cache/newsis-handbook --frozen-lockfile --ignore-scripts
           pnpm --dir scripts/docs run check
 
   storefront:
+    needs: policies
+    if: needs.policies.outputs.storefront == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    outputs:
+      storefront: ${{ steps.done.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compile and verify storefront with a disposable public key
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build storefront with a disposable public key
+        uses: ./.github/actions/image
+        with:
+          context: apps/storefront
+          image: shop
+          args: |
+            VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only
+            VITE_MEDUSA_BACKEND_URL=http://127.0.0.1:9100
+      - name: Verify storefront types, security patches and startup
         run: |
-          docker build -t newsis-shop:ci --build-arg VITE_MEDUSA_PUBLISHABLE_KEY=pk_ci_only --build-arg VITE_MEDUSA_BACKEND_URL=http://127.0.0.1:9100 apps/storefront
           docker run --rm --network none newsis-shop:ci node_modules/.bin/tsc --noEmit
           docker run --rm --network none -v "$PWD/deploy/ci/security-dependencies.cjs:/app/security-dependencies.cjs:ro" newsis-shop:ci node security-dependencies.cjs storefront
           docker run -d --name shop -p 127.0.0.1:5176:5176 newsis-shop:ci
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5176/health
-          docker stop shop
-      - name: Check what search engines and assistants receive, using a test catalogue
-        run: docker run --rm --network none -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node --test 'tests/unit/*.test.mjs' 'tests/seo/*.test.mjs'
-      - name: Check lists, page links and filters in Chrome with and without scripts
+          docker stop --timeout 1 shop
+      - name: Run isolated SEO and unit tests alongside the Chrome journeys
         run: |
+          set -euo pipefail
+          # Node uses an entirely separate, offline fixture. Only the two Chrome
+          # checks share the mutable loopback shop and must remain sequential.
+          docker run --rm --network none -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node --test 'tests/unit/*.test.mjs' 'tests/seo/*.test.mjs' &
+          tests=$!
           python3 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0
           docker run -d --name seo --network host -v "$PWD/apps/storefront/tests:/app/tests:ro" -v "$PWD/public:/public:ro" newsis-shop:ci node tests/seo/serve.mjs
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5190/health
           "$RUNNER_TEMP/browser/bin/python" scripts/verify-seo.py http://127.0.0.1:5190
           "$RUNNER_TEMP/browser/bin/python" scripts/verify-promotion-popup.py http://127.0.0.1:5190
-          docker stop seo
+          docker stop --timeout 1 seo
+          wait "$tests"
+      - id: done
+        run: echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   commerce:
+    needs: policies
+    if: needs.policies.outputs.commerce == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     outputs:
+      commerce: ${{ steps.done.outputs.revision }}
       backend: ${{ steps.backend.outputs.digest }}
       bridge: ${{ steps.bridge.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compile Medusa, verify branded Admin and test notification integration
-        run: bash deploy/ci/commerce.sh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: ./.github/actions/image
+        with:
+          context: qts-sync
+          image: bridge
+      - uses: ./.github/actions/image
+        with:
+          context: apps/backend
+          image: backend
+      - uses: ./.github/actions/image
+        with:
+          context: apps/mail
+          image: mail
+      - name: Verify Medusa, branded Admin, bridge and mail integration
+        run: bash deploy/ci/commerce.sh --loaded
       - id: backend
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nirzaf/newsis.lk'
         env:
@@ -98,15 +174,60 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash deploy/ci/publish.sh bridge
 
+      - id: done
+        run: echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   field:
+    needs: policies
+    if: needs.policies.outputs.field == 'true'
+    with:
+      android: ${{ needs.policies.outputs.android == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/newsis-field-sales.yml
 
+  validation:
+    if: always()
+    needs: [policies, telemetry-tests, storefront, commerce, field]
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/ci
+          fetch-depth: 2
+      - name: Require every selected job on this revision
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B deploy/ci/validation.py
+      - name: Measure validation and flag performance or selection regressions
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.policies.outputs.plan }}
+          CACHE_HANDBOOK: ${{ needs.policies.outputs.handbook_hit }}
+          CACHE_CHROMIUM: ${{ needs.field.outputs.chromium_hit }}
+          CACHE_DEPENDENCIES: ${{ needs.field.outputs.dependencies_hit }}
+          CACHE_TRAINING: ${{ needs.field.outputs.training_hit }}
+        run: python3 -B deploy/ci/performance.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ci-performance-${{ github.run_attempt }}
+          path: ci-performance.json
+          retention-days: 30
+          if-no-files-found: error
+
   sign-live:
     outputs:
       signed_artifact: ${{ steps.signed.outputs.artifact-id }}
-    needs: field
+    needs: [field, validation]
     if: >-
       github.repository == 'nirzaf/newsis.lk' && github.ref == 'refs/heads/main' &&
       github.event_name == 'push' && needs.field.outputs.candidate != ''
@@ -153,7 +274,7 @@ jobs:
 
   production:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nirzaf/newsis.lk'
-    needs: [policies, storefront, commerce, field]
+    needs: [policies, storefront, commerce, field, validation]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: production
@@ -245,7 +366,7 @@ jobs:
 
   observability:
     needs: archive-source
-    if: vars.NEWSIS_OBSERVABILITY == '1' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && vars.NEWSIS_OBSERVABILITY == '1' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read

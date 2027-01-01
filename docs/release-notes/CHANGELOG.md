@@ -18,6 +18,10 @@ A dedicated, opt-in workspace permits a scoped user to submit ordinary customer 
 
 **Release status:** Isolated source/testing candidate only; no production user, permission, posting configuration or records changed. [Detailed handoff, acceptance and rollback](../../deploy/ci/confidential-sales-handoff.md). Separate explicit approval is required before merge or production adoption.
 
+## Engineering · validation time and release checks
+
+Pull requests report affected applications and the checks they need. A final check verifies the results against the tested revision. Field Sales browser checks can run alongside Android verification. Main releases and the nightly schedule run the full suite. Only a main push can enter the deployment workflow. See the [delivery guide](../../deploy/ci/README.md).
+
 ## Field Sales: Bottle returns desk and reports (read-only release candidate)
 
 **Symptom:** The management page said “Could not load bottle returns. Check access and retry.” The Live gateway returned 404 without sending the read request to ERPNext; changing the user's roles or reinstalling the app would not repair this.
