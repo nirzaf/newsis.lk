@@ -14,7 +14,7 @@ The entries below use Git author dates and abbreviated commit IDs. The audited m
 
 **How to verify after operator rollout:** Sign in as an existing authorized manager, warehouse or accounts user and open **Field Sales → Bottle returns**. Confirm the desk loads (it may legitimately be empty), or the expected “not enabled” notice appears if disabled. If enabled, open one appropriate report; do not create a return or credit for testing. No mobile update required. A generic load error after rollout warrants checking the new request's status rather than granting broader access.
 
-**Release safety:** Real nginx with a synthetic upstream tests both gateways, workspace and upstream denial, all five excluded transaction routes, and unknown routes. The operator must check the live mounted gateway, not just the source template. See the [operator handoff, checksums and rollback](../../deploy/ci/bottle-read-gateway.md). No live publication is implied by this entry.
+**Release safety:** Real nginx with a synthetic upstream tests both gateways, workspace and upstream denial, all five excluded transaction routes, and unknown routes. The operator must check the live mounted gateway, not just the source template. This exact read-only release (including receipt-verified retries) skips optional source checkout retirement to preserve rollback points without running a needless site backup; unrelated release behavior remains unchanged. See the [operator handoff, checksums and rollback](../../deploy/ci/bottle-read-gateway.md). No live publication is implied by this entry.
 
 ## 1 January 2027
 

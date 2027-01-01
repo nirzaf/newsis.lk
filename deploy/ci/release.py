@@ -1276,7 +1276,25 @@ def prepare(src, sha, selected, images, work):
     return files, projects
 
 
+def already_verified_bottle_read(sha):
+    """A retried delivery of the exact adopted read-route release also retains sources."""
+    for path in ROOT.glob(f"{sha}-*/receipt.json"):
+        if not protected_file(path, ROOT):
+            continue
+        try:
+            record = json.loads(path.read_text())
+            adoption = record.get("bottle_read_gateway") or {}
+            if (record.get("commit") == sha and record.get("previous") == BOTTLE_READ_BASE
+                    and adoption.get("scope") == "bottle-desk-get-v1"
+                    and adoption.get("policies") == BOTTLE_READ_SHA):
+                return True
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return False
+
+
 def release(sha, number, attempt):
+    """Return whether successful delivery must preserve every existing source checkout."""
     work = Path(tempfile.mkdtemp(prefix=sha + "-", dir=ROOT))
     current(sha)
     last = (ROOT / "last").read_text().strip()
@@ -1284,7 +1302,7 @@ def release(sha, number, attempt):
         raise ValueError("Set a verified baseline")
     if sha == last:
         verify()
-        return
+        return already_verified_bottle_read(sha)
     src = work / "src"
     run(
         "git",
@@ -1390,9 +1408,13 @@ def release(sha, number, attempt):
     except OSError:
         print("Warning: failed to refresh telemetry release metadata", flush=True)
     print("Healthy", sha, flush=True)
+    # The narrowly adopted read gateway does not perform the normal component
+    # backup. Preserve all existing source rollback points on this release.
+    return bool(bottle_summary)
 
 
 def poll():
+    """Return whether optional source retirement is allowed after a published receipt."""
     sha = read("git", "ls-remote", REPO, "refs/heads/main").split()[0]
     if not re.fullmatch(SHA, sha):
         raise RuntimeError("Invalid main revision")
@@ -1410,19 +1432,19 @@ def poll():
         return
     atomic(marker, key.encode())
     try:
-        release(sha, number, attempt)
+        retain_all_sources = release(sha, number, attempt)
     except Exception:
         receipt(number, attempt, "failed-" + sha)
         raise
     receipt(number, attempt, sha)
-    return True
+    return not retain_all_sources
 
 
 if __name__ == "__main__":
     with (ROOT / "release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        deployed = poll()
+        retirement_allowed = poll()
     cleanup = HERE / "retire_source.py"
-    if deployed and cleanup.is_file():
+    if retirement_allowed and cleanup.is_file():
         # Retention is independent of release health. Keep files on any uncertainty.
         subprocess.run(["python3", "-I", cleanup, "--apply"], check=False)

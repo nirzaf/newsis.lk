@@ -90,3 +90,40 @@ class BottleGateway(unittest.TestCase):
                 with self.assertRaises(ValueError): release.bottle_read_adoption(src)
                 evidence.chmod(0o600); raws[2].write_bytes(b"drift")
                 with self.assertRaises(ValueError): release.bottle_read_adoption(src)
+
+    def test_exact_read_gateway_skips_optional_retirement_on_success_or_retry(self):
+        sha = "b" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "last").write_text(sha)
+            path = root / (sha + "-abcdefgh") / "receipt.json"
+            path.parent.mkdir()
+            with patch.object(release, "ROOT", root), patch.object(release, "current"), \
+                    patch.object(release, "verify"):
+                self.assertFalse(release.release(sha, 10, 1))
+                path.write_text(json.dumps({"commit": sha, "previous": release.BOTTLE_READ_BASE,
+                    "bottle_read_gateway": {"scope": "bottle-desk-get-v1", "policies": release.BOTTLE_READ_SHA}}))
+                self.assertTrue(release.release(sha, 10, 2))
+                path.write_text(json.dumps({"commit": sha, "previous": "a" * 40,
+                    "bottle_read_gateway": {"scope": "bottle-desk-get-v1", "policies": release.BOTTLE_READ_SHA}}))
+                self.assertFalse(release.release(sha, 10, 3))
+            for attempt, retain, expected in ((1, True, False), (2, False, True)):
+                info = {"id": 10, "run_attempt": attempt, "status": "in_progress", "head_sha": sha}
+                with patch.object(release, "ROOT", root), \
+                        patch.object(release, "read", return_value=sha + "\trefs/heads/main"), \
+                        patch.object(release, "github", return_value={"workflow_runs": [info]}), \
+                        patch.object(release, "active", return_value=True), \
+                        patch.object(release, "release", return_value=retain), \
+                        patch.object(release, "receipt") as receipt:
+                    self.assertIs(release.poll(), expected)
+                    receipt.assert_called_once_with(10, attempt, sha)
+            info = {"id": 10, "run_attempt": 3, "status": "in_progress", "head_sha": sha}
+            with patch.object(release, "ROOT", root), \
+                    patch.object(release, "read", return_value=sha + "\trefs/heads/main"), \
+                    patch.object(release, "github", return_value={"workflow_runs": [info]}), \
+                    patch.object(release, "active", return_value=True), \
+                    patch.object(release, "release", side_effect=ValueError("failed gate")), \
+                    patch.object(release, "receipt") as receipt:
+                with self.assertRaisesRegex(ValueError, "failed gate"):
+                    release.poll()
+                receipt.assert_called_once_with(10, 3, "failed-" + sha)
