@@ -1,0 +1,188 @@
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import affected
+import validation
+
+
+class Planner(unittest.TestCase):
+    def test_graph(self):
+        all_jobs = set(affected.JOBS)
+        field = {"android", "browser"}
+        shop = {"storefront"}
+        commerce = {"storefront", "commerce"}
+        for file, expected in [
+            ("apps/storefront/src/components/Card.tsx", shop),
+            ("apps/storefront/pnpm-lock.yaml", shop),
+            ("apps/backend/src/api/catalog/route.ts", commerce),
+            ("apps/backend/src/admin/routes/centre/page.tsx", {"commerce"}),
+            ("apps/backend/pnpm-lock.yaml", commerce),
+            ("apps/mail/relay.py", commerce),
+            ("newsis_sidebar/newsis_sidebar/public/css/sidebar.css", set()),
+            ("newsis_sidebar/newsis_sidebar/catalogue.py", all_jobs),
+            ("scripts/locations/build.py", field | shop),
+            ("newsis-field-sales/apps/mobile/android/app/build.gradle", field),
+            ("newsis-field-sales/apps/mobile/android/app/src/main/Printer.kt", field),
+            ("newsis-field-sales/apps/mobile/capacitor.config.ts", field),
+            ("newsis-field-sales/apps/mobile/src/bridge.ts", field),
+            ("newsis-field-sales/packages/ui/button.tsx", field),
+            ("newsis-field-sales/bun.lock", field),
+            ("newsis-field-sales/tests/mobile.spec.ts", {"browser"}),
+            ("newsis-field-sales/docs/requirements/CLIENT_DECISIONS.md", {"browser"}),
+            ("docs/release-notes/coverage.md", set()),
+            ("docs/runner.sh", all_jobs),
+            ("pnpm-lock.yaml", all_jobs),
+            ("package.json", all_jobs),
+            ("apps/backend/src/modules/foo/migrations/add.ts", all_jobs),
+            ("apps/backend/src/api/auth/login.ts", all_jobs),
+            ("apps/storefront/src/pages/payment.ts", all_jobs),
+            ("newsis-field-sales/packages/contracts.ts", all_jobs),
+            ("newsis-field-sales/packages/engine.ts", all_jobs),
+            ("qts-sync/worker.ts", all_jobs),
+            ("newsis_sidebar/newsis_sidebar/stock_approval.py", all_jobs),
+            ("deploy/ci/check.sh", all_jobs),
+            (".github/workflows/newsis.yml", all_jobs),
+            ("new-project/thing.md", all_jobs),
+        ]:
+            with self.subTest(file=file):
+                p = affected.plan([file])
+                self.assertEqual({k for k, v in p["jobs"].items() if v}, expected)
+        self.assertTrue(
+            all(
+                affected.outputs(
+                    affected.plan(["apps/backend/a", "newsis-field-sales/src/a"])
+                ).values()
+            )
+        )
+
+    def test_git_boundaries(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1"),
+        ):
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)
+
+            def git(*args):
+                return affected.git(*args).decode().strip()
+
+            def commit():
+                git("add", ".")
+                git(
+                    "-c",
+                    "user.name=CI",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                )
+                return git("rev-parse", "HEAD")
+
+            from pathlib import Path
+
+            git("init", "-qb", "main")
+            original = Path("apps/storefront/old\nname")
+            original.parent.mkdir(parents=True)
+            original.write_text("a")
+            deleted = Path("apps/storefront/remove")
+            deleted.write_text("b")
+            base = commit()
+            git("checkout", "-qb", "topic")
+            deleted.unlink()
+            commit()
+            new = Path("newsis-field-sales/src/next")
+            new.parent.mkdir(parents=True)
+            original.rename(new)
+            head = commit()
+            git("checkout", "-q", "main")
+            Path("README.md").write_text("base advanced")
+            main = commit()
+            git(
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "merge",
+                "-q",
+                "--no-edit",
+                "topic",
+            )
+            merge = git("rev-parse", "HEAD")
+            files = {str(original), str(deleted), str(new)}
+            self.assertEqual(affected.changes(base, head), files)
+            self.assertEqual(
+                affected.changes(main, head, pr=True, checkout=merge), files
+            )
+            self.assertEqual(affected.changes(main, merge), files)
+            with self.assertRaises(ValueError):
+                affected.changes(main, head)
+            event = {"pull_request": {"head": {"sha": head}, "base": {"sha": main}}}
+            self.assertIsNone(
+                affected.select("pull_request", event, merge, "ref")["full"]
+            )
+            self.assertTrue(affected.select("pull_request", event, head, "ref")["full"])
+            self.assertTrue(
+                affected.select(
+                    "push", dict(before=base, after=head, forced=True), head, "ref"
+                )["full"]
+            )
+            for missing in (None, "0" * 40, "f" * 40, "--help"):
+                self.assertTrue(
+                    affected.select(
+                        "push", dict(before=missing, after=head), head, "ref"
+                    )["full"]
+                )
+
+    def test_release_and_manual(self):
+        for event in ("push", "workflow_dispatch", "schedule", "merge_group"):
+            self.assertTrue(affected.select(event, {}, "", "refs/heads/main")["full"])
+        self.assertTrue(affected.select("pull_request", {}, "", "ref", True)["full"])
+        self.assertTrue(affected.plan([])["full"])
+
+    def test_gate(self):
+        sha = "a" * 40
+        needs = {
+            k: dict(result="success", outputs={})
+            for k in ("policies", "telemetry-tests", "field", "commerce", "storefront")
+        }
+        needs["policies"]["outputs"]["plan"] = json.dumps(
+            affected.plan(force="full regression")
+        )
+        needs["field"]["outputs"] = dict(android=sha, browser=sha, artifact="44")
+        for k in ("commerce", "storefront"):
+            needs[k]["outputs"][k] = sha
+        validation.check(needs, sha, True)
+        for name in needs:
+            for state in ("skipped", "failure", "cancelled", ""):
+                with (
+                    patch.dict(needs[name], result=state),
+                    self.assertRaises(ValueError),
+                ):
+                    validation.check(needs, sha, True)
+        for key in ("artifact", "browser", "android"):
+            with (
+                patch.dict(needs["field"]["outputs"], {key: "wrong"}),
+                self.assertRaises(ValueError),
+            ):
+                validation.check(needs, sha, True)
+        needs["policies"]["outputs"]["plan"] = json.dumps(affected.plan(["README.md"]))
+        for name in ("storefront", "commerce", "field"):
+            needs[name] = dict(result="skipped", outputs={})
+        validation.check(needs, sha, False)
+        with self.assertRaises(ValueError):
+            validation.check(needs, sha, True)
+
+    def test_concurrent_push(self):
+        pr = dict(head=dict(sha="h"), base=dict(sha="b"), state="open")
+        validation.current(pr, pr)
+        for key in ("base", "head"):
+            with self.assertRaises(ValueError):
+                validation.current(pr, {**pr, key: dict(sha="changed")})
