@@ -1,5 +1,7 @@
 """Only invoked on a fresh isolated synthetic site; never on production."""
 
+from datetime import datetime, timedelta, timezone
+
 import frappe
 from frappe.utils.password import update_password
 from newsis_field_sales import confidential as c, pilot
@@ -67,6 +69,7 @@ def install():
         assert set(frappe.get_roles(actor)) <= c.BASE_ROLES
     assert "Stock User" in frappe.get_roles("private-sales-drift@example.com")
     cfg = dict(
+        expires_at=(datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
         company=pilot.COMPANY,
         warehouse=pilot.WAREHOUSE,
         price_list="RETAIL",

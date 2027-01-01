@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+from datetime import datetime, timedelta, timezone
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from newsis_field_sales import confidential as c, pilot
@@ -48,6 +50,7 @@ class TestConfidentialSales(IntegrationTestCase):
                 ],
             ).insert()
         cfg = dict(
+            expires_at=(datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
             posting_user=POSTER,
             company=pilot.COMPANY,
             warehouse=pilot.WAREHOUSE,
@@ -218,3 +221,39 @@ class TestConfidentialSales(IntegrationTestCase):
         frappe.set_user(pilot.MANAGER_USER)
         self.assertFalse(c.restricted(pilot.MANAGER_USER))
         self.assertRaises(frappe.PermissionError, c.workspace)
+
+    def test_expiry_drift_and_scheduled_report_recipients(self):
+        from unittest.mock import patch
+        from frappe.email.doctype.auto_email_report.auto_email_report import (
+            AutoEmailReport,
+        )
+
+        cfg = frappe.conf[c.CONFIG][USER]
+        cfg["expires_at"] = (
+            datetime.now(timezone.utc) - timedelta(seconds=1)
+        ).isoformat()
+        self.assertTrue(c.restricted(USER))
+        self.assertRaises(frappe.PermissionError, c.workspace)
+        cfg["expires_at"] = (
+            datetime.now(timezone.utc) + timedelta(hours=1)
+        ).isoformat()
+        self.assertTrue(c.workspace())
+        frappe.set_user("Administrator")
+        doc = frappe.new_doc("Auto Email Report")
+        self.assertIsInstance(doc, c.ConfidentialAutoEmail)
+        normal = pilot.MANAGER_USER
+        forwarded = []
+        # Deliberately verify only recipient filtering, not send a message.
+        with patch.object(
+            AutoEmailReport, "send", lambda self: forwarded.append(self.email_to)
+        ):
+            doc.email_to = f"{USER}\n{normal}"
+            doc.send()
+            self.assertEqual(forwarded, [normal])
+            self.assertEqual(doc.email_to, f"{USER}\n{normal}")
+            doc.email_to = OTHER
+            doc.send()
+            self.assertEqual(forwarded, [normal])
+            doc.email_to = normal
+            doc.send()
+            self.assertEqual(forwarded, [normal, normal])

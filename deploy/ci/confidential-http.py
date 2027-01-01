@@ -80,6 +80,9 @@ assert guest.status_code in (401, 403)
 for path in (
     "/api/resource/Item",
     "/api/v2/document/Item",
+    "/api/method/frappe.realtime.get_user_info",
+    "/api/method/insights.api.queries.get_query",
+    "/insights",
     "/api/method/frappe.client.get_list",
     "/api/method/frappe.desk.query_report.run",
     "/api/method/frappe.desk.query_report.export_query",

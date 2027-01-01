@@ -6,6 +6,7 @@ account access is inferred. Access is disabled until separately provisioned.
 
 import json
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
 from functools import wraps
 from contextlib import contextmanager
 from uuid import UUID
@@ -146,8 +147,15 @@ def scope():
             "customers",
             "payment_modes",
             "posting_user",
+            "expires_at",
         }
     ):
+        fail()
+    try:
+        deadline = datetime.fromisoformat(cfg["expires_at"])
+        if deadline.tzinfo is None or deadline <= datetime.now(timezone.utc):
+            fail()
+    except (TypeError, ValueError):
         fail()
     if not all(
         isinstance(cfg[k], str) and cfg[k]
@@ -514,6 +522,7 @@ def invoice_view(doc):
     # Explicit projection. Never serialize a Frappe document or child row.
     return dict(
         customer=doc.customer,
+        customer_name=doc.customer_name,
         date=str(doc.posting_date),
         amount=cents(doc.grand_total),
         net=cents(doc.net_total),
@@ -522,6 +531,7 @@ def invoice_view(doc):
             dict(
                 sku=i.item_code,
                 name=i.item_name,
+                uom=i.uom,
                 qty=i.qty,
                 rate=cents(i.rate),
                 amount=cents(i.amount),
@@ -679,6 +689,7 @@ def safe_record(row, lock=False):
         status = {1: "Submitted", 2: "Cancelled"}.get(current.docstatus, "Unavailable")
     return dict(
         id=row.name,
+        company=row.company,
         kind=row.kind,
         revision=row.revision,
         submitted=bool(row.submitted),
@@ -902,3 +913,34 @@ def prepare_receivables(customer_id: str, request_id: str):
     )
     row.insert(ignore_permissions=True)
     return safe_record(row)
+
+
+def report_recipients(value):
+    """Mirror Frappe Auto Email Report's whitespace-separated recipient parser."""
+    allowed = []
+    for address in (value or "").split():
+        actor = frappe.db.get_value("User", {"email": address}, "name") or address
+        if not restricted(actor):
+            allowed.append(address)
+    return allowed
+
+
+class ConfidentialAutoEmail:
+    """Prevent old scheduled native reports delivering directly to restricted users.
+
+    No changes to schedules, recipients already queued, or other recipients.
+    The standard sender is retained for every unaffected address.
+    """
+
+    def send(self):
+        original = self.email_to
+        recipients = report_recipients(original)
+        if recipients == (original or "").split():
+            return super().send()
+        if not recipients:
+            return
+        self.email_to = " ".join(recipients)
+        try:
+            return super().send()
+        finally:
+            self.email_to = original

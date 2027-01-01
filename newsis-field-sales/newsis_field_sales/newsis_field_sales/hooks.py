@@ -37,6 +37,7 @@ scheduler_events = {
 extend_doctype_class = {
     "Sales Invoice": ["newsis_field_sales.sales_approval.FieldCredit"],
     "Sales Order": ["newsis_field_sales.sales_approval.FieldCredit"],
+    "Auto Email Report": ["newsis_field_sales.confidential.ConfidentialAutoEmail"],
 }
 permission_query_conditions = {
     "Customer": "newsis_field_sales.visibility.customers",

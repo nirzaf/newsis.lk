@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NEWSIS · Customer Sales &amp; Receivables</title>
+<title>NEWSIS · Customer Sales &amp; Receivables</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf4f1;color:#164039;font:16px/1.5 system-ui,sans-serif}header,main{padding:1.25rem max(1rem,calc((100vw - 900px)/2))}header{background:#123d34;color:white;display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.25rem;margin:0}h2{font-size:1.2rem;margin:.25rem 0 1rem}section{background:white;padding:1.25rem;border:1px solid #d5e3dc;border-radius:.7rem;margin-bottom:1rem}button,input,select{font:inherit;min-height:44px}button{background:#11634d;color:white;border:0;padding:.5rem 1rem;border-radius:.45rem;cursor:pointer}button.secondary{background:#d9e9e2;color:#123d34}button:disabled{opacity:.5;cursor:wait}input,select{width:100%;padding:.5rem;border:1px solid #80958b;border-radius:.4rem}label{display:grid;gap:.35rem;margin:.5rem 0}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #bf801b;outline-offset:2px}.row{display:grid;grid-template-columns:2fr 1fr auto;gap:.65rem;align-items:end}.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.4rem;border-bottom:1px solid #ddd;overflow-wrap:anywhere}#message{min-height:1.5em}#result{white-space:pre-wrap;overflow-wrap:anywhere}#result[hidden]{display:none}@media(max-width:555px){.row{grid-template-columns:1fr}header{align-items:flex-start}}@media print{body{background:white}header,main>section:not(#print-section),#message,#print-btn,#submit{display:none}main{padding:0}#print-section{border:0}}
 </style>
@@ -70,11 +70,12 @@ function addTable(target,headers,rows){const t=create("table"),head=create("tr")
 function show(record){
  const r=record.view;const el=$("result");el.replaceChildren();$("print-section").hidden=false;
  $("result-title").textContent=record.submitted?record.kind+(record.voucher?" · "+record.voucher:""):"Review draft · "+record.kind;
- el.append(create("p",r.customer+" · "+r.date));
+ el.append(create("h3",record.company));el.append(create("p",(r.customer_name||r.customer)+" · "+r.date));
  if(r.amount!==undefined)el.append(create("p","Total "+money(r.amount)));
  if(r.taxes!==undefined)el.append(create("p","Net "+money(r.net)+" · Tax "+money(r.taxes)));
  if(record.submitted)el.append(create("p",record.kind==="Receivables Report"?"Prepared snapshot; current balances may change.":"Customer transaction summary. Verify statutory print requirements before operational use."));
- if(r.lines)addTable(el,["Item","Quantity","Selling rate","Amount"],r.lines.map(x=>[x.name,x.qty,money(x.rate),money(x.amount)]));
+ if(r.lines)addTable(el,["Item","Quantity","Selling rate","Amount"],r.lines.map(x=>[x.sku+" · "+x.name,x.qty+" "+(x.uom||""),money(x.rate),money(x.amount)]));
+ if(r.mode)el.append(create("p","Payment mode: "+r.mode+" · Reference: "+r.reference));
  if(r.allocations)addTable(el,["Invoice","Applied amount"],r.allocations.map(x=>[x.invoice,money(x.amount)]));
  if(r.remaining)addTable(el,["Invoice","Remaining after receipt"],r.remaining.map(x=>[x.invoice,money(x.outstanding)]));
  if(r.rows)addTable(el,["Invoice","Due","Outstanding"],r.rows.map(x=>[x.invoice,x.due,money(x.outstanding)]));
