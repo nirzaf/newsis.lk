@@ -16,7 +16,7 @@ export function samplePage(kind: SampleKind, width: number) {
     { sku: 'B', itemName: 'Hair Tonic 350ml', qty: 3, price: 45000, discountBps: 0, taxBps: 0 },
   ]
   const total = calculate(lines).total
-  const base = { id, deviceId: 'TEST', sessionId: 'TEST', createdAt: new Date().toISOString() }
+  const base = { id, deviceId: 'TEST', sessionId: 'TEST', route: 'Demo Territory', createdAt: new Date().toISOString() }
   const event: FieldEvent = collection ? {
     ...base, type: 'payment', previousBalance: total - 100000,
     payload: { customerId, method: 'Cash', amount: 50000, allocations: [{ invoiceId: 'TEST-INV-001', amount: 50000 }] },

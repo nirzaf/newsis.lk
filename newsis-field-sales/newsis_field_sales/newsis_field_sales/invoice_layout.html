@@ -3,75 +3,84 @@
 <head>
 <meta charset="utf-8">
 <style>
-body { margin:0; color:#182e2b; font:14px/1.45 "DejaVu Sans", sans-serif; }
+body { margin:0; color:#111; font:13px/1.5 "DejaVu Sans", sans-serif; }
 table { width:100%; table-layout:fixed; border-collapse:collapse; }
-td, th { padding:9px 6px; vertical-align:top; text-align:left; word-wrap:break-word; }
-tr, .summary, .intro { page-break-inside:avoid; }
-.brand { background:#07594f; color:white; }
-.brand td { padding:17px; vertical-align:middle; }
-.brand img { width:144px; display:block; }
-.right { text-align:right; }
-h1 { margin:0; font-size:21px; font-weight:normal; }
-.muted { color:#526964; font-size:12px; }
-.label { color:#45665e; font-size:11px; font-weight:bold; letter-spacing:1px; text-transform:uppercase; }
-.business { margin:15px 0 20px; word-wrap:break-word; }
-.info { background:#eff6f4; margin-bottom:22px; }
-.info td { padding:12px; }
+td, th { padding:6px 4px; vertical-align:top; text-align:right; word-wrap:break-word; }
+tr, .summary, .intro, .signatures { page-break-inside:avoid; }
+.intro, .signatures td, h2 { text-align:center; }
+.intro img { width:154px; display:block; margin:0 auto 4px; }
+h1 { text-align:left; margin:0; font:bold 21px Georgia, serif; }
+h2 { margin:7px 0 0; font-size:14px; }
+.company { font-size:18px; }
+.info, th, .summary, h2, .note { border-top:1px solid; }
+.info { margin-top:20px; }
+.info td { vertical-align:middle; text-align:left; padding:11px 6px; }
 thead { display:table-header-group; }
-th { color:#17493f; background:#e1efeb; font-size:12px; }
-.items td { border-bottom:1px solid #d9e5e1; font-size:13px; }
-.summary { margin-top:14px; }
-.summary td { padding:5px 7px; }
-.total { font-weight:bold; font-size:16px; border-top:1px solid #c5dad4; }
-.balance { font-size:17px; font-weight:bold; background:#07594f; color:white; }
-.balance td { padding:11px 7px; }
-.note { margin-top:18px; border-top:1px solid #d9e5e1; padding:14px 5px; }
+th { vertical-align:middle; border-bottom:1px solid; line-height:1.2; }
+.items { font-size:12px; }
+.items td:first-child, th:first-child, .summary td:first-child { text-align:left; }
+small { display:block; font-size:11px; }
+.summary { margin-top:24px; }
+.summary td { padding:2px 5px; }
+.total { font-weight:bold; }
+.note { margin-top:14px; padding:10px 5px; }
+.signatures td { padding-top:48px; }
+.signatures span { border-top:1px dotted; padding:4px 10px; }
 </style>
 </head>
 <body>
 <div class="intro">
-<table class="brand"><tr>
-<td style="width:34%"><img alt="NEWSIS" src="data:image/png;base64,{{ logo }}"></td>
-<td class="right"><h1>Sales invoice</h1>{{ doc.name }}</td>
-</tr></table>
-<div class="business"><b>{{ doc.company }}</b>
-<div class="muted">{{ address }}</div><div class="muted">{{ contact }}</div></div>
+<h1>INVOICE</h1>
+<img alt="NEWSIS" src="data:image/png;base64,{{ logo }}">
+<b class="company">{{ doc.company }}</b>
+<div>{{ address }}</div><div>{{ contact }}</div>
 <table class="info"><tr>
-<td style="width:43%"><div class="label">Billed to</div><b>{{ doc.customer_name or doc.customer }}</b></td>
-<td><div class="label">Invoice date</div>{{ date(doc.posting_date) }}</td>
-<td class="right"><div class="label">Due date</div>{{ date(doc.due_date) if doc.due_date else "—" }}</td>
+<td><b>Customer Name:</b> {{ doc.customer_name or doc.customer }}<br>
+<b>Customer Address:</b> {{ customer_address or "—" }}<br>
+<b>Phone Number:</b> {{ doc.contact_mobile or doc.contact_phone or "—" }}</td>
+<td><b>Invoice No:</b> {{ doc.name }}<br>
+<b>Invoice Date:</b> {{ date(doc.posting_date) }}<br>
+<b>Term:</b> {{ doc.payment_terms_template or "—" }}
+{% if doc.due_date %} · Due {{ date(doc.due_date) }}{% endif %}<br>
+<b>Sales Person Name:</b> {{ salesperson or "—" }}<br>
+<b>Sales Territory:</b> {{ doc.territory or "—" }}</td>
 </tr></table>
 </div>
 <table class="items">
-<colgroup><col style="width:6%"><col style="width:32%"><col style="width:12%"><col style="width:17%"><col style="width:14%"><col style="width:19%"></colgroup>
-<thead><tr><th>#</th><th>Item</th><th class="right">Qty</th><th class="right">Unit rate</th><th class="right">Discount¹</th><th class="right">Amount</th></tr></thead>
+<colgroup><col style="width:30%"><col style="width:8%"><col style="width:8%"><col style="width:13%"><col style="width:14%"><col style="width:12%"><col style="width:15%"></colgroup>
+<thead><tr><th>Description</th><th>QTY</th><th>Free<br>Issue</th><th>Unit<br>Price</th><th>Gross<br>Value</th><th>Line<br>Disc.</th><th>Net<br>Value</th></tr></thead>
 <tbody>
-{% for item in doc.items %}
+{% for line in lines %}
 <tr>
-<td>{{ loop.index }}</td>
-<td><b>{{ item.item_name }}</b><div class="muted">{{ item.item_code }}</div></td>
-<td class="right">{{ quantity(item.qty) }}<div class="muted">{{ item.uom }}</div></td>
-<td class="right">{{ money(item.rate) }}</td>
-<td class="right">{{ money(item.discount_amount) if item.discount_amount else "—" }}</td>
-<td class="right"><b>{{ money(item.amount) }}</b></td>
+<td><b>{{ line.item.item_name }}</b><small>{{ line.item.item_code }} · {{ line.item.uom }}</small></td>
+<td>{{ quantity(line.qty) }}</td><td>{{ quantity(line.free) }}</td>
+<td>{{ money(line.unit) }}</td><td>{{ money(line.gross) }}</td>
+<td>{% if line.qty and line.item.discount_percentage %}{{ quantity(line.item.discount_percentage) }}%{% else %}{{ money(line.discount) }}{% endif %}</td>
+<td><b>{{ money(line.item.amount) }}</b></td>
 </tr>
 {% endfor %}
 </tbody></table>
-<div class="muted" style="margin:9px 6px">All amounts in {{ doc.currency }}. ¹ Unit discounts are already reflected in the rate.</div>
 <div class="summary">
 {% macro line(title, value, style="") %}
-<tr class="{{ style }}"><td class="right">{{ title }}</td><td class="right">{{ money(value) }}</td></tr>
+<tr class="{{ style }}"><td>{{ title }}</td><td>{{ money(value) }}</td></tr>
 {% endmacro %}
-<table><colgroup><col style="width:61%"><col style="width:39%"></colgroup>
-{% if doc.discount_amount %}{{ line("Additional discount included below", doc.discount_amount) }}{% endif %}
-{{ line("Net subtotal", doc.net_total) }}
+<table><tr><td><b>Total No of Items &nbsp; {{ lines|length }}</b></td><td>
+<table>
+{{ line("Total Gross Value", gross) }}
+{{ line("Line discounts", discount) }}
+{% if doc.discount_amount %}{{ line("Additional discount", doc.discount_amount) }}{% endif %}
+{{ line("Total Net Value", doc.net_total) }}
 {% if doc.total_taxes_and_charges %}{{ line("Taxes and charges", doc.total_taxes_and_charges) }}{% endif %}
 {% if doc.rounded_total and doc.rounding_adjustment %}{{ line("Rounding", doc.rounding_adjustment) }}{% endif %}
 {{ line("Invoice total (" ~ doc.currency ~ ")", total, "total") }}
+</table></td></tr></table>
+<h2>Payment Summary</h2>
+<table style="width:50%">
 {{ line("Paid or credited", settled) }}
-{{ line("Outstanding (" ~ doc.currency ~ ")", doc.outstanding_amount, "balance") }}
+{{ line("Outstanding (" ~ doc.currency ~ ")", doc.outstanding_amount, "total") }}
 </table>
-<div class="note"><div class="muted">{{ doc.name }}</div><b>Thank you for choosing NEWSIS.</b>
-<div class="muted">Balances reflect payments and credits recorded when this PDF was generated.</div></div>
+<div class="note">Cheques in favour of {{ doc.company }} and crossed A/C payee only.
+<small>Balances reflect payments and credits recorded when this PDF was generated.</small></div>
+<table class="signatures"><tr><td><span>Customer Signature and Seal</span></td><td><span>Sales Person Signature</span></td></tr></table>
 </div>
 </body></html>

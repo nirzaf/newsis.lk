@@ -129,6 +129,8 @@ class TestCustomerSMS(IntegrationTestCase):
         self.assertAlmostEqual(float(page.mediabox.height), 842, delta=1)
         text = page.extract_text()
         for expected in (name, "Invoice total (LKR)", "Paid or credited",
+                         "Customer Signature and Seal", "Sales Person Signature",
+                         "Payment Summary", "Total Gross Value", "Sales Territory",
                          "Outstanding (LKR)", invoice_layout.money(doc.grand_total)):
             self.assertIn(expected, text)
 
