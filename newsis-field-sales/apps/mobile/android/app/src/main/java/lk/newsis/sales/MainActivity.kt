@@ -19,5 +19,6 @@ class MainActivity : BridgeActivity() {
         registerPlugin(FieldSalesPlugin::class.java)
         super.onCreate(savedInstanceState)
         OutboxWorker.restore(applicationContext)
+        ExpenseWorker.restore(applicationContext)
     }
 }

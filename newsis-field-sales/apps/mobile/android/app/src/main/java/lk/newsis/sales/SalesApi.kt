@@ -78,6 +78,16 @@ internal object SalesApi : Delivery {
                 if (bytes.size > 65536) throw UnconfirmedReceipt()
                 return acknowledgement(bytes.toString(Charsets.UTF_8),body!!.getJSONObject("event").getString("id"))
             }
+            if (path.substringBefore('?') in setOf(api+"expense_submit", api+"expense_snapshot", api+"expense_receipt")) {
+                val limit = when (path.substringBefore('?')) {
+                    api+"expense_submit" -> 65_536L
+                    api+"expense_receipt" -> 4_100_000L
+                    else -> ExpenseWire.maxJournal.toLong()
+                }
+                val bytes = response.peekBody(limit + 1).bytes()
+                if (bytes.size.toLong() > limit) throw UnconfirmedReceipt()
+                return JSONObject().put("message", ExpenseWire.response(bytes.toString(Charsets.UTF_8)))
+            }
             return JSONObject(response.body.string())
         }
     }

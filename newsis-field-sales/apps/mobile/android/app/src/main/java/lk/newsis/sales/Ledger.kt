@@ -171,27 +171,51 @@ internal class Ledger(context: Context, private val nowMs: () -> Long = System::
 
     fun expenseLoad(s: Session): JSONObject = transaction {
         requireOwner(s)
+        expenseStored(s)
+    }
+
+    fun expenseCheckOwner(s: Session) = synchronized(mutex) { requireOwner(s) }
+
+    private fun expenseStored(s: Session): JSONObject {
         val args = arrayOf(s.user, s.device)
         val version = db.rawQuery("SELECT version FROM expense_journal WHERE user=? AND device=?",args).use {
             if (it.moveToFirst()) it.getLong(0) else 0L
         }
         val body = if (version == 0L) "" else text(
             "SELECT substr(body,?,100000) FROM expense_journal WHERE user=? AND device=?",args)
-        JSONObject().put("version",version).put("body",body)
+        return JSONObject().put("version",version).put("body",body)
     }
 
     fun expenseSave(s: Session, version: Long, body: String): JSONObject = transaction {
         requireOwner(s)
-        require(body.length <= 24000000)
+        require(body.length <= ExpenseWire.maxJournal)
         JSONObject(body)
         val args = arrayOf(s.user,s.device)
         val actual = db.rawQuery("SELECT version FROM expense_journal WHERE user=? AND device=?",args).use {
             if (it.moveToFirst()) it.getLong(0) else 0L
         }
-        if (actual != version) throw FieldError("Expense changed on another screen. Reload.")
+        if (actual != version) throw FieldError("Expense changed on another screen. Reload.", "EXPENSE_CAS")
         db.execSQL("INSERT OR REPLACE INTO expense_journal(user,device,version,body) VALUES(?,?,?,?)",
             arrayOf<Any>(s.user,s.device,version+1L,body))
         JSONObject().put("version",version+1L)
+    }
+
+    // Merge acknowledgements and retry decisions into the latest journal
+    // under the DB mutex, independently of the sales ledger version. A
+    // foreground save may commit while the worker is waiting on HTTP.
+    fun expenseUpdate(s: Session, change: (JSONObject) -> Unit) = transaction {
+        requireOwner(s)
+        val stored = expenseStored(s)
+        val raw = stored.getString("body")
+        val journal = ExpenseWire.journal(raw, s.user)
+        val before = journal.toString()
+        change(journal)
+        val body = journal.toString()
+        if (before != body) {
+            if (body.length > ExpenseWire.maxJournal) throw FieldError("Expense storage is full. Keep saved work.", "EXPENSE_FULL")
+            db.execSQL("INSERT OR REPLACE INTO expense_journal(user,device,version,body) VALUES(?,?,?,?)",
+                arrayOf<Any>(s.user,s.device,stored.getLong("version")+1L,body))
+        }
     }
 
     fun recordDownload(s: Session) = transaction {

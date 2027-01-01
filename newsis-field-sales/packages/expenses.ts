@@ -29,6 +29,7 @@ const submissionSchema = z.object({
 const journalSchema = z.object({
   snapshot: snapshotSchema.nullable(),
   serverPauseUntil: z.number().nonnegative().default(0),
+  nextSnapshotAt: z.number().nonnegative().default(0),
   queue: z.array(z.object({ entry: submissionSchema, attempts: z.number().int().nonnegative(),
     retryAt: z.number().nonnegative(), review: z.boolean(), paused: z.boolean().default(false) })),
 })
@@ -37,7 +38,7 @@ export type Expense = z.infer<typeof expenseSchema>
 export type ExpenseInput = z.infer<typeof submissionSchema>
 export type ExpenseJournal = z.infer<typeof journalSchema>
 type Stored = { version: number; journal: ExpenseJournal }
-const empty = (): ExpenseJournal => ({ snapshot: null, serverPauseUntil: 0, queue: [] })
+const empty = (): ExpenseJournal => ({ snapshot: null, serverPauseUntil: 0, nextSnapshotAt: 0, queue: [] })
 export const expenseToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 export function expenseCents(raw: string) {
   if (!/^\d{1,13}(?:\.\d{1,2})?$/.test(raw)) throw Error('Enter a positive amount with up to two decimal places.')
@@ -109,6 +110,7 @@ type ExpenseMethod = 'expense_snapshot' | 'expense_submit' | 'expense_receipt'
 async function request(session: Session, method: ExpenseMethod, args: object = {}) {
   if (session.demo || session.expiresAt <= Date.now()) throw new ApiError(401, 'Sign in again.')
   if (isAndroid) {
+    if (method !== 'expense_receipt') throw Error('Expense delivery belongs to the native drain.')
     try { return await Native.expenseRpc({ owner: JSON.stringify([session.user, session.deviceId]), method, arguments: args }) }
     catch (error) {
       const e = error as { code?: string; data?: { status?: number; retryAt?: number } }
@@ -167,11 +169,21 @@ export function useExpenses(session: Session): ExpenseModule {
     const task = chain.current.catch(() => undefined).then(async () => {
       const action = async () => {
         if (!alive.current) throw Error('Session closed.')
-        const current = await load(owner)
-        const changed = fn(current.journal)
-        const stored = changed.journal === current.journal ? current : await save(owner, current, changed.journal)
-        if (alive.current) { cached.current = stored.journal; setJournal(stored.journal) }
-        return changed.result
+        // Native delivery can commit while a form is being saved. Rebase
+        // only explicit CAS conflicts against the latest journal, retaining
+        // the identical immutable mutation rather than inventing a new one.
+        for (let attempt = 0; ; attempt++) {
+          if (!alive.current) throw Error('Session closed.')
+          const current = await load(owner)
+          const changed = fn(current.journal)
+          try {
+            const stored = changed.journal === current.journal ? current : await save(owner, current, changed.journal)
+            if (alive.current) { cached.current = stored.journal; setJournal(stored.journal) }
+            return changed.result
+          } catch (failure) {
+            if (!isAndroid || (failure as { code?: string })?.code !== 'EXPENSE_CAS' || attempt >= 3) throw failure
+          }
+        }
       }
       return !isAndroid && navigator.locks ? navigator.locks.request('expense-state:' + owner, action) : action()
     })
@@ -179,8 +191,30 @@ export function useExpenses(session: Session): ExpenseModule {
     return task
   }, [owner])
   const run = useCallback(async function drain(manual = false) {
-    if (session.demo || !alive.current || session.readOnly || !navigator.onLine || session.expiresAt <= Date.now()) return
-    if (cached.current.serverPauseUntil > Date.now()) return
+    if (session.demo || !alive.current || session.readOnly || session.expiresAt <= Date.now()) return
+    if (isAndroid) {
+      // Read the shared encrypted journal even when offline; the worker may
+      // have completed during backgrounding. There is no second JS drain.
+      if (running.current) { wake.current = true; return }
+      running.current = true
+      try {
+        const current = await mutate(j => ({ journal: j, result: j }))
+        if (navigator.onLine && alive.current) {
+          if (manual || Date.now() >= current.nextSnapshotAt || current.queue.some(row => !row.review && !row.paused && row.retryAt <= Date.now())) setSyncing(true)
+          const result = await Native.expenseSync({ owner, manual })
+          await mutate(j => ({ journal: j, result: undefined }))
+          if (alive.current) setError(result.error)
+        }
+      } catch {
+        if (alive.current) setError('Expense storage or sync unavailable. Keep app data and retry.')
+      } finally {
+        running.current = false
+        if (alive.current) setSyncing(false)
+        if (wake.current && alive.current) { wake.current = false; void drain() }
+      }
+      return
+    }
+    if (!navigator.onLine || cached.current.serverPauseUntil > Date.now()) return
     if (!manual && Date.now() < nextPull.current && !cached.current.queue.some(row => !row.review && !row.paused && row.retryAt <= Date.now())) return
     if (running.current) { wake.current = true; return }
     running.current = true
