@@ -186,3 +186,77 @@ class Planner(unittest.TestCase):
         for key in ("base", "head"):
             with self.assertRaises(ValueError):
                 validation.current(pr, {**pr, key: dict(sha="changed")})
+
+    def test_codex_push_cannot_hide_a_missing_or_different_pr_run(self):
+        repo, branch = "test/project", "codex/work"
+        base, head = "1" * 40, "2" * 40
+        pr = dict(
+            number=2,
+            base=dict(sha=base, ref="main"),
+            head=dict(repo=dict(full_name=repo), ref=branch, sha=head),
+        )
+        run = dict(
+            id=4,
+            head_sha=head,
+            head_branch=branch,
+            event="pull_request",
+            head_repository=pr["head"]["repo"],
+            pull_requests=[pr],
+            status="in_progress",
+        )
+        path = "apps/storefront/src/style.css"
+        args = ("push", dict(before=base, after=head), head, "refs/heads/" + branch)
+        with (
+            patch.dict(os.environ, GITHUB_REPOSITORY=repo),
+            patch("affected.changes", return_value={path}) as diff,
+            patch("affected.query") as api,
+        ):
+            api.side_effect = [[pr], dict(workflow_runs=[run])]
+            p = affected.select(*args)
+            self.assertEqual(p["delegated"], 4)
+            self.assertFalse(any(affected.outputs(p).values()))
+            for change in [
+                dict(head_sha=base),
+                dict(pull_requests=[]),
+                dict(status="completed", conclusion="cancelled"),
+                dict(event="push"),
+            ]:
+                api.side_effect = [[pr], dict(workflow_runs=[{**run, **change}])]
+                self.assertTrue(affected.outputs(affected.select(*args))["storefront"])
+            api.side_effect = [[pr]]
+            diff.side_effect = [{path}, set()]
+            self.assertTrue(affected.outputs(affected.select(*args))["storefront"])
+            diff.side_effect = None
+            api.side_effect = OSError()
+            self.assertTrue(affected.outputs(affected.select(*args))["storefront"])
+            self.assertTrue(
+                all(affected.outputs(affected.select(*args, force=True)).values())
+            )
+
+    def test_dispatch_and_schedule(self):
+        for event in ["schedule", "merge_group"]:
+            self.assertTrue(
+                all(
+                    affected.outputs(
+                        affected.select(event, {}, "hash", "refs/heads/test")
+                    ).values()
+                )
+            )
+        dispatch = dict(inputs=dict(base_sha="1" * 40))
+        with patch("affected.changes", return_value={"README.md"}):
+            self.assertFalse(
+                any(
+                    affected.outputs(
+                        affected.select("workflow_dispatch", dispatch, "2" * 40, "ref")
+                    ).values()
+                )
+            )
+            self.assertTrue(
+                all(
+                    affected.outputs(
+                        affected.select(
+                            "workflow_dispatch", dispatch, "2" * 40, "refs/heads/main"
+                        )
+                    ).values()
+                )
+            )

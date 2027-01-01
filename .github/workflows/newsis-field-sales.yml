@@ -65,7 +65,7 @@ jobs:
           echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   verify:
-    if: github.event_name == 'workflow_dispatch' || inputs.android
+    if: inputs.android || github.workflow == 'Field Sales verification'
     outputs:
       revision: ${{ steps.done.outputs.revision }}
       artifact: ${{ steps.publish.outputs.artifact-id }}

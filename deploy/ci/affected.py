@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from urllib.parse import urlencode
 
 JOBS = ("storefront", "commerce", "browser", "android")
 # The two Docker images in commerce are tested together. Dependency direction
@@ -157,6 +158,66 @@ def plan(paths=(), force=None):
     }
 
 
+def query(path, **filters):
+    repo = os.environ["GITHUB_REPOSITORY"]
+    return json.loads(
+        subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/{path}?{urlencode(filters)}"],
+            timeout=8,
+            stderr=subprocess.PIPE,
+        )
+    )
+
+
+def covering_pr(sha, ref, files):
+    """Only a matching Actions PR run can own duplicate codex branch work."""
+    if not ref.startswith("refs/heads/codex/") or not files:
+        return None
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        branch = ref.removeprefix("refs/heads/")
+        prs = query(
+            "pulls", state="open", base="main", head=repo.split("/")[0] + ":" + branch
+        )
+        (pr,) = prs
+        if (
+            pr["head"]["sha"] != sha
+            or pr["head"]["repo"]["full_name"] != repo
+            or pr["head"]["ref"] != branch
+            or pr["base"]["ref"] != "main"
+        ):
+            return None
+        base = pr["base"]["sha"]
+        # Require identical trees after merging. A PR on a divergent base is
+        # a different validation. Never suppress a reverted push-only path.
+        if not files.issubset(changes(base, sha)):
+            return None
+        runs = query(
+            "actions/workflows/newsis.yml/runs", event="pull_request", head_sha=sha
+        )
+        for run in runs["workflow_runs"]:
+            if (
+                run["head_sha"] == sha
+                and run["head_repository"]["full_name"] == repo
+                and run["event"] == "pull_request"
+                and run["head_branch"] == branch
+                and (
+                    run["status"] in ("queued", "in_progress")
+                    or run["conclusion"] == "success"
+                )
+                and any(
+                    p["number"] == pr["number"]
+                    and p["base"]["sha"] == base
+                    and p["head"]["sha"] == sha
+                    for p in run["pull_requests"]
+                )
+            ):
+                return int(run["id"])
+    except (KeyError, TypeError, OSError, ValueError, subprocess.SubprocessError):
+        print("::notice::No equivalent PR run confirmed. Keeping push validation.")
+    return None
+
+
 def select(event, payload, sha, ref, force=False):
     if force or event in ("schedule", "merge_group") or ref == "refs/heads/main":
         return plan(force="full regression")
@@ -167,7 +228,14 @@ def select(event, payload, sha, ref, force=False):
                 changes(pr["base"]["sha"], pr["head"]["sha"], pr=True, checkout=sha)
             )
         if event == "push" and not payload.get("forced") and payload["after"] == sha:
-            return plan(changes(payload["before"], sha))
+            files = changes(payload["before"], sha)
+            # Never delegate an uncertain or full comparison.
+            p = plan(files)
+            delegated = None if p["full"] else covering_pr(sha, ref, files)
+            if delegated:
+                p["delegated"] = delegated
+                p["jobs"] = {job: [] for job in JOBS}
+            return p
         if event == "workflow_dispatch":
             return plan(changes(payload["inputs"]["base_sha"], sha))
     except (KeyError, TypeError, OSError, ValueError, subprocess.CalledProcessError):
@@ -202,10 +270,20 @@ if __name__ == "__main__":
             "- Run policies, ERP contracts, handbook and telemetry tests on every revision.",
             file=out,
         )
+        if p.get("delegated"):
+            print(
+                f"Duplicate push. See PR run {p['delegated']} for required results.",
+                file=out,
+            )
         for key, value in p["jobs"].items():
             print(
                 f"- Run {key} — " + ", ".join(value)
                 if value
-                else f"- Skip {key} — no changed inputs or producers",
+                else f"- Skip {key} — "
+                + (
+                    "covered by PR run"
+                    if p.get("delegated")
+                    else "no changed inputs or producers"
+                ),
                 file=out,
             )
