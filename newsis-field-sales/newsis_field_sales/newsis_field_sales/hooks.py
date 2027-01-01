@@ -52,3 +52,6 @@ doctype_js = {
     "Customer": "public/js/customer_overview.js",
 }
 extend_bootinfo = "newsis_field_sales.customer_sms.boot"
+
+auth_hooks = ["newsis_field_sales.confidential.request_guard"]
+after_request = ["newsis_field_sales.confidential.after_response"]

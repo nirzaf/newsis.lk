@@ -1,0 +1,101 @@
+{
+  "doctype": "DocType",
+  "name": "Confidential Sales Request",
+  "module": "Field Sales",
+  "engine": "InnoDB",
+  "autoname": "field:request_id",
+  "track_changes": 1,
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ],
+  "fields": [
+    {
+      "fieldname": "request_id",
+      "label": "Request ID",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "actor",
+      "label": "Actor",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Company"
+    },
+    {
+      "fieldname": "customer",
+      "label": "Customer",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Customer"
+    },
+    {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Invoice\nReceipt\nReceivables Report"
+    },
+    {
+      "fieldname": "revision",
+      "label": "Revision",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "payload",
+      "label": "Validated input JSON",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "preview",
+      "label": "Redacted result JSON",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "voucher",
+      "label": "ERP voucher",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "submitted",
+      "label": "Submitted",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0"
+    }
+  ],
+  "field_order": [
+    "request_id",
+    "actor",
+    "company",
+    "customer",
+    "kind",
+    "revision",
+    "payload",
+    "preview",
+    "voucher",
+    "submitted"
+  ]
+}
