@@ -92,6 +92,8 @@ const groups = {
   'dashboard-tabs': tabs,
   'field-sales-methods': Array.from((read(app + '/api/v1.py') + '\n' + read(app + '/expenses.py')).matchAll(
     /@frappe\.whitelist\(methods=\["(\w+)"\]\)\s+def (\w+)\(/g), m => m[1] + ' ' + m[2]),
+  'confidential-sales-methods': Array.from(read(app + '/confidential.py').matchAll(
+    /@frappe\.whitelist\(methods=\["(\w+)"\]\)\s+@protected\s+def (\w+)\(/g), m => m[1] + ' ' + m[2]),
   'field-sales-document-models': files(app + '/field_sales/doctype', /\.json$/).map(p => JSON.parse(read(p)).name),
 }
 let entries = 0

@@ -216,6 +216,17 @@ Once the operator enables the separately installed expense module, representativ
 
 Managers and Accounts officers with explicit expense authority review Pending entries in the management portal, confirm approval or reject with a reason. Approved expenses are not paid or posted to accounting automatically. Over-limit expenses are reviewed, not rejected automatically. System Managers configure categories, thresholds, editing and receipt rules in ERPNext Desk. See the [expense management guide](../../../../newsis-field-sales/EXPENSE_MANAGEMENT.md) for configuration, report filters, rollout and recovery. Expenses do not alter sales invoices, customer collections or van stock.
 
+## Confidential sales workspace
+
+This separate **isolated release candidate** is not enabled for any production user. After the owner separately approves the operator rollout, sign in to the dedicated staff workspace with the restricted role. Only the assigned customers and approved payment modes are available.
+
+1. Select an assigned customer. Enter approved item SKU and positive whole stock-unit quantities.
+2. Select **Save draft & preview**. Verify the selling rates, quantity, net, taxes and total. Confirm **Submit reviewed draft** once. If the request is temporarily busy, the same draft is retried; do not create a second draft for the same sale.
+3. For an incoming receipt, select **View outstanding invoices**. Choose Receipt, the permitted mode, a unique payment reference, and invoice amounts belonging to that customer. Review and submit. The remaining balances are displayed.
+4. Use **Prepare receivables report** for a redacted, owner-bound historical snapshot. Reopen saved drafts, transactions and prepared snapshots in history. Print the safe customer summary, not a native unrestricted report. Production statutory invoice or receipt print approval is separate.
+
+The workspace does not expose raw manufacturing costs, stock valuation, profit, unrestricted ledger reports, other customers or generic files/exports. It intentionally does not offer refunds, cancellation, advances, non-LKR or unrestricted journal postings. Expired scope or incorrect extra roles fail closed. Existing ordinary staff retain their normal ERPNext access. The [operator handoff](../../../../deploy/ci/confidential-sales-handoff.md) documents separate production approval, synthetic tests and rollback.
+
 ## Use an Android training device
 
 Use only the assigned **Demo 1.2** build on a training handset. Earlier builds can point to the previous training address. Keep one installation, permit GPS, check device approval online and complete a sample check-in before visiting a shop. Use synthetic data only. Do not install a debug build over an active device to resolve a queue error. Refer pairing, paper width and upgrade questions to the [Android notes](../../../../newsis-field-sales/docs/ANDROID.md).
