@@ -8,6 +8,7 @@ app_include_css = ["/assets/newsis_sidebar/css/sidebar.css?v=1.2.0"]
 web_include_js = ["/assets/newsis_sidebar/js/login-host.js?v=2"]
 app_include_js = [
     "/assets/newsis_sidebar/js/customer-sms.js?v=2",
+    "/assets/newsis_sidebar/js/fiscal.js?v=1",
     "/assets/newsis_sidebar/js/desk-portal.js?v=2",
     "/assets/newsis_sidebar/js/workspace-tiles.js?v=1.2.0",
 ]
@@ -47,3 +48,8 @@ has_permission = {dt: "newsis_sidebar.retail.allowed" for dt in _private}
 override_whitelisted_methods = {
     "frappe.utils.global_search.search": "newsis_sidebar.retail.global_search",
 }
+
+extend_doctype_class.update({
+    "Insights Query v3": ["newsis_sidebar.fiscal.FiscalQuery"],
+    "Insights Chart v3": ["newsis_sidebar.fiscal.FiscalChart"],
+})

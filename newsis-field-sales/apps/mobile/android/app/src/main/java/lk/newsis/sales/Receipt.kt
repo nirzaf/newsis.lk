@@ -43,12 +43,11 @@ internal object Receipt {
             timeout.schedule(45000L) { runCatching { socket.close() } }
             try {
                 socket.connect()
-                write(context,request,socket.outputStream)
+                write(request,socket.outputStream)
             } finally { timeout.cancel() }
         }
     }
 
-    // Do not send whitespace to the left and right of the logo as pixels.
     private fun image(out: OutputStream, width: Int, height: Int, black: (Int, Int) -> Boolean) {
         val stride = (width + 7) / 8
         val data = ByteArray(stride * height)
@@ -81,7 +80,7 @@ internal object Receipt {
         } finally { bitmap.recycle() }
     }
 
-    fun write(context: Context, request: JSONObject, output: OutputStream) {
+    fun write(request: JSONObject, output: OutputStream) {
         val width = when (request.getInt("width")) {
             58 -> 384
             80 -> 576
@@ -95,12 +94,7 @@ internal object Receipt {
             typeface = Typeface.MONOSPACE
         }
         val out = output.buffered(4096)
-        val logo = BitmapFactory.decodeResource(context.resources,R.drawable.newsis)
-        out.write(byteArrayOf(27,64,27,97,1))
-        try {
-            raster(out,96,96) { canvas -> canvas.drawBitmap(logo,null,Rect(0,0,96,96),paint) }
-        } finally { logo.recycle() }
-        out.write(byteArrayOf(27,97,0))
+        out.write(byteArrayOf(27,64,27,97,0)) // Reset and left-align the text block.
         val columns = if (width == 384) 30 else 42
         // 12-dot Font A, 30 of 32 or 42 of 48 columns used by the receipt.
         val margin = if (width == 384) " " else "   "

@@ -419,12 +419,15 @@ class FieldSalesTest {
         for (glyph in listOf("අ","அ","A")) assertTrue("Missing printer glyph $glyph",font.hasGlyph(glyph))
         for (width in listOf(58,80)) {
             val bytes = ByteArrayOutputStream()
-            Receipt.write(app,JSONObject().put("width",width).put("text","සිංහල தமிழ் NEWSIS")
+            Receipt.write(JSONObject().put("width",width).put("text","සිංහල தமிழ் NEWSIS")
                 .put("qr","N-Test").put("duplicate",true),bytes)
             val output = bytes.toByteArray()
-            assertArrayEquals(byteArrayOf(27,64,27,97,1,29,118,48,0,12,0,96,0),output.copyOfRange(0,13))
+            val reset = byteArrayOf(27,64,27,97,0)
+            assertArrayEquals(reset,output.copyOfRange(0,reset.size))
             val margin = if (width == 58) 1 else 3
-            val unicode = 13 + 12*96 + 3 + margin + "*** DUPLICATE ***\n".length
+            val heading = (" ".repeat(margin) + "*** DUPLICATE ***\n").toByteArray(Charsets.US_ASCII)
+            val unicode = reset.size + heading.size
+            assertArrayEquals(heading,output.copyOfRange(reset.size,unicode))
             val stride = if (width == 58) 48 else 72
             assertArrayEquals(byteArrayOf(29,118,48,0,stride.toByte(),0),output.copyOfRange(unicode,unicode+6))
             val end = unicode + 8 + stride * (output[unicode+6].toInt() and 255)
@@ -432,15 +435,16 @@ class FieldSalesTest {
             // Even a legacy request containing a QR reference ends right after the text.
             assertArrayEquals(byteArrayOf(10,10,10,10),output.copyOfRange(end,output.size))
             val aligned = ByteArrayOutputStream()
-            Receipt.write(app,JSONObject().put("width",width).put("text","Name\n" + "-".repeat(if(width==58)30 else 42)),aligned)
+            Receipt.write(JSONObject().put("width",width).put("text","Name\n" + "-".repeat(if(width==58)30 else 42)),aligned)
             val indent = " ".repeat(margin)
-            assertTrue(aligned.toString("US-ASCII").contains(indent + "Name\n" + indent + "-"))
+            val expected = indent + "Name\n" + indent + "-".repeat(if(width==58)30 else 42) + "\n".repeat(5)
+            assertArrayEquals(reset + expected.toByteArray(Charsets.US_ASCII),aligned.toByteArray())
         }
     }
 
     @Test fun fastTextDoesNotExecuteControlBytes() {
         val bytes = ByteArrayOutputStream()
-        Receipt.write(app,JSONObject().put("width",80).put("text","Net 2,403.00\nCustomer \u001b@\n" + "X".repeat(42)),bytes)
+        Receipt.write(JSONObject().put("width",80).put("text","Net 2,403.00\nCustomer \u001b@\n" + "X".repeat(42)),bytes)
         val printed = bytes.toString("US-ASCII")
         assertTrue(printed.contains("Net 2,403.00\n"))
         assertFalse(printed.contains("Customer \u001b@"))

@@ -1,3 +1,5 @@
+import wordmark from '../newsis_field_sales/newsis_field_sales/public/invoice-wordmark.png?inline'
+import { samplePage } from '../packages/print-sample'
 import { printPreOrder } from '../apps/mobile/src/PreOrderPrint'
 import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -68,8 +70,8 @@ it('uses separate continuous invoice and roll layouts with escaped customer data
   expect(html).toContain('5.5in 11in')
   expect(html).toContain('COPY · DUPLICATE')
   expect(html).toContain('PROVISIONAL')
-  expect(html).toContain('2 + 1 free')
-  expect(html).toContain('Authorized Signature')
+  expect(html).toContain('<td>2</td><td>1</td><td>450.00</td><td>900.00</td><td>10%</td><td>810.00</td>')
+  expect(html).toContain('Sales Person Signature')
   expect(html).not.toContain('<script>')
   const slip = receipt(data, id)
   expect(slip).toContain('SALES INVOICE (Original)')
@@ -334,7 +336,9 @@ it('Q116–118 separates confirmed cash and return credit from a pending cheque 
   expect(slip).toMatch(/Balance Amount +660\.00/)
   expect(slip).toMatch(/Includes return credit +50\.00/)
   expect(slip).toMatch(/Cheque pending verification +250\.00/)
-  expect(invoiceHtml(data, id)).not.toMatch(/private|base64/)
+  const bill = invoiceHtml(data, id)
+  expect(bill).toContain(`<img alt="NEWSIS" src="${wordmark}">`)
+  expect(bill.replace(wordmark, '')).not.toMatch(/private|base64|<img[^>]*src="[^"]/i)
   delete event.previousBalance
   expect(invoiceHtml(data, id)).toContain('Unavailable on this record')
 })
@@ -487,4 +491,12 @@ it('rejects legacy orders, reviews and inaccessible records before printer disco
   await expect(printPreOrder(data, id, false)).rejects.toThrow('assigned route')
   expect(native.Native.printers).not.toHaveBeenCalled()
   expect(native.Native.print).not.toHaveBeenCalled()
+})
+
+it.each([58, 80])('keeps the stacked POS invoice within %i mm and separates signature lines', width => {
+  const { text } = samplePage('sale', width)
+  expect(text.split('\n').every(line => line.length <= (width === 58 ? 30 : 42))).toBe(true)
+  expect(text).toMatch(/Invoice No[^]*Sales Territory[^]*Customer Name[^]*Description[^]*Total No of Items[^]*Total Net Value[^]*Net Invoice Value[^]*Payment Summary[^]*Customer Signature and Seal[^]*Sales Person Signature/)
+  expect(text).toContain('2,403.00')
+  expect(text).toContain('1,403.00')
 })
