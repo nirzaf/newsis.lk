@@ -71,8 +71,10 @@ def measure(run, jobs, now, scope):
         skipped = [name for name, key in LANES.items() if not scope["jobs"][key]]
         for name, median in MEDIAN.items():
             # No standalone baseline for just the Android part of the old job.
-            if name in skipped and (
-                name != "field / verify" or "field / browser" in skipped
+            if (
+                not scope.get("delegated")
+                and name in skipped
+                and (name != "field / verify" or "field / browser" in skipped)
             ):
                 avoided += median
     return dict(
@@ -130,7 +132,7 @@ def summary(data, out):
         file=out,
     )
     print(
-        f"\nElapsed {data['wall_s']} s · initial queue {data['queue_s']} s · runner {data['runner_s'] / 60:.2f} min (unrounded billing basis)",
+        f"\nElapsed {data['wall_s']} s · initial queue {data['queue_s']} s · runner {data['runner_s'] / 60:.2f} min (raw job time)",
         file=out,
     )
     print(
@@ -140,6 +142,15 @@ def summary(data, out):
     print("\nJob | Seconds\n---|---:", file=out)
     for name, value in data["job_seconds"].items():
         print(f"{name} | {value}", file=out)
+    if data.get("cache_hits"):
+        print(
+            "\nExact cache restores · "
+            + ", ".join(
+                f"{key} {'hit' if hit else 'miss'}"
+                for key, hit in data["cache_hits"].items()
+            ),
+            file=out,
+        )
     print("\nPlanned skips · " + (", ".join(data["plan_skips"]) or "none"), file=out)
     print(
         f"\nEstimated runner minutes avoided from skipped jobs · {data['estimated_avoided_s'] / 60:.2f} (historical medians, excludes cache gains)",
@@ -153,6 +164,13 @@ def summary(data, out):
         "\nSee job summaries for cache hits, BuildKit layers, slowest tests and emulator time.",
         file=out,
     )
+    if "recent_workflows_s" in data:
+        print(
+            "\nCompleted delivery runs · total elapsed including release steps where applicable\n",
+            file=out,
+        )
+        for run, duration in data["recent_workflows_s"].items():
+            print(f"- Run {run} · {duration} s", file=out)
     for key in (
         "last_merge_areas",
         "possible_misses",
@@ -189,6 +207,11 @@ def main():
             report = {"unavailable": True}
             print("Timing metadata unavailable for this attempt.", file=out)
         else:
+            report["cache_hits"] = {
+                key.lower(): env["CACHE_" + key] == "true"
+                for key in ("HANDBOOK", "CHROMIUM", "DEPENDENCIES", "TRAINING")
+                if env.get("CACHE_" + key) in ("true", "false")
+            }
             if env["GITHUB_EVENT_NAME"] == "schedule":
                 try:
                     nightly(report, jobs)

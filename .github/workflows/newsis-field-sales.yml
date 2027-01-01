@@ -10,6 +10,14 @@ on:
         value: ${{ jobs.browser.outputs.revision }}
       android:
         value: ${{ jobs.verify.outputs.revision }}
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
+      chromium_hit:
+        value: ${{ jobs.browser.outputs.chromium_hit }}
+      dependencies_hit:
+        value: ${{ jobs.verify.outputs.dependencies_hit }}
+      training_hit:
+        value: ${{ jobs.verify.outputs.training_hit }}
       candidate:
         value: ${{ jobs.verify.outputs.candidate }}
       artifact:
@@ -30,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      chromium_hit: ${{ steps.chromium.outputs.cache-hit == 'true' }}
       revision: ${{ steps.done.outputs.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,12 +55,16 @@ jobs:
       - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
       - run: PYTHONPATH=newsis_field_sales python3 -B -m unittest newsis_field_sales.tests.test_expense_rules
       - run: docker compose -f deploy/compose.yaml config --quiet
+      - id: image
+        run: |
+          source /etc/os-release
+          echo "os=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
       - name: Restore pinned Playwright Chromium
         id: chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: chromium-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu24-node24-bun1.5-${{ hashFiles('newsis-field-sales/bun.lock', 'newsis-field-sales/playwright.config.ts') }}
+          key: chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.os }}-node24-bun1.5-${{ hashFiles('newsis-field-sales/bun.lock', 'newsis-field-sales/playwright.config.ts') }}
       - name: Exercise Training and Live in separate browser runs
         run: |
           set -euo pipefail
@@ -69,6 +82,9 @@ jobs:
     outputs:
       revision: ${{ steps.done.outputs.revision }}
       artifact: ${{ steps.publish.outputs.artifact-id }}
+      digest: ${{ steps.publish.outputs.artifact-digest }}
+      dependencies_hit: ${{ steps.dependencies.outputs.cache-hit == 'true' }}
+      training_hit: ${{ steps.training.outputs.cache-hit == 'true' }}
       candidate: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 40

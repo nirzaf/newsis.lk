@@ -8,7 +8,7 @@ import subprocess
 from urllib.parse import urlencode
 
 JOBS = ("storefront", "commerce", "browser", "android")
-# The two Docker images in commerce are tested together. Dependency direction
+# Commerce validates the backend, bridge and relay together. Dependency direction
 # is producer -> consumer. Capacitor copies dist/client into *both* APKs.
 EDGES = {
     "backend": ("commerce", "storefront"),
@@ -26,8 +26,10 @@ SENSITIVE = re.compile(
     r"auth|access|permission|session|login|password|secret|security|migrat|patches|doctype|"
     r"account|financ|bank|cheque|payment|collection|credit|order|checkout|invoice|refund|"
     r"price|pricing|discount|tax|expense|settlement|stock|inventor|warehouse|bottle|"
-    r"return|fulfil|approval|policy|sync|outbox|recovery|ledger|sales[_-]?rules|"
-    r"contracts?|schema|idempoten|replay|offline|webhook",
+    r"return|fulfil|approval|policy|sync|outbox|recovery|ledger|sales?[_-]?rules|"
+    r"contracts?|schema|idempoten|replay|offline|webhook|browser-store|transaction|"
+    r"vault|billing|salesapi|fieldsalesplugin|middleware|/cart[./-]|/centre/types\.ts|"
+    r"item[_-]codes|/operations\.py|/linecontrols\.tsx|/salereview\.tsx|/visibility\.py",
     re.I,
 )
 
@@ -79,7 +81,15 @@ def owner(path):
     if path.startswith("newsis-field-sales/docs/requirements/"):
         return "browser"  # Executable coverage matrix in requirements.test.ts
     if (
-        path in {"README.md", "AGENTS.md", "ERPNext.md", "LICENSE"}
+        path
+        in {
+            "README.md",
+            "AGENTS.md",
+            "ERPNext.md",
+            "LICENSE",
+            "deploy/ci/README.md",
+            "deploy/ci/PERFORMANCE.md",
+        }
         or (
             path.startswith(("docs/", "newsis-field-sales/docs/"))
             and path.endswith((".md", ".png"))
@@ -109,7 +119,15 @@ def owner(path):
         return "critical"
     if path.startswith("scripts/locations/"):
         return "locations"
-    if path.startswith(("apps/storefront/", "public/", "scripts/verify-")):
+    if path.startswith(("apps/storefront/", "public/")):
+        return "storefront"
+    if path in (
+        "scripts/verify-seo.py",
+        "scripts/verify-promotion-popup.py",
+        "scripts/verify-shop.py",
+        "scripts/verify-storefront-gtm.py",
+        "scripts/verify-storefront-policies.py",
+    ):
         return "storefront"
     if path.startswith("apps/backend/src/admin/"):
         return "commerce"
@@ -133,12 +151,21 @@ def owner(path):
 
 
 def plan(paths=(), force=None):
-    direct = sorted({owner(path) for path in paths})
+    return from_areas(sorted({owner(path) for path in paths}), force)
+
+
+def from_areas(direct, force=None):
     reasons = {job: [] for job in JOBS}
     full = force or next(
         (x for x in direct if x in {"automation", "critical", "workspace", "unknown"}),
         None,
     )
+    if any(
+        area
+        not in {*EDGES, *JOBS, "docs", "automation", "workspace", "critical", "unknown"}
+        for area in direct
+    ):
+        full = "unknown"
     if not direct and not full:
         full = "empty comparison"
     for source in direct:

@@ -51,6 +51,7 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      handbook_hit: ${{ steps.handbook.outputs.cache-hit == 'true' }}
       plan: ${{ steps.select.outputs.plan }}
       storefront: ${{ steps.select.outputs.storefront }}
       commerce: ${{ steps.select.outputs.commerce }}
@@ -112,18 +113,22 @@ jobs:
           docker run --rm --network none -v "$PWD/deploy/ci/security-dependencies.cjs:/app/security-dependencies.cjs:ro" newsis-shop:ci node security-dependencies.cjs storefront
           docker run -d --name shop -p 127.0.0.1:5176:5176 newsis-shop:ci
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5176/health
-          docker stop shop
-      - name: Check what search engines and assistants receive, using a test catalogue
-        run: docker run --rm --network none -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node --test 'tests/unit/*.test.mjs' 'tests/seo/*.test.mjs'
-      - name: Check lists, page links and filters in Chrome with and without scripts
+          docker stop --timeout 1 shop
+      - name: Run isolated SEO and unit tests alongside the Chrome journeys
         run: |
+          set -euo pipefail
+          # Node uses an entirely separate, offline fixture. Only the two Chrome
+          # checks share the mutable loopback shop and must remain sequential.
+          docker run --rm --network none -v "$PWD/apps/storefront/tests:/app/tests:ro" newsis-shop:ci node --test 'tests/unit/*.test.mjs' 'tests/seo/*.test.mjs' &
+          tests=$!
           python3 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install --quiet playwright==1.63.0
           docker run -d --name seo --network host -v "$PWD/apps/storefront/tests:/app/tests:ro" -v "$PWD/public:/public:ro" newsis-shop:ci node tests/seo/serve.mjs
           curl -fsS --max-time 5 --retry 12 --retry-delay 2 --retry-all-errors http://127.0.0.1:5190/health
           "$RUNNER_TEMP/browser/bin/python" scripts/verify-seo.py http://127.0.0.1:5190
           "$RUNNER_TEMP/browser/bin/python" scripts/verify-promotion-popup.py http://127.0.0.1:5190
-          docker stop seo
+          docker stop --timeout 1 seo
+          wait "$tests"
       - id: done
         run: echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
@@ -206,6 +211,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.policies.outputs.plan }}
+          CACHE_HANDBOOK: ${{ needs.policies.outputs.handbook_hit }}
+          CACHE_CHROMIUM: ${{ needs.field.outputs.chromium_hit }}
+          CACHE_DEPENDENCIES: ${{ needs.field.outputs.dependencies_hit }}
+          CACHE_TRAINING: ${{ needs.field.outputs.training_hit }}
         run: python3 -B deploy/ci/performance.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

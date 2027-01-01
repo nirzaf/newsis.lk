@@ -33,6 +33,7 @@ class Planner(unittest.TestCase):
             ("newsis-field-sales/tests/mobile.spec.ts", {"browser"}),
             ("newsis-field-sales/docs/requirements/CLIENT_DECISIONS.md", {"browser"}),
             ("docs/release-notes/coverage.md", set()),
+            ("deploy/ci/PERFORMANCE.md", set()),
             ("docs/runner.sh", all_jobs),
             ("pnpm-lock.yaml", all_jobs),
             ("package.json", all_jobs),
@@ -259,4 +260,51 @@ class Planner(unittest.TestCase):
                         )
                     ).values()
                 )
+            )
+
+    def test_artifact_binding(self):
+        field = dict(artifact="12", digest="b" * 64)
+        metadata = dict(
+            name="newsis-field-web",
+            id=12,
+            workflow_run=dict(id=128),
+            expired=False,
+            size_in_bytes=120,
+            digest="sha256:" + field["digest"],
+        )
+        validation.artifact(field, metadata, "128")
+        for key, value in [
+            ("expired", True),
+            ("size_in_bytes", 0),
+            ("name", "newsis-field-training"),
+            ("workflow_run", dict(id=15)),
+            ("id", 21),
+            ("digest", "sha256:" + "d" * 64),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validation.artifact(field, {**metadata, key: value}, 128)
+        with self.assertRaises(KeyError):
+            validation.artifact(field, {}, 128)
+        with self.assertRaises(ValueError):
+            validation.artifact(dict(artifact="12", digest="garbage"), metadata, 128)
+
+    def test_sensitive_inputs_and_invalid_plan(self):
+        for path in (
+            "newsis-field-sales/packages/sale-rules.ts",
+            "newsis-field-sales/packages/browser-store.ts",
+            "apps/storefront/src/lib/centre/types.ts",
+            "apps/backend/src/api/middlewares.ts",
+            "newsis-field-sales/apps/mobile/android/app/src/main/SalesApi.kt",
+            "newsis-field-sales/newsis_field_sales/newsis_field_sales/operations.py",
+            "scripts/verify-unknown.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(all(affected.outputs(affected.plan([path])).values()))
+        corrupted = affected.plan(["apps/storefront/src/banner.tsx"])
+        corrupted["jobs"]["storefront"] = []
+        with self.assertRaises(ValueError):
+            validation.check(
+                {"policies": {"outputs": {"plan": json.dumps(corrupted)}}},
+                "head",
+                False,
             )
