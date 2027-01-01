@@ -6,6 +6,10 @@
 
 The entries below use Git author dates and abbreviated commit IDs. The audited main history has no release tags or published GitHub Releases. Component numbers are recorded only where the repository names them. Dates do not certify a production cutover.
 
+## Engineering · validation time and release checks
+
+Pull requests report affected applications and the checks they need. A final check verifies the results against the tested revision. Field Sales browser checks can run alongside Android verification. Main releases and the nightly schedule run the full suite. Only a main push can enter the deployment workflow. See the [delivery guide](../../deploy/ci/README.md).
+
 ## Field Sales: Bottle returns desk and reports (read-only release candidate)
 
 **Symptom:** The management page said “Could not load bottle returns. Check access and retry.” The Live gateway returned 404 without sending the read request to ERPNext; changing the user's roles or reinstalling the app would not repair this.
