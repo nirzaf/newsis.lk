@@ -1,7 +1,23 @@
 name: Field Sales verification
 on:
   workflow_call:
+    inputs:
+      android:
+        type: boolean
+        default: true
     outputs:
+      browser:
+        value: ${{ jobs.browser.outputs.revision }}
+      android:
+        value: ${{ jobs.verify.outputs.revision }}
+      digest:
+        value: ${{ jobs.verify.outputs.digest }}
+      chromium_hit:
+        value: ${{ jobs.browser.outputs.chromium_hit }}
+      dependencies_hit:
+        value: ${{ jobs.verify.outputs.dependencies_hit }}
+      training_hit:
+        value: ${{ jobs.verify.outputs.training_hit }}
       candidate:
         value: ${{ jobs.verify.outputs.candidate }}
       artifact:
@@ -18,9 +34,57 @@ defaults:
   run:
     working-directory: newsis-field-sales
 jobs:
-  verify:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
+      chromium_hit: ${{ steps.chromium.outputs.cache-hit == 'true' }}
+      revision: ${{ steps.done.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck && bun run lint && bun run test --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/unit.json"
+      - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
+      - run: PYTHONPATH=newsis_field_sales python3 -B -m unittest newsis_field_sales.tests.test_expense_rules
+      - run: docker compose -f deploy/compose.yaml config --quiet
+      - id: image
+        run: |
+          source /etc/os-release
+          echo "os=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
+      - name: Restore pinned Playwright Chromium
+        id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.os }}-node24-bun1.5-${{ hashFiles('newsis-field-sales/bun.lock', 'newsis-field-sales/playwright.config.ts') }}
+      - name: Exercise Training and Live in separate browser runs
+        run: |
+          set -euo pipefail
+          bunx playwright install --with-deps chromium
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/training.json" bunx playwright test --fully-parallel --workers=3 --reporter=line,json
+          VITE_FIELD_ENV=production PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/live.json" bunx playwright test tests/setup.spec.ts --fully-parallel --workers=3 --reporter=line,json
+          python3 ../deploy/ci/test_times.py "$RUNNER_TEMP"/{unit,training,live}.json
+      - id: done
+        run: |
+          echo "Chromium cache hit: ${{ steps.chromium.outputs.cache-hit == 'true' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  verify:
+    if: inputs.android || github.workflow == 'Field Sales verification'
+    outputs:
+      revision: ${{ steps.done.outputs.revision }}
       artifact: ${{ steps.publish.outputs.artifact-id }}
+      digest: ${{ steps.publish.outputs.artifact-digest }}
+      dependencies_hit: ${{ steps.dependencies.outputs.cache-hit == 'true' }}
+      training_hit: ${{ steps.training.outputs.cache-hit == 'true' }}
       candidate: ${{ steps.candidate.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -39,41 +103,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck && bun run lint && bun run test
       - run: bun run build
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platforms;android-37.0 build-tools;37.0.0 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-37.0 build-tools;37.0.0 build-tools;36.0.0 platform-tools emulator system-images;android-35;google_apis;x86_64'
           log-accepted-android-sdk-licenses: false
-      - run: bunx playwright install --with-deps chromium
-      - name: Verify both browser environments and prepare the Android test image concurrently
-        timeout-minutes: 14
-        run: |
-          set -euo pipefail
-          sdk_log="$RUNNER_TEMP/expense-sdk-setup.log"
-          (
-            set -euo pipefail
-            sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
-            echo no | avdmanager create avd --name newsis-expense-ci --package "system-images;android-35;google_apis;x86_64" --force
-          ) >"$sdk_log" 2>&1 &
-          sdk_pid=$!
-          # No Gradle invocation or emulator boot until both independent branches pass.
-          browser_status=0
-          bunx playwright test &&
-            VITE_FIELD_ENV=production bunx playwright test tests/setup.spec.ts || browser_status=$?
-          sdk_status=0
-          wait "$sdk_pid" || sdk_status=$?
-          echo '::group::Android emulator image preparation'
-          cat "$sdk_log"
-          echo '::endgroup::'
-          if (( browser_status != 0 || sdk_status != 0 )); then
-            echo "::error::Browser checks or Android image preparation failed (browser=$browser_status, sdk=$sdk_status)"
-            exit 1
-          fi
-      - run: python3 -m compileall -q newsis_field_sales/newsis_field_sales
-      - run: PYTHONPATH=newsis_field_sales python3 -B -m unittest newsis_field_sales.tests.test_expense_rules
-      - run: docker compose -f deploy/compose.yaml config --quiet
       - name: Restore Gradle wrapper and Maven dependencies
+        id: dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -82,56 +118,19 @@ jobs:
           key: field-gradle-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('newsis-field-sales/apps/mobile/android/**/*.gradle*', 'newsis-field-sales/apps/mobile/android/gradle.properties', 'newsis-field-sales/bun.lock') }}
           restore-keys: |
             field-gradle-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}-
-      - name: Build training APK and instrumentation suite
-        run: |
-          set -euo pipefail
-          cd apps/mobile
-          bun run sync
-          cd android
-          tasks=(:app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease --max-workers=4)
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          if ./gradlew "${tasks[@]}" 2>&1 | tee "$log"; then
-            exit 0
-          fi
-          if ! grep -Eiq 'status code 429|HTTP[^[:space:]]* 429|429 Too Many Requests' "$log"; then
-            exit 1
-          fi
-          echo "::warning::Repository rate limit. Retrying all Android tasks with cached dependencies."
-          if ./gradlew --offline "${tasks[@]}" 2>&1 | tee "$log"; then
-            exit 0
-          fi
-          if ! grep -Eiq 'no cached .*available for offline mode|no cached version|not available for offline mode' "$log"; then
-            exit 1
-          fi
-          echo "::warning::Incomplete dependency cache. Waiting before one final online attempt."
-          sleep 60
-          ./gradlew "${tasks[@]}"
-      - name: Verify expense delivery on isolated Android emulator
-        timeout-minutes: 14
-        run: |
-          set -euo pipefail
-          test -c /dev/kvm
-          sudo chgrp "$(id -gn)" /dev/kvm
-          sudo chmod g+rw /dev/kvm
-          export ANDROID_SERIAL=emulator-5554
-          "$ANDROID_HOME/emulator/emulator" -avd newsis-expense-ci -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/expense-emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'adb emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 180 adb wait-for-device
-          for attempt in $(seq 1 120); do
-            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then break; fi
-            sleep 2
-          done
-          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]
-          [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]]
-          adb install apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          adb install apps/mobile/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell svc wifi disable
-          adb shell svc data disable
-          result=$(adb shell am instrument -w -e class lk.newsis.sales.ExpenseSyncTest lk.newsis.sales.test/androidx.test.runner.AndroidJUnitRunner)
-          printf '%s\n' "$result"
-          grep -Eq 'OK \([1-9][0-9]* tests?\)' <<< "$result"
+      - id: tree
+        run: echo "field=$(git rev-parse HEAD:newsis-field-sales)" >> "$GITHUB_OUTPUT"
+      - name: Cache Gradle Training task outputs only
+        id: training
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: training-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-bun1.5-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'newsis-field-sales/apps/mobile/android/**/*.gradle*', 'newsis-field-sales/apps/mobile/android/gradle.properties', 'newsis-field-sales/bun.lock', 'deploy/ci/android-check.sh') }}-${{ steps.tree.outputs.field }}
+          restore-keys: |
+            training-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-bun1.5-${{ hashFiles('newsis-field-sales/apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'newsis-field-sales/apps/mobile/android/**/*.gradle*', 'newsis-field-sales/apps/mobile/android/gradle.properties', 'newsis-field-sales/bun.lock', 'deploy/ci/android-check.sh') }}-
+      - name: Build Training, lint and verify expense delivery on isolated Android
+        timeout-minutes: 30
+        run: bash ../deploy/ci/android-check.sh
       - name: Record exact signed training APK provenance
         env:
           NEWSIS_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -159,7 +158,7 @@ jobs:
           NEWSIS_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          (cd apps/mobile && bun run sync && cd android && ./gradlew :app:assembleRelease --max-workers=4)
+          (cd apps/mobile && bun run sync && cd android && ./gradlew :app:assembleRelease --max-workers=4 --no-build-cache)
           python3 ../deploy/ci/android_release.py provenance apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk live-apk-provenance.json
       - name: Retain metadata only for exact reviewed Live build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -188,10 +187,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - id: done
+        run: |
+          echo "Gradle dependencies exact hit: ${{ steps.dependencies.outputs.cache-hit == 'true' }}. Training cache exact hit: ${{ steps.training.outputs.cache-hit == 'true' }}." >> "$GITHUB_STEP_SUMMARY"
+          echo "revision=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   sign-live:
     outputs:
       signed_artifact: ${{ steps.signed.outputs.artifact-id }}
-    needs: verify
+    needs: [verify, browser]
     if: >-
       github.repository == 'nirzaf/newsis.lk' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' && inputs.sign_live && needs.verify.outputs.candidate != ''

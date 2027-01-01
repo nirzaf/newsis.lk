@@ -1,0 +1,17 @@
+**/node_modules
+**/.env*
+**/*.jks
+**/*.keystore
+**/*.pem
+**/*.key
+**/__pycache__
+**/dist
+**/.gradle
+**/.tanstack
+**/.output
+**/test-results
+**/playwright-report
+deploy/private
+deploy/tunnel.yml
+deploy/site
+apps/mobile/android
