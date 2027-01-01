@@ -229,6 +229,14 @@ class ExpenseSyncTest {
             assertFalse(result.retry); assertEquals(1, calls); assertEquals(2, queue(db).length())
             assertEquals(owner.sid, db.session().sid)
             assertFalse(queue(db).getJSONObject(0).getBoolean("review"))
+            assertFalse(journal(db).getJSONObject("snapshot").getBoolean("enabled"))
+            assertFalse(journal(db).getJSONObject("snapshot").getBoolean("newEntriesAllowed"))
+            clock = journal(db).getLong("serverPauseUntil") + 1
+            val reopened = ExpenseDelivery { _, method, args ->
+                if (method == "expense_snapshot") snapshot() else accepted(args.getJSONObject("entry"))
+            }
+            assertEquals(2, ExpenseSync.drain(db, owner, api=reopened, now=now).progress)
+            assertTrue(journal(db).getJSONObject("snapshot").getBoolean("enabled"))
         }
     }
 
@@ -243,6 +251,11 @@ class ExpenseSyncTest {
             """{"message":{}}trailing""",
             """{"message":{"mutationId":bare}}"""
         )) assertThrows(UnconfirmedReceipt::class.java) { ExpenseWire.response(bad) }
+        assertThrows(UnconfirmedReceipt::class.java) { ExpenseWire.decode(byteArrayOf(0xc3.toByte(), 0x28)) }
+        val badId = accepted(original).getJSONObject("expense").put("id", "11111111-1111-0111-0111-111111111111")
+        assertThrows(IllegalArgumentException::class.java) {
+            ExpenseWire.snapshot(snapshot().put("expenses", JSONArray().put(badId)), owner.user)
+        }
     }
 
     @Test fun cancelledPassAndEmptyJournalPerformNoHttpAndKeepOriginal() {
@@ -260,5 +273,19 @@ class ExpenseSyncTest {
     @Test fun backgroundWorkerConstraintsRequireNetworkAndBatteryWithoutCredentials() {
         assertEquals(androidx.work.NetworkType.CONNECTED, ExpenseWorker.constraints.requiredNetworkType)
         assertTrue(ExpenseWorker.constraints.requiresBatteryNotLow())
+    }
+
+    @Test fun workManagerPersistsUniqueRecoveryAndImmediateWork() {
+        // Dedicated fresh test emulator only; never use a handset that has
+        // real route credentials. Before scheduling, verify no active owner.
+        Ledger(app).use { assertThrows(FieldError::class.java) { it.session() } }
+        ExpenseWorker.restore(app)
+        ExpenseWorker.restore(app)
+        val manager = androidx.work.WorkManager.getInstance(app)
+        val periodic = manager.getWorkInfosForUniqueWork("expense-recovery").get(10, TimeUnit.SECONDS)
+        assertEquals(1, periodic.count { !it.state.isFinished })
+        assertTrue(manager.getWorkInfosForUniqueWork("expense-push").get(10, TimeUnit.SECONDS).isNotEmpty())
+        manager.cancelUniqueWork("expense-recovery").result.get(10, TimeUnit.SECONDS)
+        manager.cancelUniqueWork("expense-push").result.get(10, TimeUnit.SECONDS)
     }
 }

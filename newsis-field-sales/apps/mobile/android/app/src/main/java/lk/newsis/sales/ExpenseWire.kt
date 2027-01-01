@@ -10,7 +10,11 @@ import org.json.JSONObject
 internal object ExpenseWire {
     const val maxJournal = 12_000_000
     private const val maxCents = 999_999_999_999_999L
-    private val idPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+    // Match the WebView's RFC UUID validator, including its nil/max forms.
+    private val idPattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff")
+    fun decode(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    } catch (_: java.nio.charset.CharacterCodingException) { throw UnconfirmedReceipt() }
     private val datePattern = Regex("\\d{4}-\\d{2}-\\d{2}")
     private val errorKeys = setOf("error", "exception", "exc", "exc_type")
 

@@ -23,6 +23,12 @@ internal object ExpenseSync {
     }
     private fun pending(row: JSONObject) = !row.getBoolean("review") && !row.getBoolean("paused")
     private fun ready(row: JSONObject, now: Long) = pending(row) && row.getLong("retryAt") <= now
+    private fun denied(journal: JSONObject) {
+        // Explicit revoked/unauthorized access is not just offline: prevent
+        // new local forms and corrections until the server permits them again.
+        // Preserve all history, immutable originals and independent sales auth.
+        journal.optJSONObject("snapshot")?.put("enabled", false)?.put("newEntriesAllowed", false)
+    }
     private fun matching(journal: JSONObject, original: JSONObject) = rows(journal).firstOrNull {
         it.getJSONObject("entry").getString("mutationId") == original.getString("mutationId")
     }
@@ -52,7 +58,8 @@ internal object ExpenseSync {
             // Fetch history and policies on the foreground cadence, or when a
             // paused original needs confirmation that entry has reopened.
             val refresh = (foreground && (manual || journal.getLong("nextSnapshotAt") <= now())) ||
-                (queue.any { it.getBoolean("paused") } && journal.getLong("nextSnapshotAt") <= now())
+                (queue.any { it.getBoolean("paused") || pending(it) && journal.optJSONObject("snapshot")?.optBoolean("enabled") == false } &&
+                    journal.getLong("nextSnapshotAt") <= now())
             if (refresh) {
                 val next = now() + 60_000
                 val snapshot = try {
@@ -62,6 +69,7 @@ internal object ExpenseSync {
                     val http = failure as? ApiFailure
                     update { j ->
                         j.put("nextSnapshotAt", next)
+                        if (http?.denied == true) denied(j)
                         if (http?.limited == true || http?.denied == true) j.put("serverPauseUntil", maxOf(j.getLong("serverPauseUntil"),
                             http?.serverRetryAt ?: next))
                     }
@@ -109,6 +117,10 @@ internal object ExpenseSync {
                     // Preserve attempt identity, evidence, and Retry-After. A
                     // rejected acknowledgement is not proof a write failed.
                     update { j ->
+                        if (http?.denied == true) {
+                            denied(j)
+                            j.put("nextSnapshotAt", 0L)
+                        }
                         matching(j, original)?.let { current ->
                             if (held) {
                                 current.put("paused", true).put("review", false).put("retryAt", 0L)

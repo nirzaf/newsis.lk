@@ -86,7 +86,7 @@ internal object SalesApi : Delivery {
                 }
                 val bytes = response.peekBody(limit + 1).bytes()
                 if (bytes.size.toLong() > limit) throw UnconfirmedReceipt()
-                return JSONObject().put("message", ExpenseWire.response(bytes.toString(Charsets.UTF_8)))
+                return JSONObject().put("message", ExpenseWire.response(ExpenseWire.decode(bytes)))
             }
             return JSONObject(response.body.string())
         }
