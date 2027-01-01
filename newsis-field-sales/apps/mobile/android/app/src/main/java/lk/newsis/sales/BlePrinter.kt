@@ -127,7 +127,7 @@ internal object BlePrinter {
                     }
                 }
             }
-            Receipt.write(context,request,stream)
+            Receipt.write(request,stream)
         } finally {
             try { gatt.disconnect() } finally { gatt.close() }
         }
