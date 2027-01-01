@@ -117,11 +117,18 @@ class TestCustomerSMS(IntegrationTestCase):
         self.assertEqual(frappe.db.count(sms.TABLE), 3)
 
     def test_invoice_layout_keeps_amounts_and_paginated_items(self):
-        from newsis_field_sales import invoice_layout
+        from newsis_field_sales import desk_invoice, invoice_layout
 
         _, name = self.send("sale", self.sale(1))
         frappe.set_user("Administrator")
         doc = frappe.get_doc("Sales Invoice", name)
+        for size in desk_invoice.PAPERS:
+            rendered = frappe.render_template(desk_invoice.template(size), {"doc": doc})
+            self.assertIn("Payment Summary", rendered)
+            self.assertIn(name, rendered)
+            self.assertIn("data:image/png;base64,", rendered)
+            self.assertNotIn("NEWSIS_WORDMARK", rendered)
+            self.assertEqual('colspan="6"' in rendered, size == "Narrow")
         pdf = PdfReader(BytesIO(invoice_layout.invoice_pdf(doc)))
         self.assertEqual(len(pdf.pages), 1)
         page = pdf.pages[0]

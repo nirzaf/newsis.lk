@@ -13,7 +13,7 @@ export const invoiceModel = 'Epson LQ-310'
 const company = 'Newsis Ceylon Herbal (Pvt) Ltd.'
 const contact = 'Tel: +94 76 792 90 85'
 const address = 'No. 406/2 A, Batugoda, Kandy, Sri Lanka'
-const note = 'Cheques in favour of Newsis Ceylon Herbal (Pvt) Ltd. and crossed A/C payee only.'
+const note = 'Cheques in favour of Newsis Ceylon Herbal (Pvt) Ltd. and crossed "Account Payee".'
 const heading = `<header><h1>INVOICE</h1><img alt="NEWSIS" src="${wordmark}"><b>${company}</b>
   <div>${address}</div><div>${contact} &nbsp; info@newsis.lk</div></header>`
 const signatures = '<div class="sign"><span>Customer Signature and Seal</span><span>Sales Person Signature</span></div>'

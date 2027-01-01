@@ -1,0 +1,104 @@
+{# ERPNext custom Jinja format. Use only the invoice and company display fields. #}
+{% macro amount(value) %}{{ frappe.utils.fmt_money(value or 0, precision=2) | e }}{% endmacro %}
+{% macro entry(label, value) %}<div><b>{{ label }}:</b> {{ (value or "—") | e }}</div>{% endmacro %}
+{% macro total(label, value) %}<div class="ns-row"><span>{{ label }}</span><b>{{ amount(value) }}</b></div>{% endmacro %}
+{% set company = frappe.db.get_value("Company", doc.company, ["phone_no", "email"], as_dict=True) %}
+{% set invoice = doc.rounded_total or doc.grand_total %}
+{% set sums = namespace(gross=0, discount=0) %}
+<style>
+.print-format .ns-invoice { color:#111; font:10pt/1.45 Arial,sans-serif; overflow-wrap:anywhere }
+.ns-invoice header { text-align:center; margin-bottom:4mm }
+.ns-invoice header img { display:block; width:40mm; margin:0 auto 1mm; filter:brightness(0) }
+.ns-invoice h2 { text-align:left; font:bold 16pt Georgia,serif; margin:0 }
+.ns-invoice header strong { font-size:1.35em }
+.ns-invoice .ns-block { border-top:1px solid; padding:3mm 0; break-inside:avoid }
+.ns-invoice .ns-cols { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:5mm }
+.ns-invoice table { width:100%; table-layout:fixed; border-collapse:collapse; font:inherit }
+.print-format .ns-invoice td, .print-format .ns-invoice th { font:inherit; text-align:right; color:inherit; background:none; padding:1.3mm .5mm !important; vertical-align:top !important }
+.print-format .ns-invoice th { font-weight:bold; border-block:1px solid; line-height:1.2 }
+.ns-invoice tr, .ns-invoice tbody, .ns-invoice footer { break-inside:avoid }
+.print-format .ns-invoice .ns-name { width:31%; text-align:left }
+.ns-invoice .ns-row { display:flex; justify-content:space-between; gap:2mm }
+.ns-invoice .ns-payment { text-align:center; font-weight:bold }
+.ns-invoice .ns-payment .ns-row { width:52% }
+.ns-invoice .ns-sign { display:flex; justify-content:space-between; padding-top:16mm }
+.ns-invoice .ns-sign span { border-top:1px dotted; padding-top:1mm }
+{% if narrow %}
+.print-format .ns-invoice { font-size:8pt; max-width:74mm; margin:auto }
+.ns-invoice header img { width:19mm }
+.ns-invoice h2 { font-size:11pt; text-align:center; margin-bottom:2mm }
+.ns-invoice .ns-cols { display:flex; flex-direction:column; gap:2mm; align-items:stretch }
+.ns-invoice .ns-party { order:2; border-top:1px solid; padding-top:2mm }
+.ns-invoice .ns-payment .ns-row { width:100% }
+.ns-invoice table { font-size:7.5pt }
+.print-format .ns-invoice .ns-name { width:auto; text-align:left }
+.ns-invoice .ns-sign { flex-direction:column; gap:12mm }
+{% endif %}
+</style>
+<div class="ns-invoice">
+<header>
+<h2>{{ "CREDIT NOTE" if doc.is_return else "INVOICE" }}{% if doc.docstatus == 0 %} · DRAFT{% elif doc.docstatus == 2 %} · CANCELLED{% endif %}</h2>
+<img src="data:image/png;base64,NEWSIS_WORDMARK" alt="NEWSIS">
+<strong>{{ doc.company | e }}</strong>
+<div>{{ (doc.company_address_display or "No. 406/2 A, Batugoda, Kandy, Sri Lanka") | striptags | e }}</div>
+<div>{{ (company.phone_no or "") | e }} &nbsp; {{ (company.email or "") | e }}</div>
+</header>
+<div class="ns-block ns-cols">
+<div class="ns-party">
+{{ entry("Customer Name", doc.customer_name or doc.customer) }}
+{{ entry("Customer Address", (doc.address_display or "") | replace("<br>", ", ") | striptags) }}
+{{ entry("Phone Number", doc.contact_mobile) }}
+</div>
+<div>
+{{ entry("Invoice No", doc.name) }}
+{{ entry("Invoice Date", doc.get_formatted("posting_date")) }}
+{{ entry("Term", doc.payment_terms_template or (doc.get_formatted("due_date") if doc.due_date else "")) }}
+{{ entry("Sales Person Name", doc.sales_team | map(attribute="sales_person") | join(", ")) }}
+{{ entry("Sales Territory", doc.territory) }}
+{% if doc.return_against %}{{ entry("Against", doc.return_against) }}{% endif %}
+</div>
+</div>
+<table>
+<thead>
+{% if narrow %}<tr><th class="ns-name" colspan="6">Description</th></tr>{% endif %}
+<tr>{% if not narrow %}<th class="ns-name">Description</th>{% endif %}
+<th style="width:8%">QTY</th><th style="width:9%">Free<br>Issue</th>
+<th>Unit<br>Price</th><th>Gross<br>Value</th><th>Line<br>Disc.</th><th>Net<br>Value</th></tr>
+</thead>
+{% for item in doc.items %}
+{% set discount = 0 if item.is_free_item else (item.discount_amount or 0) %}
+{% set unit = item.rate + discount %}
+{% set sums.gross = sums.gross + unit * item.qty %}
+{% set sums.discount = sums.discount + discount * item.qty %}
+<tbody><tr>
+<td class="ns-name"{% if narrow %} colspan="6"{% endif %}>{{ (item.item_name or item.item_code) | e }} · {{ item.uom | e }}</td>
+{% if narrow %}</tr><tr>{% endif %}
+<td>{{ 0 if item.is_free_item else item.get_formatted("qty") }}</td>
+<td>{{ item.get_formatted("qty") if item.is_free_item else 0 }}</td>
+<td>{{ amount(unit) }}</td><td>{{ amount(unit * item.qty) }}</td>
+<td>{% if item.discount_percentage and not item.is_free_item %}{{ item.discount_percentage }}%{% else %}{{ amount(discount * item.qty) }}{% endif %}</td>
+<td>{{ amount(item.amount) }}</td>
+</tr></tbody>
+{% endfor %}
+</table>
+<footer>
+<div class="ns-block ns-cols">
+<b>Total No of Items &nbsp; {{ doc.items | length }}</b>
+<div>
+{{ total("Total Gross Value", sums.gross) }}
+{{ total("Total Discount", sums.discount + (doc.discount_amount or 0)) }}
+{{ total("Total Net Value", doc.net_total) }}
+{% if doc.total_taxes_and_charges %}{{ total("Taxes and charges", doc.total_taxes_and_charges) }}{% endif %}
+{% if doc.rounded_total and doc.rounding_adjustment %}{{ total("Rounding", doc.rounding_adjustment) }}{% endif %}
+{{ total("Invoice total (" ~ (doc.currency | e) ~ ")", invoice) }}
+</div>
+</div>
+{% if doc.docstatus == 1 %}
+<div class="ns-block ns-payment">Payment Summary
+{{ total("Paid or credited", invoice - doc.outstanding_amount) }}
+{{ total("Balance Amount", doc.outstanding_amount) }}
+</div>
+{% endif %}
+<div class="ns-block">Cheques in favour of {{ doc.company | e }} and crossed "Account Payee".</div>
+<div class="ns-sign"><span>Customer Signature and Seal</span><span>Sales Person Signature</span></div>
+</footer></div>

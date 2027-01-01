@@ -37,7 +37,7 @@ small { display:block; font-size:11px; }
 <table class="info"><tr>
 <td><b>Customer Name:</b> {{ doc.customer_name or doc.customer }}<br>
 <b>Customer Address:</b> {{ customer_address or "—" }}<br>
-<b>Phone Number:</b> {{ doc.contact_mobile or doc.contact_phone or "—" }}</td>
+<b>Phone Number:</b> {{ doc.contact_mobile or "—" }}</td>
 <td><b>Invoice No:</b> {{ doc.name }}<br>
 <b>Invoice Date:</b> {{ date(doc.posting_date) }}<br>
 <b>Term:</b> {{ doc.payment_terms_template or "—" }}
@@ -79,7 +79,7 @@ small { display:block; font-size:11px; }
 {{ line("Paid or credited", settled) }}
 {{ line("Outstanding (" ~ doc.currency ~ ")", doc.outstanding_amount, "total") }}
 </table>
-<div class="note">Cheques in favour of {{ doc.company }} and crossed A/C payee only.
+<div class="note">Cheques in favour of {{ doc.company }} and crossed "Account Payee".
 <small>Balances reflect payments and credits recorded when this PDF was generated.</small></div>
 <table class="signatures"><tr><td><span>Customer Signature and Seal</span></td><td><span>Sales Person Signature</span></td></tr></table>
 </div>
