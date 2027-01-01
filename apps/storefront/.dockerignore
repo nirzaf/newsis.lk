@@ -10,3 +10,7 @@
 !public
 
 !scripts/verify-css.mjs
+**/.env*
+**/*.pem
+**/*.key
+**/node_modules

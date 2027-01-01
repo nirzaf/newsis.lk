@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
-docker build -t newsis-bridge:ci qts-sync
+# The workflow has already loaded these exact images. Keep the standalone
+# entry point self-contained and never accept an implicit pre-existing tag.
+case "${1:-build}" in
+  build)
+    docker build -t newsis-bridge:ci qts-sync
+    docker build -t newsis-backend:ci apps/backend
+    docker build -t newsis-mail:ci apps/mail ;;
+  --loaded) ;;
+  *) exit 2 ;;
+esac
+docker run --rm --network none newsis-mail:ci python -B -c '
+from relay import unpack
+_, payload = unpack(b"Subject: Fixture\n\nhello")
+assert payload == {"subject": "Fixture", "text": "hello"}
+'
 docker run --rm --network none newsis-bridge:ci node --import tsx -e 'import("./policy.ts")'
 bash deploy/ci/test-bridge.sh
 keys=$(mktemp -d)
@@ -11,7 +25,6 @@ chmod 755 "$keys" && chmod 644 "$keys"/*
 docker run --rm --network none -v "$keys:/run/qts:ro" -v "$PWD/qts-sync/test-made-to-order.mjs:/app/test-made-to-order.mjs:ro" \
   newsis-bridge:ci node --import tsx test-made-to-order.mjs
 rm -rf "$keys"
-docker build -t newsis-backend:ci apps/backend
 docker run --rm --network none -w /app newsis-backend:ci node_modules/.bin/tsc --noEmit
 docker run --rm --network none -w /app -v "$PWD/deploy/ci/security-dependencies.cjs:/app/security-dependencies.cjs:ro" \
   newsis-backend:ci node security-dependencies.cjs backend

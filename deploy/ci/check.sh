@@ -3,6 +3,13 @@ set -euo pipefail
 cmp apps/backend/src/centre/types.ts apps/storefront/src/lib/centre/types.ts
 node --check deploy/ci/centre-schema.cjs
 shellcheck deploy/ci/*.sh
+# This file enters a public build context. Reject registry credentials and
+# variable interpolation before any application builder can start.
+if grep -qEv '^(node-linker=hoisted|(network-concurrency|fetch-retries|fetch-retry-mintimeout|fetch-timeout)=[0-9]+)$' apps/backend/.npmrc; then
+  echo "Unexpected backend package manager settings" >&2
+  exit 1
+fi
+docker compose -f apps/mail/compose.yaml config --quiet
 bash deploy/ci/test-bottle-gateway.sh
 python3 -m compileall -q qts-sync newsis_sidebar apps/mail deploy/ci
 python3 -B -m unittest discover -s deploy/ci -v

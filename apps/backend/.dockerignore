@@ -1,5 +1,5 @@
 *
-!package*.json
+!package.json
 !src
 !medusa-config.ts
 !tsconfig.json
@@ -7,3 +7,7 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !dependency-fixes
+**/.env*
+**/*.pem
+**/*.key
+**/node_modules
