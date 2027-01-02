@@ -6,6 +6,21 @@ Graph API. Posting the same offer, channel and content twice returns the
 existing post instead of duplicating it; every attempt is recorded in
 `storefront_social_post` with its status, external link and error.
 
+## Deployment boundary (disconnected by default)
+
+The standard application release keeps social accounts disconnected and automatic
+posting off. The production Compose configuration remains byte-identical to the
+previous verified infrastructure baseline; it does not inject additional Meta
+credentials or automatic-posting flags. Absent settings are fail-closed: the
+application reports both channels unconfigured, OAuth connection unavailable,
+manual publishing refuses before contacting Meta, and publishing a storefront
+revision does not trigger external posting. The additive tables start empty.
+
+Any future Meta app credentials, Page/Instagram connection, or automatic-posting
+activation requires separately authorized operator configuration under the existing
+protected infrastructure change process. Do not add credentials to the repository
+or bypass the deployment controller's Compose gate.
+
 ## Connecting Facebook (one click, for managers)
 
 1. Open Storefront Centre → **Social Posting**.

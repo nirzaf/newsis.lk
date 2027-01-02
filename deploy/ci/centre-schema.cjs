@@ -41,8 +41,8 @@ async function migrate() {
           to_regclass('public.centre_image_setting') is not null as present,
           to_regclass('public."IDX_centre_image_setting_revision_unique"') is not null as indexed,
           (select count(*)::int from mikro_orm_migrations where name = ?) as applied`, [migrationsList[0].name])
-        if (state.ready && state.present && state.connection && state.indexed && state.applied === 2) return true
-        if (state.ready && !state.present && !state.connection && !state.indexed && !state.applied) return false
+        if (state.ready && state.present && state.indexed && state.applied === 1) return true
+        if (state.ready && !state.present && !state.indexed && !state.applied) return false
         throw Error("Unexpected image settings schema")
       }
       const rows = await db.execute("select name from mikro_orm_migrations where name in (?, ?)", migrationsList.map(m=>m.name))
