@@ -5,7 +5,7 @@ export const names = {
   announcements: "Announcement", themes: "Theme", seasonals: "Seasonal campaign", sections: "Homepage section",
 }
 export type Group = keyof typeof names
-export type Area = Group | "overview" | "media" | "preview" | "history"
+export type Area = Group | "overview" | "media" | "social" | "preview" | "history"
 export type Key = Exclude<Group, "flash">
 export type Entry = Document[Key][number]
 export const groups = Object.keys(names) as Group[]

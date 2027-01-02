@@ -77,6 +77,7 @@ def receipt(number, attempt, result):
 # this receipt or apply a migration. Recheck the actual database as well.
 CENTRE_SCHEMA = (
     "apps/backend/src/modules/storefront/migrations/Migration20261227154120.ts",
+    "apps/backend/src/modules/storefront/migrations/Migration20270101213900.ts",
     "apps/backend/src/modules/storefront/migrations/.snapshot-storefront-centre.json",
     "apps/backend/src/modules/centre-media/migrations/Migration20261227154240.ts",
     "apps/backend/src/modules/centre-media/migrations/Migration20261228175339.ts",
@@ -811,14 +812,16 @@ def expense_after_activation(src):
 def centre_applied(src):
     return reviewed(src, CENTRE_SCHEMA) and read(
         "docker", "exec", "medusa-db-1", "psql", "-X", "-U", "medusa", "-d", "medusa",
-        "-Atc", """SELECT count(distinct name) = 3
+        "-Atc", """SELECT count(distinct name) = 4
             AND to_regclass('public.storefront_access') IS NOT NULL
             AND to_regclass('public.storefront_revision') IS NOT NULL
             AND to_regclass('public.centre_asset') IS NOT NULL
             AND to_regclass('public.centre_image_setting') IS NOT NULL
             AND to_regclass('public."IDX_centre_image_setting_revision_unique"') IS NOT NULL
+            AND to_regclass('public.storefront_social_post') IS NOT NULL
+            AND to_regclass('public."IDX_storefront_social_post_idempotency_key_unique"') IS NOT NULL
             FROM mikro_orm_migrations WHERE name IN
-            ('Migration20261227154120','Migration20261227154240','Migration20261228175339')"""
+            ('Migration20261227154120','Migration20261227154240','Migration20261228175339','Migration20270101213900')"""
     ) == "t"
 
 
