@@ -2,6 +2,7 @@
 set -euo pipefail
 cmp apps/backend/src/centre/types.ts apps/storefront/src/lib/centre/types.ts
 node --check deploy/ci/centre-schema.cjs
+node --test deploy/ci/test-centre-schema.cjs
 shellcheck deploy/ci/*.sh
 # This file enters a public build context. Reject registry credentials and
 # variable interpolation before any application builder can start.
