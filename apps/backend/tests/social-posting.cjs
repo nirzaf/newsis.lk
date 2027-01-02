@@ -5,7 +5,7 @@ const test = require("node:test")
 const root = process.cwd() + "/src/"
 const {
   absoluteUrl, captionForOffer, idempotencyKey, newlyLiveOffers, publicSocialConfig,
-  publishFacebook, publishInstagram, publishOffer, socialConfig,
+  autoPostPublished, publishFacebook, publishInstagram, publishOffer, socialConfig,
 } = require(root + "lib/social-posting")
 const { defaultDocument } = require(root + "centre/types")
 const { Modules } = require("@medusajs/framework/utils")
@@ -180,6 +180,25 @@ const {
 } = require(root + "lib/social-connection")
 const oauth = oauthConfig({
   NEWSIS_META_APP_ID: "app1", NEWSIS_META_APP_SECRET: "secret1", COOKIE_SECRET: "cookie-secret",
+})
+
+test("without operator-provided social settings, all posting and connection stay inactive", async () => {
+  const disabled = socialConfig({})
+  assert.deepEqual(publicSocialConfig(disabled), {
+    facebookConfigured: false, instagramConfigured: false, autoPost: false, graphVersion: "v25.0",
+  })
+  assert.equal(oauthReady(oauthConfig({ COOKIE_SECRET: "fixture-only" })), false)
+  const mock = mockFetch([])
+  await assert.rejects(publishFacebook(disabled, { caption: "Hi" }, mock.fetchFn), /not connected yet/)
+  await assert.rejects(publishInstagram(disabled, {
+    caption: "Hi", mediaUrl: "https://newsis.lk/assets/powder.jpg",
+  }, mock.fetchFn), /not connected yet/)
+  assert.equal(mock.calls.length, 0)
+  const previous = defaultDocument()
+  const current = defaultDocument()
+  current.offers = [offer]
+  const unavailableScope = { resolve() { throw Error("No service must be accessed when automatic posting is disabled") } }
+  assert.deepEqual(await autoPostPublished(unavailableScope, "fixture", previous, current, disabled), [])
 })
 
 test("oauth config needs only app id/secret; redirect defaults to admin callback", () => {
