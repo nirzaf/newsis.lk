@@ -49,6 +49,9 @@ for mode in 0 1; do
   if [[ -f "$src/apps/backend/src/modules/centre-media/migrations/Migration20261228175339.ts" ]]; then
     dc run --rm -T --no-deps -e NEWSIS_SCHEMA=centre-image-v1 medusa-app-1 node - < "$tools/centre-schema.cjs"
   fi
+  if [[ -f "$src/apps/backend/src/modules/storefront/migrations/Migration20270101213900.ts" ]]; then
+    dc run --rm -T --no-deps -e NEWSIS_SCHEMA=centre-social-v1 medusa-app-1 node - < "$tools/centre-schema.cjs"
+  fi
   dc up -d --wait --wait-timeout 210 medusa-app-1 newsis-checkout-stock
   dc exec -T -e P0_FIXTURE=isolated medusa-app-1 medusa exec ./tools/seed.js >seed.log 2>&1
   dc exec -T erp sh -c 'umask 077; cat >/tmp/fixture.json' <tools/context.json

@@ -2,6 +2,7 @@ import { nativeImageUploadRoutes } from "../lib/native-image-uploads"
 import { changeSchema, grantSchema, previewSchema } from "../centre/schema"
 import { mediaRoutes } from "../lib/centre-media"
 import { dealRoutes } from "../lib/centre-deals"
+import { socialRoutes } from "../lib/social-posting"
 import { requireOrderOwner } from "../lib/order-owner"
 import { requestSmsBody } from "../lib/order-sms"
 import { authenticate, validateAndTransformBody, defineMiddlewares, type MedusaNextFunction, type MedusaRequest, type MedusaResponse } from "@medusajs/framework/http"
@@ -60,6 +61,7 @@ export default defineMiddlewares({
     ...mediaRoutes,
     ...nativeImageUploadRoutes,
     ...dealRoutes,
+    ...socialRoutes,
     ...(enabled ? ["/store/*", "/admin/*", "/auth/*", "/hooks/*"].map(
       matcher => ({ matcher, middlewares: [observe] })) : []),
     {

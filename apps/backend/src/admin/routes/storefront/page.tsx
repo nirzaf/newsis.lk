@@ -3,7 +3,7 @@ import { Link, useBlocker, useSearchParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import {
-  ArrowPath, BellAlert, Bolt, BuildingStorefront, Calendar, Eye, GridLayout, History, House, Images, Palette, Photo, Plus, Tag,
+  ArrowPath, BellAlert, Bolt, BuildingStorefront, Calendar, Eye, GridLayout, History, House, Images, Palette, Photo, Plus, Share, Tag,
 } from "@medusajs/icons"
 import { Button, Container, Heading, IconButton, StatusBadge, Text, toast, usePrompt } from "@medusajs/ui"
 import type { AdminState, Document } from "../../../centre/types"
@@ -16,6 +16,7 @@ import { Editor, type Editing } from "../../centre/Editor"
 import { Records, type Open } from "../../centre/Records"
 import { Overview } from "../../centre/Overview"
 import { Activity, Publishing, actions, type Command } from "../../centre/Publishing"
+import { SocialPosting } from "../../centre/SocialPosting"
 import "../../centre/centre.css"
 
 export const config = defineRouteConfig({ label: "Storefront", icon: BuildingStorefront })
@@ -29,6 +30,7 @@ const navigation = {
   themes: ["Theme & Appearance", Palette, "Manage brand colours, logos, typography and spacing."],
   seasonals: ["Seasonal Campaigns", Calendar, "Coordinate themes, decorations and content around a date range."],
   media: ["Media Library", Images, "Reuse storefront images, videos and posters."],
+  social: ["Social Posting", Share, "Post published promotions to the Facebook Page and Instagram."],
   sections: ["Homepage Sections", GridLayout, "Arrange and schedule the sections on your homepage."],
   preview: ["Preview & Publishing", Eye, "Review the storefront at different sizes and times before publishing."],
   history: ["Activity History", History, "Compare revisions and restore a previous draft. Times are in Colombo."],
@@ -189,6 +191,7 @@ export default function Storefront() {
           {group && <Records key={group} group={group} doc={doc} live={state.live} now={now} canEdit={canEdit}
             edit={edit} change={change} />}
           {area === "media" && <MediaLibrary canEdit={canEdit} />}
+          {area === "social" && <SocialPosting canPublish={canPublish} />}
           {area === "preview" && <Publishing key={state.revision} state={state} doc={doc} now={now} pending={pending || stale} submit={submit} />}
           {area === "history" && <Activity state={state} doc={doc} pending={pending || stale} submit={submit} />}
         </fieldset>

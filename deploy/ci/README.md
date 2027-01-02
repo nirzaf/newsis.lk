@@ -83,6 +83,12 @@ After green PR checks, verify the current controller hashes and back up Medusa u
 
 Preserve the previous operator files. Install the reviewed image migration and updated Centre Media snapshot in the protected verified-schema tree, retaining the other three receipts. Install and compare the reviewed centre-schema.cjs, stage.sh and release.py in the operator bin directory. Check centre_applied before merging. Staging applies the base and image scopes separately to both disposable fixtures.
 
+### Social posting operator update
+
+After green PR checks, verify the current controller hashes and back up Medusa under the release lock. Verify the dump. With the reviewed candidate backend image, supply the protected database environment and run `node -` with `deploy/ci/centre-schema.cjs` on stdin and `NEWSIS_SCHEMA=centre-social-v1`. This separate scope requires the Centre base schema and applies Migration20270101213900 and Migration20270102191500, adding the additive `storefront_social_post` audit/idempotency table and `storefront_social_connection` (encrypted Facebook/Instagram connection). Repeat to verify. Confirm the unique idempotency index, table and migration ledger. Keep the additive table on rollback.
+
+Preserve the previous operator files. Install the reviewed social migration and updated Storefront Centre snapshot in the protected verified-schema tree, retaining the other receipts. Install and compare the reviewed centre-schema.cjs, stage.sh and release.py in the operator bin directory. Check centre_applied before merging. Staging applies the base, image and social scopes separately to both disposable fixtures. Facebook/Instagram posting stays disabled until the operator sets the `NEWSIS_META_*` server variables described in `docs/social-posting.md`; `NEWSIS_SOCIAL_AUTO_POST=1` additionally enables automatic posting when offers are published.
+
 ### Bottle return DocTypes operator update
 
 The release worker accepts the nine bottle return DocType files listed in `BOTTLE_SCHEMA` only when they match the operator's copies byte for byte and the DocTypes exist on both the live and training ERPNext sites. Any other DocType change still stops delivery.
