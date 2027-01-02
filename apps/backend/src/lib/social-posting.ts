@@ -104,7 +104,7 @@ async function graph(config: SocialConfig, path: string, token: string,
 
 export async function publishFacebook(config: SocialConfig, input: PostInput, fetchFn: FetchFn = fetch): Promise<PostResult> {
   if (!config.pageId || !config.pageToken)
-    throw new Error("Facebook posting is not configured. Set NEWSIS_META_PAGE_ID and NEWSIS_META_PAGE_TOKEN.")
+    throw new Error("Facebook is not connected yet. Use Connect Facebook in Social Posting.")
   const page = encodeURIComponent(config.pageId)
   const result = isVideo(input.mediaUrl)
     ? await graph(config, `${page}/videos`, config.pageToken,
@@ -121,7 +121,7 @@ export async function publishFacebook(config: SocialConfig, input: PostInput, fe
 export async function publishInstagram(config: SocialConfig, input: PostInput, fetchFn: FetchFn = fetch,
   sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<PostResult> {
   if (!config.igUserId || !config.igToken)
-    throw new Error("Instagram posting is not configured. Set NEWSIS_META_IG_USER_ID and NEWSIS_META_IG_TOKEN.")
+    throw new Error("Instagram is not connected yet. Connect Facebook in Social Posting and link the Instagram account to the Page.")
   if (!input.mediaUrl) throw new Error("Instagram posts need an image or video. Add media to the offer or paste a media URL.")
   const ig = encodeURIComponent(config.igUserId)
   const container = await graph(config, `${ig}/media`, config.igToken, isVideo(input.mediaUrl)
@@ -187,6 +187,8 @@ async function liveOffer(scope: MedusaContainer, offerId: string): Promise<Offer
 // existing post instead of posting again; a failed row may be retried.
 export async function publishOffer(scope: MedusaContainer, actor: string, body: SocialPostBody,
   config: SocialConfig = socialConfig(), fetchFn: FetchFn = fetch) {
+  // Callers pass resolveSocialConfig(scope) so the DB "Connect Facebook"
+  // connection wins over env credentials.
   const offer = await liveOffer(scope, body.offerId)
   const linkUrl = absoluteUrl(offer.href, config.siteUrl)
   const mediaUrl = body.mediaUrl || absoluteUrl(offer.image, config.siteUrl)

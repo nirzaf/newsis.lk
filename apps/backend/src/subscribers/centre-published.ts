@@ -2,6 +2,7 @@ import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { invalidateStorefront } from "../lib/centre-public"
 import { readVersion, service } from "../lib/centre"
 import { autoPostPublished, socialConfig } from "../lib/social-posting"
+import { resolveSocialConfig } from "../lib/social-connection"
 import type { Document } from "../centre/types"
 
 export const config: SubscriberConfig = { event: "storefront_revision.created" }
@@ -18,7 +19,7 @@ export default async function revisionCreated({ container }: SubscriberArgs) {
     const live = (row?: { live: unknown }) => row?.live as Document | undefined
     const currentLive = live(current) ?? (await readVersion(container)).live
     const previousLive = live(previous) ?? currentLive
-    await autoPostPublished(container, current.actor, previousLive, currentLive)
+    await autoPostPublished(container, current.actor, previousLive, currentLive, await resolveSocialConfig(container))
   } catch (error) {
     // A social failure must never fail storefront publication. The failed
     // attempt is recorded on the social post row for retry from admin.
